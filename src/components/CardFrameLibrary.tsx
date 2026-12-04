@@ -749,7 +749,7 @@ export function CardFrameLibrary() {
                 Nexus Lord frames are full bleed: there's no black border, so the whole file — including its own baked-in
                 margin around the decorative border — is stretched (cover-fit) across the entire print canvas, and the art
                 behind it reaches the bleed edge. Upload the frame export with its transparent center and its natural margin
-                intact — one per affinity for each face; the {cardClass === 'nexusLordBack' ? 'back adds the fourth (Attack) stat circle' : 'front carries the three stat circles'}.
+                intact — one per affinity for each face; the {cardClass === 'nexusLordBack' ? 'back carries its own three stat circles' : 'front carries the three stat circles'}.
                 Stat icons upload separately below. The red/orange print guide shows MakePlayingCards' real cut line and
                 safe margin — after trimming, everything outside the red line is gone, so the decorative border must sit
                 safely inside it.

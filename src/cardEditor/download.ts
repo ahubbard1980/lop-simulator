@@ -54,7 +54,6 @@ export function buildCardFields(draft: CardDraft, copyrightSettings: Record<stri
       template: back ? 'nexusLordBack' : 'nexusLord',
       name: draft.name,
       rulesText: draft.rulesText,
-      attack: back ? draft.attack : undefined,
       intelligence: draft.intelligence,
       leadership: draft.leadership,
       health: draft.health,

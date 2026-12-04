@@ -2,8 +2,7 @@ import { loadImage, type NexusLordStatIcons } from '../cardEditor/compositor';
 import { getAssetUrl, uploadAsset } from './storageAssets';
 import type { NlSide } from './nlRulesBoxes';
 
-// The Nexus Lord template's stat icons (book/crown/heart, plus the back
-// face's sword/Attack), uploaded per FACE — the two sides of a lord use
+// The Nexus Lord template's stat icons (book/crown/heart), uploaded per FACE — the two sides of a lord use
 // different icon art, so front and back each keep their own full set —
 // and composited onto every render at the position-tunable nl*/nlb*Icon
 // layout fields (see compositor.ts's drawNexusLordStatIcons and the Frame
@@ -13,16 +12,14 @@ import type { NlSide } from './nlRulesBoxes';
 // and re-uploading replaces it in place (uploadAsset upserts).
 export type NlStatKey = keyof NexusLordStatIcons;
 export const NL_STAT_LABELS: Record<NlStatKey, string> = {
-  attack: 'Attack',
   intelligence: 'Intelligence',
   leadership: 'Leadership',
   health: 'Health',
 };
 
-// Attack's circle only exists on the back face's frame, so the front
-// doesn't offer (or load) a slot for it.
-export function nlStatKeysFor(side: NlSide): NlStatKey[] {
-  return side === 'back' ? ['attack', 'intelligence', 'leadership', 'health'] : ['intelligence', 'leadership', 'health'];
+// Both faces carry the same three stats (the back's Attack stat was retired).
+export function nlStatKeysFor(_side: NlSide): NlStatKey[] {
+  return ['intelligence', 'leadership', 'health'];
 }
 
 export function nlStatIconPath(stat: NlStatKey, side: NlSide): string {

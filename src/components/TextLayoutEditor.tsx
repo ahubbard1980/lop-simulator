@@ -144,7 +144,6 @@ function sampleFields(selected: TextFieldName, affinity: AffinityOption): CardTe
       template,
       name: 'Vekk, the Infinite Coil',
       rulesText: 'When two or more sample creatures you control attack, choose a creature, it cannot block this turn.',
-      attack: template === 'nexusLordBack' ? 2 : undefined,
       intelligence: 2,
       leadership: 3,
       health: 20,

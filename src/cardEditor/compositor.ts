@@ -568,12 +568,10 @@ export const NEXUS_LORD_TEXT_FIELD_NAMES: TextFieldName[] = [
 ];
 export const NEXUS_LORD_BACK_TEXT_FIELD_NAMES: TextFieldName[] = [
   'nlbName',
-  'nlbAttack',
   'nlbIntelligence',
   'nlbLeadership',
   'nlbHealth',
   'nlbRulesText',
-  'nlbAttackIcon',
   'nlbIntelligenceIcon',
   'nlbLeadershipIcon',
   'nlbHealthIcon',
@@ -885,8 +883,6 @@ export function drawRarityEmblem(ctx: CanvasRenderingContext2D, emblemImage: HTM
 // carries transparent padding that makes its glyph render small, resize
 // its box via the Text Layout tab instead.
 export interface NexusLordStatIcons {
-  /** Attack only appears on the back (ascended) face's fourth circle. */
-  attack?: HTMLImageElement | null;
   intelligence?: HTMLImageElement | null;
   leadership?: HTMLImageElement | null;
   health?: HTMLImageElement | null;
@@ -898,7 +894,6 @@ const NL_STAT_ICON_FIELDS_FRONT: NlStatIconFieldMap = [
   ['health', 'nlHealthIcon'],
 ];
 const NL_STAT_ICON_FIELDS_BACK: NlStatIconFieldMap = [
-  ['attack', 'nlbAttackIcon'],
   ['intelligence', 'nlbIntelligenceIcon'],
   ['leadership', 'nlbLeadershipIcon'],
   ['health', 'nlbHealthIcon'],
@@ -1555,7 +1550,7 @@ export function wrapAndFitText(
 export interface CardTextFields {
   /** Which set of field layouts this card draws with — 'nexusLord' uses the
    * nl* fields exclusively (no type line/cost/flavor/power/toughness),
-   * 'nexusLordBack' the nlb* fields (same shape plus Attack), the variant
+   * 'nexusLordBack' the nlb* fields (same shape, own positions), the variant
    * templates ('leyline'/'nonbasicLeyline'/'token') draw the regular card
    * layout through their own overrideable field copies (see
    * VariantTemplate), and the default draws the regular card layout. */
@@ -1576,9 +1571,7 @@ export interface CardTextFields {
   power?: number | string;
   toughness?: number | string;
   /** Nexus Lord stats (nexusLord/nexusLordBack templates only) — drawn in
-   * the value circles at the frame's bottom-left, top to bottom. Attack
-   * exists only on the ascended back face. */
-  attack?: number;
+   * the value circles at the frame's bottom-left, top to bottom. */
   intelligence?: number;
   leadership?: number;
   health?: number;
@@ -1605,13 +1598,13 @@ export function drawCardText(ctx: CanvasRenderingContext2D, fields: CardTextFiel
     // icons (drawn separately, see drawNexusLordStatIcons), a fixed bottom
     // rules plaque, and the floating ability boxes. No artist credit or
     // copyright line — per the designer, this template doesn't carry them.
-    // The back (ascended) face is the same shape plus an Attack circle,
-    // drawn against its own nlb* field set so the two faces tune
-    // independently.
+    // The back (ascended) face is the same shape, drawn against its own
+    // nlb* field set so the two faces tune independently. (It used to add
+    // an Attack stat — retired; nlbAttack/nlbAttackIcon stay defined below
+    // only so any saved layout rows for them still type-check, but nothing
+    // draws or edits them.)
     const back = fields.template === 'nexusLordBack';
     wrapAndFitText(ctx, fields.name, getTextFieldLayout(back ? 'nlbName' : 'nlName', affinity), iconImages);
-    if (back && fields.attack !== undefined)
-      wrapAndFitText(ctx, String(fields.attack), getTextFieldLayout('nlbAttack', affinity), iconImages);
     if (fields.intelligence !== undefined)
       wrapAndFitText(ctx, String(fields.intelligence), getTextFieldLayout(back ? 'nlbIntelligence' : 'nlIntelligence', affinity), iconImages);
     if (fields.leadership !== undefined)

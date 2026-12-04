@@ -101,7 +101,7 @@ function parsePtValue(raw: string): number | string | undefined {
 }
 // Nexus Lords get a real section too — both faces: 'Nexus Lord' is the
 // front (name plate, Int/Ldr/Health circles, bottom rules plaque, floating
-// boxes) and 'Nexus Lord Back' the ascended side (same shape plus Attack),
+// boxes) and 'Nexus Lord Back' the ascended side (same shape),
 // each rendered against its own full-bleed frame class (see cardClassOf /
 // compositor.ts's nl*/nlb* fields). Each face is its own draft.
 const NEXUS_LORD_TYPES: PrimaryCardType[] = ['Nexus Lord', 'Nexus Lord Back'];
@@ -125,7 +125,6 @@ function draftFromNexusLord(lord: NexusLordOption, key: string, side: NlSide): C
     affinity: lord.affinity,
     set: lord.set,
     rulesText: face.rulesText,
-    attack: side === 'back' ? face.attack : undefined,
     intelligence: face.intelligence,
     leadership: face.leadership,
     health: face.health,
@@ -1673,16 +1672,6 @@ export function CardEditor() {
               </label>
               {isNexusLordDraft(editing) ? (
                 <>
-                  {nlDraftSide(editing) === 'back' && (
-                    <label>
-                      Attack
-                      <input
-                        type="number"
-                        value={editing.attack ?? ''}
-                        onChange={(e) => updateField('attack', e.target.value === '' ? undefined : Number(e.target.value))}
-                      />
-                    </label>
-                  )}
                   <label>
                     Intelligence
                     <input
