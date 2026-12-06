@@ -62,6 +62,19 @@ export function printedKey(card: CardTemplate): string {
   return `${card.affinity}::${card.name}`;
 }
 
+// Every printing (art) of each card, grouped by printedKey — the first
+// printing (no artId, the plain key saved decks use) first, the rest in
+// pool order. "Art 1", "Art 2"… in the deck builder follow this order.
+export function groupPrintings(cards: Iterable<CardTemplate>): Map<string, CardTemplate[]> {
+  const groups = new Map<string, CardTemplate[]>();
+  for (const card of cards) {
+    const key = printedKey(card);
+    groups.set(key, [...(groups.get(key) ?? []), card]);
+  }
+  groups.forEach((list) => list.sort((a, b) => Number(!!a.artId) - Number(!!b.artId)));
+  return groups;
+}
+
 // Every printed Nexus Lord, spell, and Leyline across all six affinities,
 // keyed by cardKey — the deck's single source of truth for "what card does
 // this entry refer to", since a deck's entries may span more than one

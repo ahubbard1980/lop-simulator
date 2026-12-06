@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Affinity } from '../data/affinities';
 import type { CardTemplate } from '../data/placeholderCards';
 import type { Rarity } from '../data/rarity';
@@ -15,7 +15,9 @@ import {
   fuzzyMatch,
   getAllLeylines,
   getSpellPoolFiltered,
+  groupPrintings,
   isBasicLeyline,
+  printedKey,
   type DeckBuilderCategory,
 } from '../deck/cardPool';
 import { getNexusLordTemplates } from '../data/cardPools';
@@ -82,6 +84,7 @@ interface DeckCardBrowserProps {
   search: string;
   copyCounts: Map<string, number>;
   onAddCard: (tmpl: CardTemplate) => void;
+  onRemoveCard: (key: string) => void;
   onSetNexusLord: (tmpl: CardTemplate) => void;
 }
 
@@ -93,9 +96,12 @@ export function DeckCardBrowser({
   search,
   copyCounts,
   onAddCard,
+  onRemoveCard,
   onSetNexusLord,
 }: DeckCardBrowserProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // printedKey of the card whose art picker is open, if any.
+  const [artPickerFor, setArtPickerFor] = useState<string | null>(null);
   const [rarityFilter, setRarityFilter] = useState<Set<Rarity>>(new Set());
   const [setFilter, setSetFilter] = useState<Set<string>>(new Set());
   const [affinityFilter, setAffinityFilter] = useState<Set<Affinity>>(new Set());
@@ -156,8 +162,13 @@ export function DeckCardBrowser({
   // only two affinities live for spells).
   const availableAffinities = useMemo(() => new Set(pool.map((c) => c.affinity)), [pool]);
 
+  // A card printed in several arts (basic Leylines, mostly) browses as ONE
+  // tile — its first printing — and clicking it opens the art picker.
+  const printings = useMemo(() => groupPrintings(pool), [pool]);
+
   const results = useMemo(() => {
     return pool
+      .filter((c) => printings.get(printedKey(c))?.[0] === c)
       .filter((c) => fuzzyMatch(search.trim(), c.name))
       .filter((c) => rarityFilter.size === 0 || (c.rarity && rarityFilter.has(c.rarity)))
       .filter((c) => setFilter.size === 0 || (c.set && setFilter.has(c.set)))
@@ -167,7 +178,21 @@ export function DeckCardBrowser({
           ? AFFINITIES.indexOf(a.affinity) - AFFINITIES.indexOf(b.affinity) || a.name.localeCompare(b.name)
           : compareBySort(a, b, sortBy) || a.name.localeCompare(b.name),
       );
-  }, [pool, search, rarityFilter, setFilter, affinityFilter, category, sortBy]);
+  }, [pool, printings, search, rarityFilter, setFilter, affinityFilter, category, sortBy]);
+
+  // Copies of a card across all of its arts — what the copy cap counts.
+  const totalCopies = (printed: string) =>
+    (printings.get(printed) ?? []).reduce((n, art) => n + (copyCounts.get(cardKey(art)) ?? 0), 0);
+
+  const pickerArts = artPickerFor ? (printings.get(artPickerFor) ?? []) : [];
+  useEffect(() => {
+    if (!artPickerFor) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setArtPickerFor(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [artPickerFor]);
 
   const spellHint =
     category !== 'nexusLords' && category !== 'leylines' && affinity
@@ -268,7 +293,9 @@ export function DeckCardBrowser({
             ) : (
               results.map((tmpl) => {
                 const key = cardKey(tmpl);
-                const count = copyCounts.get(key) ?? 0;
+                const printed = printedKey(tmpl);
+                const artCount = printings.get(printed)?.length ?? 1;
+                const count = totalCopies(printed);
                 const atCap = tmpl.type !== 'NexusLord' && !isBasicLeyline(tmpl) && count >= MAX_COPIES;
                 if (tmpl.type === 'NexusLord') {
                   return (
@@ -285,9 +312,13 @@ export function DeckCardBrowser({
                       size="lg"
                       scale={1.4}
                       className={`deck-browser-card${atCap ? ' deck-browser-card-capped' : ''}`}
-                      onClick={() => (atCap ? undefined : onAddCard(tmpl))}
+                      onClick={() => {
+                        if (artCount > 1) setArtPickerFor(printed);
+                        else if (!atCap) onAddCard(tmpl);
+                      }}
                     />
                     {count > 0 && <span className="deck-browser-card-count">×{count}</span>}
+                    {artCount > 1 && <span className="deck-browser-art-badge">{artCount} arts</span>}
                   </div>
                 );
               })
@@ -295,6 +326,48 @@ export function DeckCardBrowser({
           ) : null}
         </div>
       </div>
+
+      {artPickerFor && pickerArts.length > 0 && (
+        <div className="zone-overlay-backdrop" onClick={() => setArtPickerFor(null)}>
+          <div className="zone-overlay deck-art-picker" onClick={(e) => e.stopPropagation()}>
+            <div className="zone-overlay-header">
+              <span>{pickerArts[0].name} — choose an art</span>
+              <button onClick={() => setArtPickerFor(null)}>Done</button>
+            </div>
+            <div className="deck-art-picker-grid">
+              {pickerArts.map((art, i) => {
+                const artKey = cardKey(art);
+                const artCopies = copyCounts.get(artKey) ?? 0;
+                const capped = !isBasicLeyline(art) && totalCopies(artPickerFor) >= MAX_COPIES;
+                return (
+                  <div key={artKey} className="deck-art-picker-option">
+                    <div className="deck-browser-card-wrap">
+                      <CardView
+                        card={templateToPreviewCard(art, artKey)}
+                        size="lg"
+                        scale={1.4}
+                        className={`deck-browser-card${capped ? ' deck-browser-card-capped' : ''}`}
+                        onClick={() => (capped ? undefined : onAddCard(art))}
+                      />
+                      {artCopies > 0 && <span className="deck-browser-card-count">×{artCopies}</span>}
+                    </div>
+                    <div className="deck-art-picker-controls">
+                      <span className="deck-art-picker-label">Art {i + 1}</span>
+                      <button onClick={() => onRemoveCard(artKey)} disabled={artCopies === 0} aria-label={`Remove one Art ${i + 1}`}>
+                        −
+                      </button>
+                      <span className="deck-art-picker-count">{artCopies}</span>
+                      <button onClick={() => onAddCard(art)} disabled={capped} aria-label={`Add one Art ${i + 1}`}>
+                        +
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

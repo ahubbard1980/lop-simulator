@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { CardTemplate } from '../data/placeholderCards';
 import { affinityIconUrl } from '../data/affinities';
 import type { Deck } from '../deck/types';
 import type { DeckValidation } from '../deck/validate';
 import { DECK_TARGET } from '../deck/validate';
-import { CATEGORY_LABELS, DECK_SECTIONS, cardKey, categoryOf, type DeckBuilderCategory } from '../deck/cardPool';
+import { CATEGORY_LABELS, DECK_SECTIONS, cardKey, categoryOf, groupPrintings, printedKey, type DeckBuilderCategory } from '../deck/cardPool';
 import { templateToPreviewCard } from '../deck/preview';
 import { CardView } from './CardView';
 import { ZoneCorners } from './ZoneCorners';
@@ -30,6 +30,13 @@ export function DeckList({ deck, validation, index, onRenameDeck, onAdd, onRemov
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const hoveredTmpl = hoveredKey ? index.get(hoveredKey) : undefined;
 
+  // Cards printed in more than one art label each row "Art N" (same
+  // numbering as the browser's art picker) so mixed arts are distinguishable.
+  const printings = useMemo(() => groupPrintings(index.values()), [index]);
+  const artIndex = (tmpl: CardTemplate): number => (printings.get(printedKey(tmpl)) ?? []).indexOf(tmpl);
+  const artLabel = (tmpl: CardTemplate): string | null =>
+    (printings.get(printedKey(tmpl))?.length ?? 0) > 1 ? `Art ${artIndex(tmpl) + 1}` : null;
+
   const grouped: Record<DeckBuilderCategory, { tmpl: CardTemplate; count: number }[]> = {
     nexusLords: [],
     creatures: [],
@@ -45,7 +52,12 @@ export function DeckList({ deck, validation, index, onRenameDeck, onAdd, onRemov
     grouped[cat].push({ tmpl, count: entry.count });
   });
   (Object.keys(grouped) as DeckBuilderCategory[]).forEach((cat) => {
-    grouped[cat].sort((a, b) => a.tmpl.affinity.localeCompare(b.tmpl.affinity) || a.tmpl.name.localeCompare(b.tmpl.name));
+    grouped[cat].sort(
+      (a, b) =>
+        a.tmpl.affinity.localeCompare(b.tmpl.affinity) ||
+        a.tmpl.name.localeCompare(b.tmpl.name) ||
+        artIndex(a.tmpl) - artIndex(b.tmpl),
+    );
   });
 
   return (
@@ -109,7 +121,10 @@ export function DeckList({ deck, validation, index, onRenameDeck, onAdd, onRemov
                       onMouseLeave={() => setHoveredKey(null)}
                     >
                       <span className="deck-entry-count">{count}</span>
-                      <span className="deck-entry-name">{tmpl.name}</span>
+                      <span className="deck-entry-name">
+                        {tmpl.name}
+                        {artLabel(tmpl) && <span className="deck-entry-art"> · {artLabel(tmpl)}</span>}
+                      </span>
                       <img className="deck-entry-affinity-icon" src={affinityIconUrl(tmpl.affinity)} alt={tmpl.affinity} draggable={false} />
                       {tmpl.cost !== undefined && <span className="deck-entry-cost">{tmpl.cost}</span>}
                       <div className="deck-entry-controls">

@@ -276,6 +276,7 @@ export function DeckBuilder() {
           search={search}
           copyCounts={copyCounts}
           onAddCard={addCard}
+          onRemoveCard={removeCard}
           onSetNexusLord={setNexusLord}
         />
         <DeckList

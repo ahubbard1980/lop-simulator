@@ -2641,6 +2641,73 @@ button {
   padding: 3px 8px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
 }
+/* A card printed in several arts — its tile opens the art picker. */
+.deck-browser-art-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: rgba(20, 16, 12, 0.85);
+  color: var(--gold-bright);
+  border: 1px solid var(--gold);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+
+/* -- Deck builder art picker (zone-overlay shell, own grid) -- */
+.deck-art-picker {
+  max-width: min(1100px, 94vw);
+}
+.deck-art-picker-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  justify-content: center;
+  padding: 16px 8px 8px;
+  overflow-y: auto;
+}
+.deck-art-picker-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.deck-art-picker-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.deck-art-picker-label {
+  color: var(--muted-fg);
+  font-size: 13px;
+  margin-right: 4px;
+}
+.deck-art-picker-count {
+  min-width: 22px;
+  text-align: center;
+  font-weight: 700;
+}
+.deck-art-picker-controls button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+}
+.deck-art-picker-controls button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.deck-entry-art {
+  color: var(--muted-fg);
+  font-size: 0.9em;
+}
 
 /* -- Nexus Lord flip card (deck builder browsing grid only — a real match
    flips via actual game state, not a free-standing UI toggle) -- */
