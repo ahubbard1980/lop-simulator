@@ -511,7 +511,9 @@ function buildLiveIndex(): Map<string, CardTemplate> {
 function draftFromTemplate(tmpl: CardTemplate, key: string): CardDraft {
   return {
     id: crypto.randomUUID(),
-    cardKey: key,
+    // An alternate printing's deck key ("…::art-…") is not a card identity —
+    // never let it become one; such a card always has its own draft anyway.
+    cardKey: tmpl.artId ? null : key,
     name: tmpl.name,
     type: primaryTypeOf(tmpl),
     secondaryTypes: [],
@@ -1054,7 +1056,12 @@ export function CardEditor() {
     const tmpl = liveIndex.get(key);
     if (!tmpl) return;
     setSelectedKey(key);
-    setEditing(draftsByCardKey.get(key) ?? draftFromTemplate(tmpl, key));
+    // Same lookup order as liveList: the draft the merged card came from (by
+    // id) first. A name key alone misses alternate printings — their key
+    // carries an "::art-…" segment no draft is keyed by — and opened a blank
+    // template that published as a duplicate draft.
+    const byId = tmpl.draftId ? draftsById.get(tmpl.draftId) : undefined;
+    setEditing(byId ?? draftsByCardKey.get(key) ?? draftFromTemplate(tmpl, key));
     setMessage(null);
   };
 
