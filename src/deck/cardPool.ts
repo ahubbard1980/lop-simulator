@@ -38,8 +38,8 @@ export function categoryOf(type: CardType): DeckBuilderCategory | null {
 }
 
 // A basic Leyline (no rarity emblem) is exempt from the max-copies rule —
-// there's exactly one printed per affinity and a deck needs many copies of
-// it to fill 20 Leyline slots.
+// a deck needs many copies of it to fill 20 Leyline slots, and each
+// affinity's basic can be printed in several arts.
 export function isBasicLeyline(card: CardTemplate): boolean {
   return card.type === 'Leyline' && card.rarity === undefined;
 }
@@ -47,8 +47,18 @@ export function isBasicLeyline(card: CardTemplate): boolean {
 // Some printed names repeat across affinities (e.g. both Prismatic and
 // Primal print a "Leyline of Convergence"). Deck entries and lookup maps
 // need a stable, always-unique identifier, so every card is keyed by
-// affinity+name rather than name alone.
+// affinity+name rather than name alone. A name can also be printed more
+// than once within an affinity (alternate arts — see CardTemplate.artId),
+// and each printing is its own deck entry so a deck remembers which art it
+// runs; those carry a third "::art-…" segment. The first printing keeps the
+// plain two-part key.
 export function cardKey(card: CardTemplate): string {
+  return card.artId ? `${printedKey(card)}::${card.artId}` : printedKey(card);
+}
+
+// The card as a rules object, ignoring which art — copy limits count every
+// art of a name together.
+export function printedKey(card: CardTemplate): string {
   return `${card.affinity}::${card.name}`;
 }
 

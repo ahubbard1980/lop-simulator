@@ -967,19 +967,28 @@ export function CardEditor() {
   // a synthetic "<affinity>::<name>" key, so it would otherwise appear both
   // here in the live list AND in the New Cards section. Exclude those synthetic
   // keys from the live list — New Cards owns them.
+  // A name can be printed more than once (alternate arts), so a merged card
+  // that came from a draft is matched by the draft's id, which the snapshot
+  // carries — matching by name would hide the original printing behind a
+  // same-named new draft, or hand an alternate art the wrong draft. Name
+  // keys stay as the fallback for snapshot cards synced before draft ids.
   const newDraftKeys = useMemo(
     () => new Set(drafts.filter((d) => d.cardKey === null).map((d) => `${d.affinity}::${d.name}`)),
     [drafts],
   );
+  const draftsById = useMemo(() => new Map(drafts.map((d) => [d.id, d])), [drafts]);
 
   const liveList = useMemo(
     () =>
       view === 'nexusLords'
         ? [] // Nexus Lords live in NEXUS_LORD_CARDS, not the CardTemplate pool — see nexusLordList below.
         : Array.from(liveIndex.entries())
-            .map(([key, tmpl]) => ({ key, tmpl, primaryType: primaryTypeOf(tmpl), draft: draftsByCardKey.get(key) ?? null }))
-            .filter(({ key, tmpl, primaryType }) => {
-              if (newDraftKeys.has(key)) return false;
+            .map(([key, tmpl]) => {
+              const byId = tmpl.draftId ? draftsById.get(tmpl.draftId) : undefined;
+              return { key, tmpl, primaryType: primaryTypeOf(tmpl), draft: byId ?? draftsByCardKey.get(key) ?? null };
+            })
+            .filter(({ key, tmpl, primaryType, draft }) => {
+              if (tmpl.draftId ? draft?.id === tmpl.draftId && draft.cardKey === null : newDraftKeys.has(key)) return false;
               if (!sectionTypes.includes(primaryType)) return false;
               if (affinityFilter.size > 0 && !affinityFilter.has(tmpl.affinity)) return false;
               if (typeFilter.size > 0 && !typeFilter.has(primaryType)) return false;
@@ -988,7 +997,7 @@ export function CardEditor() {
               return fuzzyMatch(search, tmpl.name);
             })
             .sort((a, b) => a.tmpl.name.localeCompare(b.tmpl.name)),
-    [view, liveIndex, draftsByCardKey, newDraftKeys, sectionTypes, affinityFilter, typeFilter, rarityFilter, setFilter, search],
+    [view, liveIndex, draftsByCardKey, draftsById, newDraftKeys, sectionTypes, affinityFilter, typeFilter, rarityFilter, setFilter, search],
   );
 
   // The Nexus Lords section's own live list — lords are a different data

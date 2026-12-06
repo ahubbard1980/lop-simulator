@@ -56,8 +56,10 @@ if (!key || key.includes('paste-')) {
 const PAGE = 1000;
 async function fetchAllDrafts() {
   const rows = [];
+  // created_at/id break ties between same-name printings (alternate arts),
+  // so the oldest keeps the unsuffixed image file sync after sync.
   for (let from = 0; ; from += PAGE) {
-    const res = await fetch(`${url}/rest/v1/card_drafts?select=*&order=affinity.asc,name.asc,type.asc`, {
+    const res = await fetch(`${url}/rest/v1/card_drafts?select=*&order=affinity.asc,name.asc,type.asc,created_at.asc,id.asc`, {
       headers: { apikey: key, Authorization: `Bearer ${key}`, Range: `${from}-${from + PAGE - 1}` },
     });
     if (!res.ok) throw new Error(`Supabase error ${res.status}: ${await res.text()}`);
@@ -80,6 +82,7 @@ function normalizePt(value) {
 function entryFromRow(row) {
   const entry = {
     cardKey: row.card_key,
+    draftId: row.id,
     name: row.name,
     type: row.type,
     secondaryTypes: row.secondary_types ?? [],

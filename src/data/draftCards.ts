@@ -21,6 +21,9 @@ export interface CardDraftSnapshotEntry {
   /** "<affinity>::<name>" of the live card this draft edits, or null for a
    * brand-new card. */
   cardKey: string | null;
+  /** The draft's own id — stable across renames, so an alternate-art
+   * printing's artId (see CardTemplate.artId) never shifts. */
+  draftId?: string;
   name: string;
   type: PrimaryCardType;
   secondaryTypes: string[];
@@ -98,6 +101,7 @@ function draftToTemplate(entry: CardDraftSnapshotEntry): CardTemplate | null {
   if (entry.set) template.set = entry.set;
   if (entry.entersReady !== undefined) template.entersReady = entry.entersReady;
   if (entry.imageUrl) template.imageUrl = entry.imageUrl;
+  if (entry.draftId) template.draftId = entry.draftId;
   // A Basic Leyline is identified live by having NO rarity (see
   // cardPool.ts's isBasicLeyline), so the draft's rarity field is dropped
   // for basics and defaulted for imbued ones to preserve that invariant.
@@ -121,7 +125,10 @@ function applyDrafts(pool: CardTemplate[], entries: CardDraftSnapshotEntry[]): C
   // its own full data + render, so which duplicate lands on which slot
   // doesn't matter.
   const consumed = new Set<number>();
-  for (const entry of entries) {
+  // Drafts that edit a live card claim their own slot first, so a brand-new
+  // draft that happens to share the name (an alternate art) can't take it.
+  const ordered = [...entries.filter((e) => e.cardKey), ...entries.filter((e) => !e.cardKey)];
+  for (const entry of ordered) {
     const template = draftToTemplate(entry);
     if (!template) continue;
     const key = entry.cardKey ?? templateKey(template.affinity, template.name);
@@ -136,7 +143,40 @@ function applyDrafts(pool: CardTemplate[], entries: CardDraftSnapshotEntry[]): C
       next.push(template);
     }
   }
-  return next;
+  return tagRepeatPrintings(next, entries);
+}
+
+// A name printed more than once within an affinity — alternate arts of a
+// basic Leyline or token, or two different tokens that share a name — needs
+// one deck/lookup key per printing (see cardKey in deck/cardPool.ts). The
+// printing a draft edits in place by that exact key (or, failing that, the
+// static card) stays primary with the plain key, so decks saved before the
+// second art existed still resolve to the card they meant; every other
+// printing gets an artId derived from its draft id, which is stable however
+// the pool is ordered. A repeat with no draft id has nothing stable to key
+// on and is left as-is (the lookup keeps whichever comes last).
+function tagRepeatPrintings(pool: CardTemplate[], entries: CardDraftSnapshotEntry[]): CardTemplate[] {
+  const cardKeyByDraftId = new Map(entries.filter((e) => e.draftId).map((e) => [e.draftId!, e.cardKey]));
+  const groups = new Map<string, number[]>();
+  pool.forEach((card, i) => {
+    const key = templateKey(card.affinity, card.name);
+    groups.set(key, [...(groups.get(key) ?? []), i]);
+  });
+  const out = [...pool];
+  groups.forEach((indices, key) => {
+    if (indices.length < 2) return;
+    const rank = (i: number) => {
+      const { draftId } = pool[i];
+      if (!draftId) return 1; // static card
+      return cardKeyByDraftId.get(draftId) === key ? 0 : 2;
+    };
+    const primary = [...indices].sort((a, b) => rank(a) - rank(b) || a - b)[0];
+    indices.forEach((i) => {
+      const { draftId } = pool[i];
+      if (i !== primary && draftId) out[i] = { ...pool[i], artId: `art-${draftId.slice(0, 8)}` };
+    });
+  });
+  return out;
 }
 
 const entriesByCategory: Record<DraftPoolCategory, CardDraftSnapshotEntry[]> = {

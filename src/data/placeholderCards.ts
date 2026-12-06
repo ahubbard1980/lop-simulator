@@ -23,6 +23,15 @@ export interface CardTemplate {
   backImageUrl?: string;
   /** Ascended-side rules text for dual-face cards (Nexus Lords). */
   backRulesText?: string;
+  /** Card Editor draft this template came from (published-snapshot cards
+   * only) — the stable identity behind artId below. */
+  draftId?: string;
+  /** Set on every printing of a name after the first (alternate arts of a
+   * basic Leyline or token, or two tokens that share a name) — "art-" plus
+   * the draft id's first 8 chars, so it never changes as cards are added or
+   * re-sorted. Makes cardKey unique per printing; the first printing has no
+   * artId and keeps the plain "<affinity>::<name>" key saved decks use. */
+  artId?: string;
 }
 
 // Placeholder card pool used to fill Phase 1 test decks before the real

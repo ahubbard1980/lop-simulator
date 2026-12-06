@@ -3,7 +3,7 @@ import type { CardTemplate } from '../data/placeholderCards';
 import { emptyDeck } from '../deck/types';
 import type { Deck } from '../deck/types';
 import { validateDeck, MAX_COPIES } from '../deck/validate';
-import { cardKey, getSplashAffinity, getUniversalCardIndex, isBasicLeyline } from '../deck/cardPool';
+import { cardKey, getSplashAffinity, getUniversalCardIndex, isBasicLeyline, printedKey } from '../deck/cardPool';
 import { listSavedDecks, saveDeck, deleteDeck, parseDeckText, downloadDeck } from '../deck/storage';
 import { listCloudDecks, saveCloudDeck, deleteCloudDeck } from '../net/cloudDecks';
 import { useAuthStore } from '../net/authStore';
@@ -39,9 +39,16 @@ export function DeckBuilder() {
     const key = cardKey(tmpl);
     setDeck((d) => {
       const existing = d.entries.find((e) => e.key === key);
-      const cap = isBasicLeyline(tmpl) ? Infinity : MAX_COPIES;
+      // The copy cap covers every art of the card together.
+      if (!isBasicLeyline(tmpl)) {
+        const printed = printedKey(tmpl);
+        const owned = d.entries.reduce((n, e) => {
+          const card = index.get(e.key);
+          return card && printedKey(card) === printed ? n + e.count : n;
+        }, 0);
+        if (owned >= MAX_COPIES) return d;
+      }
       if (existing) {
-        if (existing.count >= cap) return d;
         return { ...d, entries: d.entries.map((e) => (e.key === key ? { ...e, count: e.count + 1 } : e)) };
       }
       return { ...d, entries: [...d.entries, { key, count: 1 }] };

@@ -1,6 +1,6 @@
 import type { Affinity } from '../data/affinities';
 import type { Deck } from './types';
-import { getUniversalCardIndex, isBasicLeyline } from './cardPool';
+import { getUniversalCardIndex, isBasicLeyline, printedKey } from './cardPool';
 
 // Total deck size is fixed at 50, but the mix between spells and Leylines
 // isn't — any combination of creatures/chants/enchantments/leylines that
@@ -33,14 +33,20 @@ export function validateDeck(deck: Deck): DeckValidation {
   // Leylines are exempt and may be any affinity (see getSplashAffinity).
   const spellAffinities = new Set<Affinity>();
 
+  // Copy limits apply per printed card, across all of its arts.
+  const copiesByPrinted = new Map<string, { name: string; count: number }>();
+
   for (const entry of deck.entries) {
     const card = index.get(entry.key);
     if (!card) {
       errors.push(`"${entry.key}" isn't a printed card.`);
       continue;
     }
-    if (!isBasicLeyline(card) && entry.count > MAX_COPIES) {
-      errors.push(`${card.name}: only ${MAX_COPIES} copies allowed (has ${entry.count}).`);
+    if (!isBasicLeyline(card)) {
+      const printed = printedKey(card);
+      const tally = copiesByPrinted.get(printed) ?? { name: card.name, count: 0 };
+      tally.count += entry.count;
+      copiesByPrinted.set(printed, tally);
     }
     if (card.type === 'Leyline') {
       leylineCount += entry.count;
@@ -49,6 +55,10 @@ export function validateDeck(deck: Deck): DeckValidation {
       spellAffinities.add(card.affinity);
     }
   }
+
+  copiesByPrinted.forEach(({ name, count }) => {
+    if (count > MAX_COPIES) errors.push(`${name}: only ${MAX_COPIES} copies allowed (has ${count}).`);
+  });
 
   if (deck.affinity) spellAffinities.delete(deck.affinity);
   if (spellAffinities.size > 1) {

@@ -76,8 +76,12 @@ export function deleteDeck(name: string, ownerId: string | null) {
 //
 //   3 Eternal Vigil of Evershine (Divinity)
 //   1 Basic Leyline of Divinity (Divinity)
+//   8 Leyline of Arcane (Arcane) [art-0c41b888]
+//
+// The trailing [art-…] tag only appears on an alternate-art printing (see
+// CardTemplate.artId); a line without one means the card's first printing.
 
-const ENTRY_LINE = /^(\d+)\s+(.+?)\s*\(([^()]+)\)\s*$/;
+const ENTRY_LINE = /^(\d+)\s+(.+?)\s*\(([^()]+)\)\s*(?:\[(art-[^\]]+)\])?\s*$/;
 const NEXUS_LORD_LINE = /^Nexus Lord:\s*(.+?)\s*\(([^()]+)\)\s*$/i;
 const NEXUS_LORD_NONE_LINE = /^Nexus Lord:\s*\(none\)\s*$/i;
 const DECK_NAME_LINE = /^Deck:\s*(.+)$/i;
@@ -92,8 +96,8 @@ export function deckToText(deck: Deck): string {
     const sep = entry.key.indexOf('::');
     if (sep === -1) continue;
     const affinity = entry.key.slice(0, sep);
-    const name = entry.key.slice(sep + 2);
-    lines.push(`${entry.count} ${name} (${affinity})`);
+    const [name, artId] = entry.key.slice(sep + 2).split('::');
+    lines.push(`${entry.count} ${name} (${affinity})${artId ? ` [${artId}]` : ''}`);
   }
   return lines.join('\n') + '\n';
 }
@@ -131,7 +135,8 @@ export function parseDeckText(text: string): Deck {
       const count = parseInt(entryMatch[1], 10);
       const cardName = entryMatch[2].trim();
       const cardAffinity = entryMatch[3].trim();
-      entries.push({ key: `${cardAffinity}::${cardName}`, count });
+      const artId = entryMatch[4];
+      entries.push({ key: `${cardAffinity}::${cardName}${artId ? `::${artId}` : ''}`, count });
     }
   }
 
