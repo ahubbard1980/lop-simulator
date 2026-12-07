@@ -7,6 +7,12 @@ import { useGameStore } from '../engine/store';
 import { useFitScale } from './useFitScale';
 import { boardCardScale, useBoardLayout } from './boardScale';
 import { useLandFlights } from './landFlight';
+import { playChampionEntrance } from './championEntrance';
+
+/** A Champion lands with a flare of its affinity (championEntrance.ts). */
+function championLanding(card: CardInstance) {
+  return card.type === 'Champion' ? (target: HTMLElement) => playChampionEntrance(target, card.affinity) : undefined;
+}
 
 interface FieldZoneProps {
   player: PlayerId;
@@ -81,7 +87,7 @@ export function FieldZone({ player, cards, viewer, isOpponent }: FieldZoneProps)
   // clipped by field-zone's overflow:hidden. Shrinking the whole row to
   // fit on one line instead keeps every card visible and clickable.
   const { containerRef, contentRef, scale } = useFitScale<HTMLDivElement, HTMLDivElement>([hosts.length]);
-  useLandFlights(containerRef, cards);
+  useLandFlights(containerRef, cards, championLanding);
   const { s } = useBoardLayout();
   const cardScale = boardCardScale('field', s);
   const sigilScale = cardScale; // 'sm' scaled by the same factor as the host card

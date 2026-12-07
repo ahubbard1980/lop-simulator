@@ -46,7 +46,7 @@ export function prefersReducedMotion(): boolean {
 }
 
 /** How far an element is turned on screen right now, in degrees: its own rotation plus its ancestors' (mid-transition values included). */
-function screenTilt(el: Element | null): number {
+export function screenTilt(el: Element | null): number {
   let deg = 0;
   for (let e = el; e && e !== document.body; e = e.parentElement) {
     const t = getComputedStyle(e).transform;
@@ -213,8 +213,16 @@ export function flyCardIn(
   }, delay + DRIFT_MS);
 }
 
-/** Flies cards that just arrived in this zone in from where they were (see the comment at the top). */
-export function useLandFlights(containerRef: RefObject<HTMLElement | null>, cards: CardInstance[]) {
+/**
+ * Flies cards that just arrived in this zone in from where they were (see
+ * the comment at the top); `landingFor` can give a card its own landing in
+ * place of the gold ring.
+ */
+export function useLandFlights(
+  containerRef: RefObject<HTMLElement | null>,
+  cards: CardInstance[],
+  landingFor?: (card: CardInstance) => ((target: HTMLElement) => void) | undefined,
+) {
   ensureSubscribed();
   useLayoutEffect(() => {
     const root = containerRef.current;
@@ -226,8 +234,9 @@ export function useLandFlights(containerRef: RefObject<HTMLElement | null>, card
       sources.delete(c.id);
       if (prefersReducedMotion()) return;
       const el = root.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(c.id)}"]`);
-      if (el) flyCardIn(el, from, n++ * 90);
+      if (el) flyCardIn(el, from, n++ * 90, { onLand: landingFor?.(c) });
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cards, containerRef]);
 }
 
