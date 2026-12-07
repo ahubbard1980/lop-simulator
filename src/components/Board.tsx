@@ -438,13 +438,14 @@ export function Board() {
   const bottomPlayer: PlayerId = activeViewer;
   const topPlayer: PlayerId = activeViewer === 'p1' ? 'p2' : 'p1';
 
-  // Right-click anywhere on the board that isn't a card (cards, piles and
-  // counters open their own menus and mark the event handled): the
-  // everyday actions for whichever half was clicked.
+  // Right-click anywhere on the board that isn't a card (cards, the deck and
+  // counters open their own menus and mark the event handled; the Dustrealm
+  // and Banished piles are left alone): the everyday actions for whichever
+  // half was clicked.
   const onBoardContextMenu = (e: React.MouseEvent) => {
     if (e.defaultPrevented) return;
     const target = e.target as HTMLElement;
-    if (target.closest('input, textarea, .mulligan-layer')) return;
+    if (target.closest('input, textarea, .mulligan-layer, .pile-zone')) return;
     e.preventDefault();
     const half = target.closest('.board-half-top') ? topPlayer : bottomPlayer;
     useUIStore.getState().openContextMenu(e.clientX, e.clientY, buildBoardMenuItems(half, activeViewer, dispatch));

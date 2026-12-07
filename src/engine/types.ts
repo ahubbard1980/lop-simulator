@@ -118,8 +118,11 @@ export interface ArrowInstance {
  * that player gets the revealed-hand window and may pick one of the cards
  * for its owner to discard (see RevealedHandWindow.tsx). */
 export interface HandReveal {
+  /** The REVEAL_HAND action's id — an END_REVEAL names the reveal it closes. */
+  id: string;
   from: PlayerId;
   to: PlayerId;
+  /** Only the cards still revealed (reduce() drops any that leave the hand). */
   cardIds: string[];
 }
 

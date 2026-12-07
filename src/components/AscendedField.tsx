@@ -4,7 +4,7 @@ import type { PlayerId } from '../engine/types';
 import { useBoardLayout } from './boardScale';
 import { prefersReducedMotion } from './landFlight';
 import { ASCEND_COLORS, ascendKind, type AscendKind } from './ascendPalette';
-import { MIXES, drawParticle, makeParticle, type Particle } from './ascendParticles';
+import { MIXES, drawParticle, makeParticle, sizeCanvas, stepParticle, type Particle } from './ascendParticles';
 
 // While a player's Nexus Lord is ascended, their half of the board takes on
 // its affinity: a slow wash of its colour rising from the Lord's side, and
@@ -22,6 +22,12 @@ import { MIXES, drawParticle, makeParticle, type Particle } from './ascendPartic
 function ParticleCanvas({ kind }: { kind: AscendKind }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const { s } = useBoardLayout();
+  // Read live by the loop, so resizing the window doesn't restart (and
+  // reshuffle) the particles.
+  const kRef = useRef(Math.max(0.6, s));
+  useEffect(() => {
+    kRef.current = Math.max(0.6, s);
+  }, [s]);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -29,20 +35,17 @@ function ParticleCanvas({ kind }: { kind: AscendKind }) {
     if (!canvas || !ctx) return;
     let w = 0;
     let h = 0;
-    const k = Math.max(0.6, s);
     let parts: Particle[] = [];
     const fill = () => {
-      parts = MIXES[kind].flatMap((m) => Array.from({ length: m.count }, () => makeParticle(kind, m.shape, w, h, k, true)));
+      parts = MIXES[kind].flatMap((m) => Array.from({ length: m.count }, () => makeParticle(kind, m.shape, w, h, kRef.current, true)));
     };
     const resize = () => {
       const r = canvas.getBoundingClientRect();
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
       const first = w === 0;
       w = r.width;
       h = r.height;
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // A whole board half: soft glows don't need more than 1×.
+      sizeCanvas(canvas, ctx, w, h, 1);
       if (first) fill();
     };
     const ro = new ResizeObserver(resize);
@@ -57,16 +60,14 @@ function ParticleCanvas({ kind }: { kind: AscendKind }) {
       const t = now / 1000;
       ctx.clearRect(0, 0, w, h);
       ctx.globalCompositeOperation = 'lighter';
+      const k = kRef.current;
       for (let i = 0; i < parts.length; i += 1) {
         const p = parts[i];
-        p.age += dt;
+        stepParticle(p, dt, t, k);
         if (p.age >= p.life || p.y < -40 || p.y > h + 40 || p.x < -60 || p.x > w + 60) {
           parts[i] = makeParticle(kind, p.shape, w, h, k, false);
           continue;
         }
-        p.x += (p.vx + Math.sin(t * p.sway + p.phase) * 6 * k) * dt;
-        p.y += p.vy * dt;
-        p.rot += p.vr * dt;
         drawParticle(ctx, p, t);
       }
       ctx.globalAlpha = 1;
@@ -78,7 +79,7 @@ function ParticleCanvas({ kind }: { kind: AscendKind }) {
       cancelAnimationFrame(raf);
       ro.disconnect();
     };
-  }, [kind, s]);
+  }, [kind]);
 
   return <canvas ref={ref} className="ascended-field-canvas" />;
 }

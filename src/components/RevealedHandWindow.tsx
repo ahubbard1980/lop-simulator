@@ -6,7 +6,7 @@ import { CardView } from './CardView';
 import { ZoneCorners } from './ZoneCorners';
 import { BOARD_CARD_W, MD_W, useBoardLayout } from './boardScale';
 import { handArrivals } from './handArrivals';
-import { useNetCatchingUp, useOnline, useShownReveal } from './revealState';
+import { useLiveReveal, useNetCatchingUp, useOnline, useShownReveal } from './revealState';
 
 // Reveal hand (cardMenu.ts → REVEAL_HAND): the revealer's whole hand lifts
 // out of their hand into this window for the other player — same frame and
@@ -27,18 +27,17 @@ function cardEl(root: HTMLElement | null, id: string): HTMLElement | null {
 
 export function RevealedHandWindow() {
   const viewer = useUIStore((s) => s.activeViewer);
-  const reveal = useShownReveal();
+  const shownReveal = useShownReveal();
+  const reveal = shownReveal?.reveal ?? null;
   const allCards = useGameStore((s) => s.state?.cards);
   const players = useGameStore((s) => s.state?.players);
   const dispatch = useGameStore((s) => s.dispatch);
   const { s } = useBoardLayout();
 
-  const hand = useMemo<CardInstance[]>(() => {
-    if (!reveal || !allCards) return [];
-    return reveal.cardIds
-      .map((id) => allCards[id])
-      .filter((c): c is CardInstance => !!c && c.owner === reveal.from && c.zone === 'hand');
-  }, [reveal, allCards]);
+  const hand = useMemo<CardInstance[]>(
+    () => (shownReveal && allCards ? shownReveal.ids.map((id) => allCards[id]).filter((c): c is CardInstance => !!c) : []),
+    [shownReveal, allCards],
+  );
 
   const [picked, setPicked] = useState<string | null>(null);
   // While closing, the window keeps showing the cards as they were (the
@@ -46,7 +45,10 @@ export function RevealedHandWindow() {
   // already on its way to the Dustrealm.
   const [closing, setClosing] = useState<{ cards: CardInstance[]; from: PlayerId } | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
+  const handBackRef = useRef<HTMLButtonElement>(null);
+  const closeTimer = useRef<number | undefined>(undefined);
   const revealKey = reveal ? `${reveal.from}:${reveal.cardIds.join(',')}` : null;
+  const open = !!reveal && hand.length > 0;
 
   // A new reveal starts with nothing picked.
   useEffect(() => {
@@ -55,6 +57,11 @@ export function RevealedHandWindow() {
   useEffect(() => {
     if (picked && !hand.some((c) => c.id === picked)) setPicked(null);
   }, [hand, picked]);
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+  // Opening: keyboard focus moves into the window (off the board behind it).
+  useEffect(() => {
+    if (open) handBackRef.current?.focus({ preventScroll: true });
+  }, [open, revealKey]);
 
   const shown = closing?.cards ?? hand;
   const from = closing?.from ?? reveal?.from;
@@ -69,10 +76,14 @@ export function RevealedHandWindow() {
       if (r && r.width) handArrivals.set(c.id, r);
     });
     setClosing({ cards: snapshot, from });
-    dispatch({ type: 'END_REVEAL', player: viewer, ...(discardCardId ? { discardCardId } : {}) });
-    window.setTimeout(() => {
+    dispatch({ type: 'END_REVEAL', player: viewer, revealId: reveal?.id, ...(discardCardId ? { discardCardId } : {}) });
+    window.clearTimeout(closeTimer.current);
+    closeTimer.current = window.setTimeout(() => {
       setClosing(null);
       setPicked(null);
+      // A card something else moved out of the hand meanwhile never lands
+      // there to use up its flight — don't leave it waiting for next time.
+      snapshot.forEach((c) => handArrivals.delete(c.id));
     }, CLOSE_MS);
   };
 
@@ -81,9 +92,18 @@ export function RevealedHandWindow() {
   const cardScale = (BOARD_CARD_W.hand / MD_W) * s;
   const pickedCard = shown.find((c) => c.id === picked);
   return (
-    <div className={`mulligan-layer reveal-layer${isOwnHand ? '' : ' reveal-layer-top'}${closing ? ' is-closing' : ''}`}>
+    <div
+      className={`mulligan-layer reveal-layer${isOwnHand ? '' : ' reveal-layer-top'}${closing ? ' is-closing' : ''}`}
+      onContextMenu={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          finish();
+        }
+      }}
+    >
       <div className="mulligan-backdrop" />
-      <div className="mulligan-window reveal-window" role="dialog" aria-label={`${ownerName}'s revealed hand`}>
+      <div className="mulligan-window reveal-window" role="dialog" aria-modal="true" aria-label={`${ownerName}'s revealed hand`}>
         <ZoneCorners className="zone-corners-flush" />
         <div className="mulligan-head">
           <span className="mulligan-rule" />
@@ -91,7 +111,9 @@ export function RevealedHandWindow() {
           <span className="mulligan-rule mulligan-rule-r" />
         </div>
         <p className="mulligan-hint">
-          {isOwnHand ? 'Your revealed hand.' : `${ownerName} reveals their hand.`} You may choose one card for them to discard.
+          {isOwnHand
+            ? 'Your revealed hand. You may choose one card to discard.'
+            : `${ownerName} reveals their hand. You may choose one card for them to discard.`}
         </p>
         <div ref={rowRef} className={`mulligan-cards${closing ? ' is-gone' : ''}`}>
           {shown.map((card) => {
@@ -131,7 +153,7 @@ export function RevealedHandWindow() {
             )}
           </div>
           <div className="mulligan-actions">
-            <button type="button" className="mulligan-btn mulligan-btn-mull" disabled={!!closing} onClick={() => finish()}>
+            <button ref={handBackRef} type="button" className="mulligan-btn mulligan-btn-mull" disabled={!!closing} onClick={() => finish()}>
               Hand Back
             </button>
             <button
@@ -155,7 +177,7 @@ export function RevealedHandWindow() {
  */
 export function RevealStatus() {
   const viewer = useUIStore((s) => s.activeViewer);
-  const reveal = useGameStore((s) => s.state?.handReveal);
+  const reveal = useLiveReveal()?.reveal;
   const players = useGameStore((s) => s.state?.players);
   const dispatch = useGameStore((s) => s.dispatch);
   const online = useOnline();
@@ -176,7 +198,7 @@ export function RevealStatus() {
         <i />
         <i />
       </span>
-      <button type="button" className="reveal-status-end" onClick={() => dispatch({ type: 'END_REVEAL', player: viewer })}>
+      <button type="button" className="reveal-status-end" onClick={() => dispatch({ type: 'END_REVEAL', player: viewer, revealId: reveal.id })}>
         End
       </button>
     </div>

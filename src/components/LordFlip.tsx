@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CardInstance } from '../engine/types';
+import { useGameStore } from '../engine/store';
+import { useUIStore } from '../engine/uiStore';
 import { CardView, getCardDims } from './CardView';
 import { useBoardLayout } from './boardScale';
 import { lordCardEl, overCard, zoomRect } from './lordGeometry';
@@ -16,9 +18,17 @@ import { ASCEND_COLORS, ascendKind } from './ascendPalette';
 //
 // Driven by the game state (card.isFlipped changing), not the click, so the
 // other player sees it too online — but not while a client is catching up
-// on the log after a refresh.
+// on the log after a refresh, nor when a restart puts the Lord back.
+//
+// If the pointer is still on the Lord when the copy would settle back, it
+// stops there instead and hands over to the hover zoom (LordZoom), which is
+// in the same place — rather than shrinking in only to grow straight back out.
 
 const FLIP_MS = 1900;
+/** Where the hold ends and the return leg starts. */
+const RETURN_AT = 0.84;
+/** The copy's own drop shadow, kept through the ascend flash (which animates filter). */
+const SHADOW = 'drop-shadow(0 18px 36px rgba(0, 0, 0, 0.7))';
 
 interface Run {
   n: number;
@@ -38,6 +48,8 @@ export function LordFlip({ card, onActive }: { card: CardInstance; onActive: (ac
     const p = prev.current;
     prev.current = { id: card.id, flipped: card.isFlipped };
     if (!p || p.id !== card.id || p.flipped === card.isFlipped || catchingUp || prefersReducedMotion()) return;
+    // A restart (same card ids, empty log) isn't a flip.
+    if (useGameStore.getState().log.length === 0) return;
     const el = lordCardEl(card.id);
     const from = el?.getBoundingClientRect();
     if (!from || !from.width) return;
@@ -49,17 +61,14 @@ export function LordFlip({ card, onActive }: { card: CardInstance; onActive: (ac
     const root = ref.current;
     if (!run || !root) return;
     onActive(true);
-    const over = overCard(run.geom.from, run.geom);
+    const legs = (back: string) => [
+      { transform: overCard(run.geom.from, run.geom), offset: 0, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' },
+      { transform: 'none', offset: 0.15 },
+      { transform: 'none', offset: RETURN_AT, easing: 'cubic-bezier(0.55, 0, 0.7, 0.4)' },
+      { transform: back, offset: 1 },
+    ];
     // Out of the slot, hold while it turns, back into the slot.
-    root.animate(
-      [
-        { transform: over, offset: 0, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' },
-        { transform: 'none', offset: 0.15 },
-        { transform: 'none', offset: 0.84, easing: 'cubic-bezier(0.55, 0, 0.7, 0.4)' },
-        { transform: over, offset: 1 },
-      ],
-      { duration: FLIP_MS, fill: 'both' },
-    );
+    const move = root.animate(legs(overCard(run.geom.from, run.geom)), { duration: FLIP_MS, fill: 'both' });
     // The turn: accelerating to edge-on (lifting a little), decelerating onto the other face.
     root.querySelector('.lord-flip-inner')?.animate(
       [
@@ -75,11 +84,11 @@ export function LordFlip({ card, onActive }: { card: CardInstance; onActive: (ac
       // Ascending: the new face comes round in a flash, light blooms behind it and a ring rolls out.
       root.animate(
         [
-          { filter: 'brightness(1)', offset: 0 },
-          { filter: 'brightness(1)', offset: 0.34 },
-          { filter: 'brightness(1.7) saturate(1.2)', offset: 0.42 },
-          { filter: 'brightness(1)', offset: 0.66 },
-          { filter: 'brightness(1)', offset: 1 },
+          { filter: `brightness(1) saturate(1) ${SHADOW}`, offset: 0 },
+          { filter: `brightness(1) saturate(1) ${SHADOW}`, offset: 0.34 },
+          { filter: `brightness(1.7) saturate(1.2) ${SHADOW}`, offset: 0.42 },
+          { filter: `brightness(1) saturate(1) ${SHADOW}`, offset: 0.66 },
+          { filter: `brightness(1) saturate(1) ${SHADOW}`, offset: 1 },
         ],
         { duration: FLIP_MS, fill: 'both' },
       );
@@ -105,12 +114,26 @@ export function LordFlip({ card, onActive }: { card: CardInstance; onActive: (ac
         { duration: FLIP_MS, fill: 'both', easing: 'ease-out' },
       );
     }
-    // A timer rather than onfinish: animation events wait for a rendered frame.
-    const t = window.setTimeout(() => {
+    // Timers rather than onfinish: animation events wait for a rendered frame.
+    const end = () => {
       setRun(null);
       onActive(false);
-    }, FLIP_MS + 30);
+    };
+    let t = 0;
+    const atReturn = window.setTimeout(() => {
+      const ui = useUIStore.getState();
+      if (ui.hoveredCardId === card.id && !ui.arrowDraft) {
+        end();
+        return;
+      }
+      // The slot may have moved since the start (the panel re-fits itself
+      // round the "Ascended" tag): settle into where it is now.
+      const now = lordCardEl(card.id)?.getBoundingClientRect();
+      if (now?.width && move.effect instanceof KeyframeEffect) move.effect.setKeyframes(legs(overCard(now, run.geom)));
+      t = window.setTimeout(end, FLIP_MS * (1 - RETURN_AT) + 30);
+    }, FLIP_MS * RETURN_AT);
     return () => {
+      window.clearTimeout(atReturn);
       window.clearTimeout(t);
       onActive(false);
     };

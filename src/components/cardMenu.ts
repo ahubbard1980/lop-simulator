@@ -4,14 +4,21 @@ import type { ContextMenuItem } from '../engine/uiStore';
 import { useUIStore } from '../engine/uiStore';
 import { useGameStore } from '../engine/store';
 import { tokenAction, tokenOptionsFor, tokenPositions } from '../engine/cardEffects';
+import { liveRevealIds } from '../engine/reducer';
 
 const OTHER_PLAYER: Record<PlayerId, PlayerId> = { p1: 'p2', p2: 'p1' };
 
+/** Whether `viewer` can see this card's face — its token rows would give a hidden card away. */
+function canSeeFace(card: CardInstance, viewer: PlayerId): boolean {
+  if (card.faceDown || card.zone === 'deck') return false;
+  return card.zone !== 'hand' || card.owner === viewer || card.revealedTo.includes(viewer);
+}
+
 /** One token row per token the card's text can conjure — shown at the top of its menu. */
 function tokenItems(card: CardInstance, viewer: PlayerId, dispatch: (a: ActionInput) => void): ContextMenuItem[] {
-  return tokenOptionsFor(card).map(({ template, count }) => ({
+  if (!canSeeFace(card, viewer)) return [];
+  return tokenOptionsFor(card).map(({ template, count, ready }) => ({
     label: template.name,
-    onClick: () => {},
     token: {
       imageUrl: template.imageUrl,
       caption: `${template.power ?? 'X'}/${template.toughness ?? 'X'} ${template.affinity} token`,
@@ -20,7 +27,7 @@ function tokenItems(card: CardInstance, viewer: PlayerId, dispatch: (a: ActionIn
         // Beside the card when it's on the field; the 2nd+ go with the
         // first for undo.
         tokenPositions(card, n).forEach((position, i) =>
-          dispatch(tokenAction(template, card.owner, viewer, { position, auto: i > 0 })),
+          dispatch(tokenAction(template, card.owner, viewer, { position, ready, auto: i > 0 })),
         );
       },
     },
@@ -43,12 +50,19 @@ function handRevealItems(owner: PlayerId, viewer: PlayerId, dispatch: (a: Action
   const hand = Object.values(state.cards).filter((c) => c.owner === owner && c.zone === 'hand');
   if (hand.length === 0) return [];
   const anyRevealed = hand.some((c) => c.revealedTo.length > 0);
-  const items: ContextMenuItem[] = [
-    {
+  // Not while an opening hand is still being chosen (the window would cover
+  // it), nor while the other player's hand is open to this one — a second
+  // reveal would replace it.
+  const mulliganing = Object.values(state.players).some((p) => p.mulligan === 'pending');
+  const open = state.handReveal;
+  const otherRevealing = !!open && open.from !== owner && liveRevealIds(open, state.cards).length > 0;
+  const items: ContextMenuItem[] = [];
+  if (!mulliganing && !otherRevealing) {
+    items.push({
       label: 'Reveal hand to opponent',
       onClick: () => dispatch({ player: viewer, type: 'REVEAL_HAND' }),
-    },
-  ];
+    });
+  }
   if (anyRevealed) items.push({ label: 'Hide revealed cards', onClick: () => dispatch({ player: viewer, type: 'CONCEAL_HAND' }) });
   return items;
 }

@@ -1,6 +1,6 @@
 import { produce } from 'immer';
 import type { Action } from './actions';
-import type { CardInstance, GameState, LogEntry, ZoneName } from './types';
+import type { CardInstance, GameState, HandReveal, LogEntry, ZoneName } from './types';
 import { seededShuffle, rollDie } from './rng';
 
 // The action reduce() is applying right now. Log entries take their id and
@@ -76,10 +76,35 @@ function sendToDustrealm(draft: GameState, card: CardInstance): boolean {
 export function reduce(state: GameState, action: Action): GameState {
   applying = action;
   try {
-    return produceFor(state, action);
+    return pruneHandReveal(produceFor(state, action));
   } finally {
     applying = null;
   }
+}
+
+/**
+ * The cards of a hand reveal that are still revealed: still in the
+ * revealer's hand and still shown to the other player. One that left the
+ * hand (played, discarded, put on the deck…) lost its reveal on the way out
+ * and stays hidden even if it comes back.
+ */
+export function liveRevealIds(reveal: HandReveal, cards: GameState['cards']): string[] {
+  return reveal.cardIds.filter((id) => {
+    const c = cards[id];
+    return !!c && c.owner === reveal.from && c.zone === 'hand' && c.revealedTo.includes(reveal.to);
+  });
+}
+
+/** After every action: a hand reveal keeps only its live cards, and ends when none are left. */
+function pruneHandReveal(state: GameState): GameState {
+  const reveal = state.handReveal;
+  if (!reveal) return state;
+  const ids = liveRevealIds(reveal, state.cards);
+  if (ids.length === reveal.cardIds.length) return state;
+  return produce(state, (draft) => {
+    if (ids.length > 0) draft.handReveal!.cardIds = ids;
+    else delete draft.handReveal;
+  });
 }
 
 function produceFor(state: GameState, action: Action): GameState {
@@ -239,6 +264,7 @@ function produceFor(state: GameState, action: Action): GameState {
         const card = draft.cards[action.cardId];
         const target = draft.cards[action.toCardId];
         if (!card || !target) return;
+        if (card.zone === 'hand') card.revealedTo = [];
         card.attachedTo = action.toCardId;
         card.zone = target.zone;
         card.owner = target.owner;
@@ -375,9 +401,10 @@ function produceFor(state: GameState, action: Action): GameState {
         const chants = Object.values(draft.cards)
           .filter((c) => c.zone === 'chants')
           .sort((a, b) => a.zoneIndex - b.zoneIndex);
-        chants.forEach((c) => sendToDustrealm(draft, c));
-        if (chants.length > 0) {
-          pushLog(draft, action.player, `${chants.length} Chant${chants.length === 1 ? '' : 's'} from the stack ${chants.length === 1 ? 'goes' : 'go'} to the Dustrealm`);
+        // (A token on the stack just ceases to exist.)
+        const kept = chants.filter((c) => sendToDustrealm(draft, c)).length;
+        if (kept > 0) {
+          pushLog(draft, action.player, `${kept} Chant${kept === 1 ? '' : 's'} from the stack ${kept === 1 ? 'goes' : 'go'} to the Dustrealm`);
         }
         pushLog(draft, action.player, `Turn ${draft.turn} begins — ${playerName(draft, draft.initiative)} has Initiative, all permanents ready`);
         break;
@@ -472,12 +499,15 @@ function produceFor(state: GameState, action: Action): GameState {
       case 'REVEAL_HAND': {
         const from = action.player;
         const to = from === 'p1' ? 'p2' : 'p1';
+        // Not over the other player's reveal while that one's still open —
+        // it would close their window without an answer.
+        if (draft.handReveal && draft.handReveal.from !== from) return;
         const hand = cardsInZone(draft, from, 'hand');
         hand.forEach((c) => {
           const card = draft.cards[c.id];
           if (!card.revealedTo.includes(to)) card.revealedTo.push(to);
         });
-        if (hand.length > 0) draft.handReveal = { from, to, cardIds: hand.map((c) => c.id) };
+        if (hand.length > 0) draft.handReveal = { id: action.id, from, to, cardIds: hand.map((c) => c.id) };
         pushLog(
           draft,
           from,
@@ -489,9 +519,10 @@ function produceFor(state: GameState, action: Action): GameState {
       }
       case 'END_REVEAL': {
         const reveal = draft.handReveal;
-        if (!reveal) return;
+        if (!reveal || (action.revealId !== undefined && action.revealId !== reveal.id)) return;
         delete draft.handReveal;
-        const card = action.discardCardId ? draft.cards[action.discardCardId] : undefined;
+        // Only a card that's still one of the revealed ones.
+        const card = action.discardCardId && reveal.cardIds.includes(action.discardCardId) ? draft.cards[action.discardCardId] : undefined;
         if (card && card.owner === reveal.from && card.zone === 'hand') {
           const name = card.name;
           sendToDustrealm(draft, card);

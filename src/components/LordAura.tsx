@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BoardLayoutContext, DEFAULT_BOARD_LAYOUT, useBoardLayout } from './boardScale';
+import { ascendKind, type AscendKind } from './ascendPalette';
 
 // Living borders for the Nexus Lord card, one character per affinity:
 //   Primal      — alive: uneven vines of brown stems and green and brown
@@ -26,8 +27,7 @@ import { BoardLayoutContext, DEFAULT_BOARD_LAYOUT, useBoardLayout } from './boar
 // Everything stays inside a narrow band around the border (--reach in the
 // CSS); nothing drifts over the card's art or text or takes pointer events.
 
-type AuraKind = 'primal' | 'corruption' | 'chaos' | 'arcane' | 'divinity' | 'prismatic';
-const KINDS: AuraKind[] = ['primal', 'corruption', 'chaos', 'arcane', 'divinity', 'prismatic'];
+type AuraKind = AscendKind;
 
 interface LordAuraProps {
   affinity: string | undefined;
@@ -41,15 +41,18 @@ interface LordAuraProps {
 const ASCENDED_RATE = 1.4;
 
 export function LordAura({ affinity, exhausted, ascended, children }: LordAuraProps) {
-  const kind = KINDS.find((k) => k === affinity?.toLowerCase());
+  const kind = ascendKind(affinity) ?? undefined;
   const ref = useRef<HTMLDivElement>(null);
   // Ascended, everything in the band runs faster (the CSS brightens it and
   // the second front layer below doubles its density) — the band itself,
   // --reach, stays the same width.
+  // (Only the aura's own layers — not the Lord card inside it.)
   useLayoutEffect(() => {
-    ref.current?.getAnimations({ subtree: true }).forEach((a) => {
-      a.playbackRate = ascended ? ASCENDED_RATE : 1;
-    });
+    ref.current?.querySelectorAll('.lord-aura-fx').forEach((fx) =>
+      fx.getAnimations({ subtree: true }).forEach((a) => {
+        a.playbackRate = ascended ? ASCENDED_RATE : 1;
+      }),
+    );
   }, [ascended, kind]);
   if (!kind) return <>{children}</>;
   return (

@@ -3,14 +3,15 @@ import type { PlayerId } from './types';
 
 export interface ContextMenuItem {
   label: string;
-  onClick: () => void;
+  /** Not used by a token row (its Create button calls token.onCreate). */
+  onClick?: () => void;
   danger?: boolean;
   separatorBefore?: boolean;
   /** Renders as a token row instead of a plain item — the token's art, a
    * how-many stepper and a Create button (onCreate replaces onClick). */
   token?: {
     imageUrl?: string;
-    /** e.g. "1/1 Spawn" */
+    /** e.g. "1/1 Chaos token" */
     caption: string;
     defaultCount: number;
     onCreate: (count: number) => void;
@@ -34,7 +35,7 @@ interface UIState {
   openZone: (player: PlayerId, zone: 'deck' | 'dustrealm' | 'banished') => void;
   closeZone: () => void;
 
-  /** "Make a token…" picker — which player the token(s) should belong to. */
+  /** "Create custom token…" picker — which player the token(s) should belong to. */
   tokenPicker: { player: PlayerId } | null;
   openTokenPicker: (player: PlayerId) => void;
   closeTokenPicker: () => void;

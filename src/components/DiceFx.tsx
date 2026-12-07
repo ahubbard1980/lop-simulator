@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
-import { useMultiplayerStore } from '../net/multiplayerStore';
+import { useNetCatchingUp } from './revealState';
 
 // A d6 thrown onto the board whenever anyone rolls (ButtonBar's "Roll a d6"
 // → ROLL_DICE). It comes in from the roller's own edge of the table,
@@ -58,7 +58,7 @@ const rand = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
 export function DiceFx() {
   const log = useGameStore((s) => s.state?.log);
   const activeViewer = useUIStore((s) => s.activeViewer);
-  const catchingUp = useMultiplayerStore((s) => s.mySeat !== null && !s.synced);
+  const catchingUp = useNetCatchingUp();
   const rootRef = useRef<HTMLDivElement>(null);
   const seen = useRef<Set<string> | null>(null);
   const timers = useRef<number[]>([]);

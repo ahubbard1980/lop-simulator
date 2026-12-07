@@ -7,13 +7,13 @@ import { CardView } from './CardView';
 import { ZoneCorners } from './ZoneCorners';
 import { BOARD_CARD_W, MD_W, useBoardLayout } from './boardScale';
 import { handArrivals } from './handArrivals';
-import { useMultiplayerStore } from '../net/multiplayerStore';
+import { useNetCatchingUp } from './revealState';
 
 // Online, a client that has just attached (a refresh, a rejoin, a restart)
 // starts from the game's opening state and catches up on what's been played
 // a moment later — without this, a player who refreshed mid-game would see
-// their opening-hand window (and the status pill) pop up and vanish again.
-const useNetCatchingUp = () => useMultiplayerStore((s) => s.mySeat !== null && !s.synced);
+// their opening-hand window (and the status pill) pop up and vanish again
+// (useNetCatchingUp).
 
 // The opening-hand mulligan (LoP: put any number of cards on the bottom of
 // your deck, then draw that many). At the start of a game each player's

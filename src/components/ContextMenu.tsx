@@ -98,7 +98,7 @@ export function ContextMenu() {
       style={pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: 'hidden' }}
     >
       {contextMenu.items.map((item, i) => (
-        <div key={i}>
+        <div key={`${i}:${item.label}`}>
           {item.separatorBefore && <div className="context-menu-separator" />}
           {item.token ? (
             <TokenRow item={item} onDone={closeContextMenu} />
@@ -106,7 +106,7 @@ export function ContextMenu() {
           <button
             className={`context-menu-item${item.danger ? ' context-menu-item-danger' : ''}`}
             onClick={() => {
-              item.onClick();
+              item.onClick?.();
               closeContextMenu();
             }}
           >

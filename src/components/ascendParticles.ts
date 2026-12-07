@@ -158,6 +158,26 @@ export function makeParticle(kind: AscendKind, shape: Shape, w: number, h: numbe
   return p;
 }
 
+/** Moves a particle on by `dt` seconds; `t` is the clock (for its sway), `k` the board scale. */
+export function stepParticle(p: Particle, dt: number, t: number, k: number) {
+  p.age += dt;
+  p.x += (p.vx + Math.sin(t * p.sway + p.phase) * 6 * k) * dt;
+  p.y += p.vy * dt;
+  p.rot += p.vr * dt;
+}
+
+/**
+ * Sizes a canvas's pixels for `w`×`h` CSS pixels at the screen's density
+ * (capped — these are soft glows, and a big canvas at 2× is a lot to clear
+ * every frame) and sets the context to draw in CSS pixels.
+ */
+export function sizeCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, w: number, h: number, maxDpr: number) {
+  const dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
 export function drawParticle(ctx: CanvasRenderingContext2D, p: Particle, t: number) {
   // Fade in over the first fifth of its life, out over the last third.
   const u = p.age / p.life;

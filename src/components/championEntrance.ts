@@ -1,5 +1,5 @@
 import { ASCEND_COLORS, ascendKind } from './ascendPalette';
-import { BURST_MIXES, drawParticle, makeBurstParticle, type BurstParticle } from './ascendParticles';
+import { BURST_MIXES, drawParticle, makeBurstParticle, sizeCanvas, stepParticle, type BurstParticle } from './ascendParticles';
 import { prefersReducedMotion, screenTilt } from './landFlight';
 
 // A Champion landing on the field (landFlight.ts hands it over once the card
@@ -54,9 +54,15 @@ export function playChampionEntrance(target: HTMLElement, affinity: string | und
   root.appendChild(bloom);
   const rim = cardBox('champ-entrance-rim');
   const ring = cardBox('champ-entrance-ring');
-  const canvas = document.createElement('canvas');
-  canvas.className = 'champ-entrance-canvas';
-  root.appendChild(canvas);
+  // Particles only for a card with an affinity to draw them in.
+  let ctx: CanvasRenderingContext2D | null = null;
+  if (kind) {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'champ-entrance-canvas';
+    root.appendChild(canvas);
+    ctx = canvas.getContext('2d');
+    if (ctx) sizeCanvas(canvas, ctx, size, size, 2);
+  }
   document.body.appendChild(root);
 
   const fade = { duration: TOTAL_MS, fill: 'both' as const, easing: 'ease-out' };
@@ -97,57 +103,70 @@ export function playChampionEntrance(target: HTMLElement, affinity: string | und
     { duration: TOTAL_MS * 0.7, easing: 'ease-out' },
   );
 
+  const c = size / 2;
+  // Most fly at once; the rest follow a beat later, trailing off the edges.
+  const parts: { p: BurstParticle; wait: number }[] = kind
+    ? BURST_MIXES[kind].flatMap((m) =>
+        Array.from({ length: m.count }, (_, i) => ({
+          p: makeBurstParticle(kind, m.shape, c, c, cw, ch, rad, k),
+          wait: i < m.count * 0.7 ? 0 : 0.12 + Math.random() * 0.3,
+        })),
+      )
+    : [];
+
   let raf = 0;
-  const ctx = canvas.getContext('2d');
-  if (kind && ctx) {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(size * dpr);
-    canvas.height = Math.round(size * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const c = size / 2;
-    // Most fly at once; the rest follow a beat later, trailing off the edges.
-    const parts: { p: BurstParticle; wait: number }[] = BURST_MIXES[kind].flatMap((m) =>
-      Array.from({ length: m.count }, (_, i) => ({
-        p: makeBurstParticle(kind, m.shape, c, c, cw, ch, rad, k),
-        wait: i < m.count * 0.7 ? 0 : 0.12 + Math.random() * 0.3,
-      })),
-    );
-    let last = performance.now();
-    const frame = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
+  let done = false;
+  const finish = (fadeMs: number) => {
+    if (done) return;
+    done = true;
+    cancelAnimationFrame(raf);
+    if (fadeMs > 0) root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: fadeMs, fill: 'forwards' });
+    window.setTimeout(() => root.remove(), fadeMs);
+  };
+  // Stays with the card while the row re-fits round it; goes quickly if the
+  // card goes (an undo, leaving the game).
+  const follow = (): boolean => {
+    const b = target.isConnected ? target.getBoundingClientRect() : null;
+    if (!b || !b.width) {
+      finish(200);
+      return false;
+    }
+    root.style.left = `${b.left + b.width / 2 - size / 2}px`;
+    root.style.top = `${b.top + b.height / 2 - size / 2}px`;
+    return true;
+  };
+
+  const t0 = performance.now();
+  let last = t0;
+  const frame = (now: number) => {
+    if (done || !follow()) return;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (ctx) {
       const t = now / 1000;
       ctx.clearRect(0, 0, size, size);
       ctx.globalCompositeOperation = 'lighter';
       const ease = Math.exp(-dt * 2.6);
-      let alive = 0;
       for (const q of parts) {
         if (q.wait > 0) {
           q.wait -= dt;
-          alive += 1;
           continue;
         }
         const p = q.p;
         if (p.age >= p.life) continue;
-        alive += 1;
-        p.age += dt;
+        // The fling eases off into the kind's own drift.
         p.vx = p.dx + (p.vx - p.dx) * ease;
         p.vy = p.dy + (p.vy - p.dy) * ease;
-        p.x += (p.vx + Math.sin(t * p.sway + p.phase) * 6 * k) * dt;
-        p.y += p.vy * dt;
-        p.rot += p.vr * dt;
+        stepParticle(p, dt, t, k);
         drawParticle(ctx, p, t);
       }
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
-      if (alive) raf = requestAnimationFrame(frame);
-    };
-    raf = requestAnimationFrame(frame);
-  }
+    }
+    if (now - t0 < TOTAL_MS) raf = requestAnimationFrame(frame);
+  };
+  raf = requestAnimationFrame(frame);
 
-  // A timer, not animation events: those wait for a rendered frame.
-  window.setTimeout(() => {
-    cancelAnimationFrame(raf);
-    root.remove();
-  }, TOTAL_MS + 50);
+  // A timer, not animation events or frames: those wait for a rendered frame.
+  window.setTimeout(() => finish(0), TOTAL_MS + 50);
 }

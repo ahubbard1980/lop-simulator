@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { PlayerId } from '../engine/types';
 import { useGameStore } from '../engine/store';
+import { useUIStore } from '../engine/uiStore';
 import type { LinkState, OutboxStatus } from './roomActions';
 
 interface MultiplayerState {
@@ -92,6 +93,9 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
     get().unsubscribers.forEach((fn) => fn());
     clearRoomFromUrl();
     set({ ...INITIAL, online: navigator.onLine });
+    // Back to the local seat — a guest (p2) would otherwise carry their
+    // online seat into Goldfish.
+    useUIStore.getState().setActiveViewer('p1');
     useGameStore.getState().leaveGame();
   },
 }));

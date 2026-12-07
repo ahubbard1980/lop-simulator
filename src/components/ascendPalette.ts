@@ -1,6 +1,7 @@
 // One colour story per affinity for everything an ascended Nexus Lord sets
 // off — the flip's burst of light (LordFlip.tsx) and the particles over its
-// half of the board (AscendedField.tsx) — matching the Lord's own aura
+// half of the board (AscendedField.tsx) — and a Champion's entrance flare
+// (championEntrance.ts); matching the Lord's own aura
 // (LordAura.tsx): electric violet-pink Chaos, ember-and-smoke Corruption,
 // green-and-bark Primal, pale silver-blue Arcane, gold Divinity, and a
 // turning rainbow for Prismatic.

@@ -1,5 +1,6 @@
 import { useLayoutEffect, type RefObject } from 'react';
 import { useGameStore } from '../engine/store';
+import { useMultiplayerStore } from '../net/multiplayerStore';
 import type { CardInstance } from '../engine/types';
 
 // Playing a card onto the field (or the Leyline row): instead of popping
@@ -87,6 +88,10 @@ function ensureSubscribed() {
     const cur = st.state?.cards;
     const old = prev.state?.cards;
     if (!cur || !old || cur === old) return;
+    // A client catching up on the log after a refresh replays moves nobody
+    // is watching happen.
+    const net = useMultiplayerStore.getState();
+    if (net.mySeat !== null && !net.synced) return;
     Object.values(cur).forEach((c) => {
       const was = old[c.id];
       const arriving = ZONES[c.zone];
@@ -179,9 +184,12 @@ export function flyCardIn(
     ghost.remove();
     target.style.visibility = '';
     if (!target.isConnected) return;
-    // Settles with a touch of weight, then a soft gold ring (unless the zone has its own).
+    // Settles with a touch of weight, then a soft gold ring (unless the zone
+    // has its own — handed the card before the squash, so it measures the
+    // card at its real size).
+    if (opts.onLand) opts.onLand(target);
     target.animate([{ scale: '0.975' }, { scale: '1.01' }, { scale: '1' }], { duration: 320, easing: 'ease-out' });
-    if (opts.onLand) return opts.onLand(target);
+    if (opts.onLand) return;
     target.animate(
       [
         { boxShadow: '0 0 0 2px rgba(246, 226, 166, 0.9), 0 0 18px 4px rgba(232, 201, 119, 0.55)', offset: 0 },

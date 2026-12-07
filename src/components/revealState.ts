@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
+import { liveRevealIds } from '../engine/reducer';
 import type { HandReveal, PlayerId } from '../engine/types';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 
@@ -12,18 +13,39 @@ import { useMultiplayerStore } from '../net/multiplayerStore';
 export const useNetCatchingUp = () => useMultiplayerStore((s) => s.mySeat !== null && !s.synced);
 export const useOnline = () => useMultiplayerStore((s) => s.mySeat !== null);
 
+export interface LiveReveal {
+  reveal: HandReveal;
+  /** liveRevealIds — never empty: a reveal with nothing left in it is over. */
+  ids: string[];
+}
+
+/**
+ * The game's open hand reveal, if any of it is still live (the reducer
+ * already prunes it after every action — this also covers a game state
+ * saved before it did).
+ */
+export function useLiveReveal(): LiveReveal | null {
+  const reveal = useGameStore((s) => s.state?.handReveal);
+  const cards = useGameStore((s) => s.state?.cards);
+  return useMemo(() => {
+    if (!reveal || !cards) return null;
+    const ids = liveRevealIds(reveal, cards);
+    return ids.length > 0 ? { reveal, ids } : null;
+  }, [reveal, cards]);
+}
+
 /** The reveal this client shows the window for, if any. */
-export function useShownReveal(): HandReveal | null {
+export function useShownReveal(): LiveReveal | null {
   const viewer = useUIStore((s) => s.activeViewer);
-  const reveal = useGameStore((s) => s.state?.handReveal) ?? null;
+  const live = useLiveReveal();
   const online = useOnline();
   const catchingUp = useNetCatchingUp();
-  if (!reveal || catchingUp) return null;
-  return !online || reveal.to === viewer ? reveal : null;
+  if (!live || catchingUp) return null;
+  return !online || live.reveal.to === viewer ? live : null;
 }
 
 /** Cards of `player`'s hand that are up in the revealed-hand window on this screen (so the hand leaves them out). */
 export function useCardsInRevealWindow(player: PlayerId): Set<string> | null {
-  const reveal = useShownReveal();
-  return useMemo(() => (reveal && reveal.from === player ? new Set(reveal.cardIds) : null), [reveal, player]);
+  const shown = useShownReveal();
+  return useMemo(() => (shown && shown.reveal.from === player ? new Set(shown.ids) : null), [shown, player]);
 }

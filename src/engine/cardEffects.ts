@@ -153,9 +153,14 @@ export function tokenPositions(source: CardInstance | null, count: number): { x:
 
 // "When this is summoned, gain 1 focus." / "When this enters or leaves the
 // field, gain 1 Focus." — the whole sentence, nothing conditional after it.
+// ("Summoned" means played from hand; "enters" is from anywhere.)
 const FOCUS_RE = /When this (is summoned|enters(?: the field)?(?: or leaves the field)?), gain (\d+) focus\s*(?:\.|$)/i;
 // "When this is summoned[ and at the beginning of the turn], conjure …"
-const ETB_CONJURE_RE = /When this (?:is summoned|enters(?: the field)?)(?: and [^,.]*)?, (conjure [^.]*\.(?:\s*(?:This|That|Those|These) [A-Za-z]+ enters? ready\.)?)/i;
+const ETB_CONJURE_RE =
+  /When this (is summoned|enters(?: the field)?)(?: and at the (?:beginning|start) of (?:the|your|each) turn)?, (conjure [^.]*\.(?:\s*(?:This|That|Those|These) [A-Za-z]+ enters? ready\.)?)/i;
+// Text a card grants to something else ('Enchanted creature has "When this
+// enters, …"') is about that other card, not this one.
+const QUOTED_RE = /"[^"]*"|“[^”]*”/g;
 // The ascended clause: "{ascendedchaos}…" (also printed "{acenddedprimal}"),
 // running to the end of its paragraph.
 const ASCENDED_RE = /\{a[a-z]*ded[a-z]*\}([^\n]*)/i;
@@ -194,19 +199,26 @@ interface AutoEffects {
 
 const NO_EFFECTS: AutoEffects = { focusOnEnter: 0, focusOnLeave: 0, tokens: [] };
 
-/** A permanent's certain "when this is summoned / enters" effects. */
-function etbEffects(rulesText: string | undefined, isAscended: boolean): AutoEffects {
+/**
+ * A permanent's certain "when this is summoned / enters" effects. `summoned`:
+ * it came from its owner's hand — "when this is summoned" doesn't fire for a
+ * card returned from the Dustrealm or Banished; "when this enters" does.
+ */
+function etbEffects(rulesText: string | undefined, isAscended: boolean, summoned: boolean): AutoEffects {
   if (!rulesText) return NO_EFFECTS;
-  const { base, ascended } = splitAscended(rulesText);
+  const split = splitAscended(rulesText);
+  const base = split.base.replace(QUOTED_RE, '');
+  const { ascended } = split;
   const out: AutoEffects = { focusOnEnter: 0, focusOnLeave: 0, tokens: [] };
+  const fires = (trigger: string) => summoned || !/summoned/i.test(trigger);
   const focus = base.match(FOCUS_RE);
   if (focus) {
-    out.focusOnEnter = Number(focus[2]);
+    if (fires(focus[1])) out.focusOnEnter = Number(focus[2]);
     if (/leaves/i.test(focus[1])) out.focusOnLeave = Number(focus[2]);
   }
   const conj = base.match(ETB_CONJURE_RE);
-  if (conj) {
-    const [group] = parseConjureGroups(conj[1].replace(/^conjure/, 'Conjure'));
+  if (conj && fires(conj[1])) {
+    const [group] = parseConjureGroups(conj[2].replace(/^conjure/, 'Conjure'));
     if (group && group.every((t) => t.count !== null)) out.tokens = withAscended(group, ascended, isAscended);
   }
   return out;
@@ -252,8 +264,9 @@ export function isAscended(state: GameState, player: PlayerId): boolean {
 /**
  * The automatic follow-ups to `action`:
  *  - a card entering play from anywhere else (hand, a pile, the deck) fires
- *    its certain "when this is summoned" effects; one leaving play fires its
- *    "leaves the field" ones;
+ *    its certain "when this enters" effects, and its "when this is summoned"
+ *    ones if it came from the hand; one leaving play (to a pile, the hand or
+ *    the deck) fires its "leaves the field" ones;
  *  - a Chant cast onto the Chants stack does its certain focus gains and
  *    token conjuring.
  * Ascended clauses count when the controller's Nexus Lord is ascended.
@@ -261,7 +274,7 @@ export function isAscended(state: GameState, player: PlayerId): boolean {
  * so online they happen once and replay like any other action.
  */
 export function etbFollowUps(prev: GameState, next: GameState, action: Action): ActionInput[] {
-  if (action.auto || (action.type !== 'MOVE_CARD' && action.type !== 'ATTACH_CARD')) return [];
+  if (action.auto || (action.type !== 'MOVE_CARD' && action.type !== 'ATTACH_CARD' && action.type !== 'MOVE_TO_DECK')) return [];
   const before = prev.cards[action.cardId];
   const after = next.cards[action.cardId];
   if (!before || !after || after.type === 'Token') return [];
@@ -270,11 +283,14 @@ export function etbFollowUps(prev: GameState, next: GameState, action: Action): 
   const cast = after.type === 'Chant' && after.zone === 'chants' && before.zone !== 'chants';
   if (!entered && !left && !cast) return [];
   const ascended = isAscended(next, after.owner);
-  const fx = cast ? chantEffects(after.rulesText, ascended) : etbEffects(after.rulesText, ascended);
+  const fx = cast ? chantEffects(after.rulesText, ascended) : etbEffects(after.rulesText, ascended, before.zone === 'hand');
+  // An aura attached to the other player's creature takes that player as its
+  // owner (reducer ATTACH_CARD), but whoever cast it gets its "enters" effects.
+  const gainer = action.type === 'ATTACH_CARD' && !IN_PLAY.has(before.zone) ? before.owner : after.owner;
   const out: ActionInput[] = [];
   const base = { player: action.player, auto: true } as const;
   if ((entered || cast) && fx.focusOnEnter > 0) {
-    out.push({ ...base, type: 'ADJUST_PLAYER_COUNTER', targetPlayer: after.owner, counter: 'focus', delta: fx.focusOnEnter });
+    out.push({ ...base, type: 'ADJUST_PLAYER_COUNTER', targetPlayer: gainer, counter: 'focus', delta: fx.focusOnEnter });
   }
   if (left && fx.focusOnLeave > 0) {
     // Whoever controlled it on the field gains it.

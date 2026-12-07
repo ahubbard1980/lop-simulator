@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { CardInstance, PlayerId } from '../engine/types';
 import { DraggableCard } from './DraggableCard';
 import { DroppableZone } from './DroppableZone';
@@ -12,7 +13,6 @@ import { useBoardLayout } from './boardScale';
 import { LordAura } from './LordAura';
 import { LordZoom } from './LordZoom';
 import { LordFlip } from './LordFlip';
-import { useState } from 'react';
 
 interface NexusLordPanelProps {
   player: PlayerId;

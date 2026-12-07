@@ -65,7 +65,9 @@ export type Action = BaseAction &
     | { type: 'REVEAL_HAND' }
     // Close that window — discarding `discardCardId` (still in the
     // revealer's hand) to its owner's Dustrealm, or nothing.
-    | { type: 'END_REVEAL'; discardCardId?: string }
+    // `revealId` is the reveal it answers: one that has since ended (and
+    // maybe been replaced by a new one) is left alone.
+    | { type: 'END_REVEAL'; revealId?: string; discardCardId?: string }
     // Turn your revealed hand cards back to hidden.
     | { type: 'CONCEAL_HAND' }
   );
