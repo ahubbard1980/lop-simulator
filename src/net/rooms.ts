@@ -79,7 +79,17 @@ export async function publishInitialState(roomId: string, state: GameState): Pro
   // always the *first* build for a room (tryBuild in matchHandshake.ts only
   // calls this while status is still 'waiting'), so it should never be
   // anything else regardless of what a botched earlier attempt left behind.
-  const { error } = await db.from('rooms').update({ initial_state: state, status: 'active', game_epoch: 1 }).eq('id', roomId);
+  //
+  // Only while the room is still waiting: the host open in two tabs (or a
+  // retry racing its own earlier attempt) would otherwise publish two
+  // different shuffles, one overwriting the other after a client had already
+  // started on the first. Whoever's update lands first wins; the other
+  // matches no row and simply picks up the winner's board from the room row.
+  const { error } = await db
+    .from('rooms')
+    .update({ initial_state: state, status: 'active', game_epoch: 1 })
+    .eq('id', roomId)
+    .eq('status', 'waiting');
   if (error) throw new Error(error.message);
 }
 
@@ -91,10 +101,23 @@ export async function publishInitialState(roomId: string, state: GameState): Pro
 // this is the multiplayer counterpart to the local-only restartSameDecks in
 // engine/store.ts, which can't be used online since each client would reset
 // to its own locally-cached state independently instead of agreeing on one.
-export async function restartRoom(roomId: string, state: GameState, nextEpoch: number): Promise<void> {
+//
+// Compare-and-swap on the epoch: if both players press "Start New Game" at
+// once, both would otherwise write epoch N+1 with *different* shuffles —
+// each client keeps whichever it heard first while the row ends up holding
+// the other, and the next refresh lands on a different board than the
+// opponent's. Only the update that still sees epoch N applies; returns
+// whether this call was the one.
+export async function restartRoom(roomId: string, state: GameState, fromEpoch: number): Promise<boolean> {
   const db = requireSupabase();
-  const { error } = await db.from('rooms').update({ initial_state: state, game_epoch: nextEpoch }).eq('id', roomId);
+  const { data, error } = await db
+    .from('rooms')
+    .update({ initial_state: state, game_epoch: fromEpoch + 1 })
+    .eq('id', roomId)
+    .eq('game_epoch', fromEpoch)
+    .select('id');
   if (error) throw new Error(error.message);
+  return (data?.length ?? 0) > 0;
 }
 
 export async function fetchRoom(roomId: string): Promise<RoomRow | null> {
@@ -102,6 +125,14 @@ export async function fetchRoom(roomId: string): Promise<RoomRow | null> {
   const { data, error } = await db.from('rooms').select('*').eq('id', roomId).maybeSingle();
   if (error) throw new Error(error.message);
   return (data as RoomRow | null) ?? null;
+}
+
+/** Just the room's current game number — a cheap check that no restart was missed. */
+export async function fetchRoomEpoch(roomId: string): Promise<number | null> {
+  const db = requireSupabase();
+  const { data, error } = await db.from('rooms').select('game_epoch').eq('id', roomId).maybeSingle();
+  if (error) throw new Error(error.message);
+  return (data as { game_epoch: number } | null)?.game_epoch ?? null;
 }
 
 export async function fetchRoomByCode(code: string): Promise<RoomRow | null> {
@@ -202,11 +233,25 @@ export function subscribeRoom(roomId: string, onChange: (room: RoomRow) => void)
     }
   };
   document.addEventListener('visibilitychange', onVisibilityChange);
+  // Back online: don't sit out the rest of a reconnect delay.
+  const onOnline = () => {
+    if (unsubscribed) return;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      connect();
+    }
+    runCatchUp((room) => {
+      if (room) onChange(room);
+    });
+  };
+  window.addEventListener('online', onOnline);
 
   return () => {
     unsubscribed = true;
     if (catchUpRetryTimer) clearTimeout(catchUpRetryTimer);
     document.removeEventListener('visibilitychange', onVisibilityChange);
+    window.removeEventListener('online', onOnline);
     if (reconnectTimer) clearTimeout(reconnectTimer);
     if (channel) db.removeChannel(channel);
   };

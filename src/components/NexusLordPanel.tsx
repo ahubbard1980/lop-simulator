@@ -21,7 +21,8 @@ interface NexusLordPanelProps {
 export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
   const dispatch = useGameStore((s) => s.dispatch);
   const playerState = useGameStore((s) => s.state?.players[player]);
-  const hasAction = useGameStore((s) => s.state?.actionHolder === player);
+  const actionHolder = useGameStore((s) => s.state?.actionHolder);
+  const hasAction = actionHolder === player;
   const turn = useGameStore((s) => s.state?.turn);
   const initiative = useGameStore((s) => s.state?.initiative);
   // Shrinks the whole name/card/counters/buttons stack (via CSS scale) to
@@ -73,7 +74,7 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
         <button
           className={`pass-action-btn${hasAction ? ' pass-action-btn-active' : ''}`}
           title="Pass the Action to the other player"
-          onClick={() => dispatch({ type: 'PASS_ACTION', player: viewer })}
+          onClick={() => dispatch({ type: 'PASS_ACTION', player: viewer, from: actionHolder })}
         >
           <PassIcon />
           <span>Pass Action</span>
@@ -84,7 +85,7 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
           <button
             className="new-turn-btn"
             title="Advance the turn, hand Initiative to the other player, and ready all permanents"
-            onClick={() => dispatch({ type: 'NEW_TURN', player: viewer })}
+            onClick={() => dispatch({ type: 'NEW_TURN', player: viewer, fromTurn: turn })}
           >
             <HourglassIcon />
             <span>New Turn</span>

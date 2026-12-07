@@ -3,10 +3,18 @@ import type { Action } from './actions';
 import type { CardInstance, GameState, LogEntry } from './types';
 import { seededShuffle, rollDie } from './rng';
 
+// The action reduce() is applying right now. Log entries take their id and
+// time from it, never from the clock: state is rebuilt by replaying the log
+// (on every dispatch locally, and on both clients online), so an entry has to
+// come out the same on every replay and on both screens — otherwise the two
+// players' logs disagree on times and the chat log re-keys every line on
+// every action.
+let applying: Action | null = null;
+
 function pushLog(state: GameState, player: Action['player'] | null, message: string, kind: LogEntry['kind'] = 'action') {
   state.log.push({
-    id: `log_${state.log.length}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    timestamp: Date.now(),
+    id: applying ? `log_${applying.id}_${state.log.length}` : `log_${state.log.length}`,
+    timestamp: applying?.timestamp ?? 0,
     player,
     message,
     kind,
@@ -46,6 +54,15 @@ function nextSharedZoneIndex(state: GameState, zone: string): number {
 }
 
 export function reduce(state: GameState, action: Action): GameState {
+  applying = action;
+  try {
+    return produceFor(state, action);
+  } finally {
+    applying = null;
+  }
+}
+
+function produceFor(state: GameState, action: Action): GameState {
   return produce(state, (draft) => {
     switch (action.type) {
       case 'MOVE_CARD': {
@@ -275,6 +292,10 @@ export function reduce(state: GameState, action: Action): GameState {
         break;
       }
       case 'PASS_ACTION': {
+        // Both players pressing Pass at once would otherwise pass it there
+        // and straight back. `from` is who held it when this was pressed;
+        // if it has already moved on, this press is stale — drop it.
+        if (action.from && draft.actionHolder !== action.from) return;
         draft.actionHolder = draft.actionHolder === 'p1' ? 'p2' : 'p1';
         pushLog(draft, action.player, `${playerName(draft, draft.actionHolder)} now has the Action`);
         break;
@@ -298,6 +319,9 @@ export function reduce(state: GameState, action: Action): GameState {
         break;
       }
       case 'NEW_TURN': {
+        // Same race as PASS_ACTION: two New Turn presses for the same turn
+        // advance it once, not twice.
+        if (action.fromTurn !== undefined && draft.turn !== action.fromTurn) return;
         draft.turn += 1;
         draft.initiative = draft.initiative === 'p1' ? 'p2' : 'p1';
         draft.actionHolder = draft.initiative;
@@ -361,6 +385,9 @@ export function reduce(state: GameState, action: Action): GameState {
       }
       case 'MULLIGAN': {
         const p = action.player;
+        // One mulligan per player per game — a second (a double click, a
+        // resend) does nothing.
+        if (draft.players[p]?.mulligan !== 'pending') return;
         const ids = action.cardIds.filter((id) => draft.cards[id]?.owner === p && draft.cards[id].zone === 'hand');
         const deck = cardsInZone(draft, p, 'deck');
         let bottom = deck.length === 0 ? -1 : Math.max(...deck.map((c) => c.zoneIndex));
@@ -392,7 +419,8 @@ export function reduce(state: GameState, action: Action): GameState {
         break;
       }
       case 'KEEP_HAND': {
-        if (draft.players[action.player]) draft.players[action.player].mulligan = 'done';
+        if (draft.players[action.player]?.mulligan !== 'pending') return;
+        draft.players[action.player].mulligan = 'done';
         pushLog(draft, action.player, `${playerName(draft, action.player)} keeps their opening hand`);
         break;
       }

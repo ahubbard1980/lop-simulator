@@ -7,6 +7,13 @@ import { CardView } from './CardView';
 import { ZoneCorners } from './ZoneCorners';
 import { BOARD_CARD_W, MD_W, useBoardLayout } from './boardScale';
 import { handArrivals } from './handArrivals';
+import { useMultiplayerStore } from '../net/multiplayerStore';
+
+// Online, a client that has just attached (a refresh, a rejoin, a restart)
+// starts from the game's opening state and catches up on what's been played
+// a moment later — without this, a player who refreshed mid-game would see
+// their opening-hand window (and the status pill) pop up and vanish again.
+const useNetCatchingUp = () => useMultiplayerStore((s) => s.mySeat !== null && !s.synced);
 
 // The opening-hand mulligan (LoP: put any number of cards on the bottom of
 // your deck, then draw that many). At the start of a game each player's
@@ -45,7 +52,9 @@ function cardEl(root: HTMLElement | null, id: string): HTMLElement | null {
 
 export function MulliganWindow() {
   const viewer = useUIStore((s) => s.activeViewer);
-  const pending = useGameStore((s) => s.state?.players[viewer]?.mulligan === 'pending');
+  const catchingUp = useNetCatchingUp();
+  const statePending = useGameStore((s) => s.state?.players[viewer]?.mulligan === 'pending');
+  const pending = statePending && !catchingUp;
   const allCards = useGameStore((s) => s.state?.cards);
   const dispatch = useGameStore((s) => s.dispatch);
   const { s } = useBoardLayout();
@@ -260,11 +269,18 @@ export function MulliganStatus() {
         : [],
     [players],
   );
-  const pending = entries.filter((p) => p.mulligan === 'pending');
+  const catchingUp = useNetCatchingUp();
+  const pending = catchingUp ? [] : entries.filter((p) => p.mulligan === 'pending');
   const anyPending = pending.length > 0;
   const [finale, setFinale] = useState(false);
   const wasPending = useRef(anyPending);
   useEffect(() => {
+    // Catching up isn't anyone finishing — no "game on" for it.
+    if (catchingUp) {
+      wasPending.current = false;
+      setFinale(false);
+      return;
+    }
     if (wasPending.current && !anyPending) {
       setFinale(true);
       const t = window.setTimeout(() => setFinale(false), 1800);
@@ -272,7 +288,7 @@ export function MulliganStatus() {
       return () => window.clearTimeout(t);
     }
     wasPending.current = anyPending;
-  }, [anyPending]);
+  }, [anyPending, catchingUp]);
 
   if (!anyPending && !finale) return null;
 

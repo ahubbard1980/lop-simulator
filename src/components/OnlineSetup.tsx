@@ -22,7 +22,6 @@ export function OnlineSetup() {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const unsubRef = useRef<(() => void) | null>(null);
   const copiedTimeoutRef = useRef<number | null>(null);
 
   const roomCode = useMultiplayerStore((s) => s.code);
@@ -38,9 +37,17 @@ export function OnlineSetup() {
       .finally(() => setDecksLoading(false));
   }, [user]);
 
-  // Tear down any in-flight handshake subscription if this screen unmounts
-  // before a match goes active (e.g. the player navigates away).
-  useEffect(() => () => unsubRef.current?.(), []);
+  // Leaving this screen while still waiting for the other player cancels the
+  // room watch. Once the match is active this screen unmounts too (the board
+  // replaces it) — the handshake must keep running then: it's what hears
+  // in-place restarts and keeps this client in step for the whole match.
+  // leaveNetGame ends it.
+  useEffect(
+    () => () => {
+      if (useMultiplayerStore.getState().connectionStatus === 'waiting') useMultiplayerStore.getState().reset();
+    },
+    [],
+  );
   useEffect(() => () => { if (copiedTimeoutRef.current) window.clearTimeout(copiedTimeoutRef.current); }, []);
 
   const handleCopyCode = (code: string) => {
@@ -69,7 +76,7 @@ export function OnlineSetup() {
     try {
       const { roomId, code } = await createRoom(user.id, name, selectedDeck);
       useMultiplayerStore.getState().setSession({ roomId, code, isHost: true, mySeat: 'p1', connectionStatus: 'waiting' });
-      unsubRef.current = watchRoomHandshake(roomId, 'p1', true);
+      watchRoomHandshake(roomId, 'p1', true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create a room.');
     } finally {
@@ -94,7 +101,7 @@ export function OnlineSetup() {
       useMultiplayerStore
         .getState()
         .setSession({ roomId: result.roomId, code: joinCode.trim().toUpperCase(), isHost: false, mySeat: 'p2', connectionStatus: 'waiting' });
-      unsubRef.current = watchRoomHandshake(result.roomId, 'p2', false);
+      watchRoomHandshake(result.roomId, 'p2', false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not join that room.');
     } finally {
@@ -119,10 +126,7 @@ export function OnlineSetup() {
         )}
         <button
           className="setup-toggle-single"
-          onClick={() => {
-            unsubRef.current?.();
-            useMultiplayerStore.getState().reset();
-          }}
+          onClick={() => useMultiplayerStore.getState().reset()}
         >
           Cancel
         </button>

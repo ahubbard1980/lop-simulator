@@ -600,4 +600,4 @@ Emblem images upload to the same `card-editor-assets` bucket (path `emblems/<set
 ## Known limitations
 
 - OAuth sign-in (Google/Discord/Twitch) is a full-page redirect. The app has no deep-link routing, so after an OAuth login you land back on the setup screen rather than back inside the Deck Builder mid-edit — sign back into the Deck Builder and your cloud decks will be there under Open Deck. Not an issue for password or magic-link sign-in, which happen without leaving the page (or in magic link's case, you click a link that opens the app fresh anyway).
-- Multiplayer is a relay, not an authoritative server — no server-side move legality/turn enforcement, no opponent-disconnect indicator, no rematch flow, no room cleanup/TTL, no spectators. See the multiplayer section of `BUILD_SPEC.md` for the full list.
+- Multiplayer is a relay, not an authoritative server — no server-side move legality/turn enforcement, no rematch flow, no room cleanup/TTL, no spectators. See the multiplayer section of `BUILD_SPEC.md` for the full list.

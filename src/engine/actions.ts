@@ -27,7 +27,10 @@ export type Action = BaseAction &
     | { type: 'MILL'; targetPlayer: PlayerId; count: number }
     | { type: 'CREATE_TOKEN'; targetPlayer: PlayerId; name: string; cardType: CardType; power?: number; toughness?: number; zone: ZoneName; position?: { x: number; y: number }; affinity?: string; imageUrl?: string; rulesText?: string }
     | { type: 'SET_TURN'; turn: number }
-    | { type: 'PASS_ACTION' }
+    // `from`: who held the Action when this was pressed. Optional so logs
+    // recorded before it existed still replay; when present, a press that
+    // has gone stale (the other player passed first) does nothing.
+    | { type: 'PASS_ACTION'; from?: PlayerId }
     | { type: 'CHAT'; text: string }
     | { type: 'SETUP_GAME'; mode: 'goldfish' | 'hotseat'; seed: number }
     | { type: 'READY_ALL' }
@@ -38,7 +41,10 @@ export type Action = BaseAction &
     // stale local read of `initiative` (e.g. from a momentarily-dropped
     // realtime subscription) could push the *wrong* player into what
     // becomes authoritative state for both sides.
-    | { type: 'NEW_TURN' }
+    //
+    // `fromTurn` isn't that: it's only the turn this press means to end, so
+    // two presses for the same turn (both players, at once) advance it once.
+    | { type: 'NEW_TURN'; fromTurn?: number }
     | { type: 'MOVE_TO_DECK'; cardId: string; position: 'top' | 'bottom' | 'shuffle' }
     | { type: 'PEEK'; targetPlayer: PlayerId; count: number }
     | { type: 'ROLL_DICE'; sides: number }

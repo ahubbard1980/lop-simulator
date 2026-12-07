@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { PlayerId } from '../engine/types';
 import { useGameStore } from '../engine/store';
+import type { LinkState, OutboxStatus } from './roomActions';
 
 interface MultiplayerState {
   roomId: string | null;
@@ -17,6 +18,24 @@ interface MultiplayerState {
   /** Unsubscribe functions for the room-row and room_actions channels, set once a match goes active. */
   unsubscribers: (() => void)[];
 
+  // Connection health (see components/NetStatus.tsx) ------------------------
+  /** The browser's own online/offline flag. */
+  online: boolean;
+  /** The room_actions realtime channel. */
+  link: LinkState;
+  /** My moves not yet written to the server. */
+  outbox: OutboxStatus;
+  /** Whether the opponent's client is connected right now; null = can't tell (side channel unavailable). */
+  opponentOnline: boolean | null;
+  /** Opponent's engine protocol, when it differs from mine — they're on another version of the app. */
+  versionMismatch: boolean;
+  /** This client has caught up with the whole current game (false right after attaching or a restart). */
+  synced: boolean;
+  /** The boards disagreed: 'repairing' while rebuilding from the server, 'persistent' if they still disagree afterwards. */
+  desync: 'none' | 'repairing' | 'persistent';
+  /** The server refused one of my moves (it was taken back off my board). */
+  rejectedMove: string | null;
+
   setSession: (fields: Partial<Omit<MultiplayerState, 'unsubscribers' | 'setSession' | 'addUnsubscriber' | 'leaveNetGame' | 'reset'>>) => void;
   addUnsubscriber: (fn: () => void) => void;
   reset: () => void;
@@ -24,7 +43,9 @@ interface MultiplayerState {
   leaveNetGame: () => void;
 }
 
-const INITIAL: Pick<MultiplayerState, 'roomId' | 'code' | 'mySeat' | 'isHost' | 'connectionStatus' | 'opponentName' | 'gameEpoch' | 'unsubscribers'> = {
+type Data = Omit<MultiplayerState, 'setSession' | 'addUnsubscriber' | 'reset' | 'leaveNetGame'>;
+
+const INITIAL: Data = {
   roomId: null,
   code: null,
   mySeat: null,
@@ -33,6 +54,14 @@ const INITIAL: Pick<MultiplayerState, 'roomId' | 'code' | 'mySeat' | 'isHost' | 
   opponentName: null,
   gameEpoch: 1,
   unsubscribers: [],
+  online: typeof navigator === 'undefined' ? true : navigator.onLine,
+  link: 'connecting',
+  outbox: { queued: 0, failing: false, lastError: null },
+  opponentOnline: null,
+  versionMismatch: false,
+  synced: false,
+  desync: 'none',
+  rejectedMove: null,
 };
 
 // Bug this fixes: App.tsx's ?room=CODE rejoin effect re-runs on every fresh
@@ -54,14 +83,15 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
   setSession: (fields) => set(fields),
   addUnsubscriber: (fn) => set((s) => ({ unsubscribers: [...s.unsubscribers, fn] })),
   reset: () => {
+    get().unsubscribers.forEach((fn) => fn());
     clearRoomFromUrl();
-    set(INITIAL);
+    set({ ...INITIAL, online: navigator.onLine });
   },
 
   leaveNetGame: () => {
     get().unsubscribers.forEach((fn) => fn());
     clearRoomFromUrl();
-    set(INITIAL);
+    set({ ...INITIAL, online: navigator.onLine });
     useGameStore.getState().leaveGame();
   },
 }));

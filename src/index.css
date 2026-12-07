@@ -2579,6 +2579,7 @@ button {
 .board-play-surface {
   position: relative;
 }
+
 .turnfx {
   position: absolute;
   inset: 0;
@@ -4176,6 +4177,84 @@ button {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+/* ---------- Online connection health (NetStatus.tsx) ---------- */
+.net-status-row {
+  gap: 8px;
+}
+.net-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+.net-opp {
+  color: #a9a8b0;
+}
+.net-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--net-c);
+  box-shadow: 0 0 6px var(--net-c);
+}
+.net-tone-ok { --net-c: #6fd18a; }
+.net-tone-wait { --net-c: #d8c27a; }
+.net-tone-warn { --net-c: #f0a34a; }
+.net-tone-bad { --net-c: #ff6b5e; }
+.net-status.net-tone-warn,
+.net-status.net-tone-bad {
+  color: var(--net-c);
+}
+.net-tone-wait .net-dot,
+.net-tone-warn .net-dot {
+  animation: net-pulse 1.2s ease-in-out infinite;
+}
+@keyframes net-pulse {
+  50% { opacity: 0.35; box-shadow: none; }
+}
+
+.net-banner {
+  position: absolute;
+  left: 50%;
+  top: calc(10px * var(--bs, 1));
+  z-index: 1160;
+  display: flex;
+  align-items: center;
+  gap: calc(9px * var(--bs, 1));
+  max-width: 80%;
+  padding: calc(7px * var(--bs, 1)) calc(16px * var(--bs, 1)) calc(7px * var(--bs, 1)) calc(12px * var(--bs, 1));
+  border-radius: 999px;
+  pointer-events: none;
+  color: #f3e6cc;
+  font-size: calc(13px * var(--bs, 1));
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  background: linear-gradient(180deg, rgba(40, 32, 26, 0.96), rgba(22, 18, 16, 0.96));
+  border: 1px solid color-mix(in srgb, var(--net-c) 70%, transparent);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55), 0 0 20px color-mix(in srgb, var(--net-c) 30%, transparent);
+  transform: translateX(-50%);
+  animation: net-banner-in 0.35s cubic-bezier(0.2, 0.8, 0.3, 1.2) both;
+}
+.net-banner .net-dot {
+  width: calc(8px * var(--bs, 1));
+  height: calc(8px * var(--bs, 1));
+}
+@keyframes net-banner-in {
+  from { opacity: 0; transform: translate(-50%, -8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .net-banner,
+  .net-dot {
+    animation: none !important;
+  }
 }
 .turn-control button {
   background: #26272c;

@@ -1,6 +1,7 @@
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 import { useMultiplayerStore } from '../net/multiplayerStore';
+import { NetStatusRows } from './NetStatus';
 
 export function MatchInfo() {
   const state = useGameStore((s) => s.state);
@@ -29,6 +30,7 @@ export function MatchInfo() {
             be pushed out of sync with the actual turn count. */}
         <span>Initiative — {initiativeName}</span>
       </div>
+      <NetStatusRows />
     </div>
   );
 }

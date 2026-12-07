@@ -1,7 +1,7 @@
 import type { Action } from '../engine/actions';
 import { supabase } from './supabaseClient';
 
-interface RoomActionRow {
+export interface RoomActionRow {
   id: number;
   action: Action;
   game_epoch: number;
@@ -12,173 +12,394 @@ function requireSupabase() {
   return supabase;
 }
 
-const INSERT_RETRY_MS = [500, 1000, 2000, 4000, 8000]; // caps out, then repeats at 8s
+const PAGE = 1000; // PostgREST's default max-rows: anything longer comes back in pages
 
-// Fire-and-forget — this is what gets wired as the store's remoteSink.
-// Retries on failure (network blip, transient error) with backoff, capped
-// and then repeating rather than ever giving up: this was previously a
-// silent, permanent failure. A move that failed to insert stayed applied
-// only *optimistically* on the sender's own screen via pendingActions (see
-// engine/store.ts's dispatch()) — it looked completely normal locally,
-// forever, while never reaching the opponent (who has no way to know a
-// move even happened) and never getting persisted server-side either. This
-// is what made "the game loses track of state, only a refresh fixes it"
-// look one-sided: a refresh discards the never-actually-sent pending
-// action and rebuilds from the server's real (correct, but now
-// move-short) log, which reads as "corrected" but really just means the
-// move silently never happened at all. `onError` still fires on every
-// individual failed attempt too, for callers that want visibility into an
-// in-progress retry (e.g. a "reconnecting…" indicator).
-export function insertRoomAction(roomId: string, action: Action, epoch: number, onError?: (message: string) => void): void {
+/** Every row of one game (one epoch) of a room, in server order — paged, so a long game comes back whole. */
+export async function fetchEpochRows(roomId: string, epoch: number, ids?: number[]): Promise<RoomActionRow[]> {
   const db = requireSupabase();
-  let attempt = 0;
-  const tryInsert = () => {
-    db.from('room_actions')
-      .insert({ room_id: roomId, action, game_epoch: epoch })
-      .then(({ error }) => {
-        if (!error) return;
-        onError?.(error.message);
-        const delay = INSERT_RETRY_MS[Math.min(attempt, INSERT_RETRY_MS.length - 1)];
-        attempt += 1;
-        setTimeout(tryInsert, delay);
-      });
-  };
-  tryInsert();
-}
-
-// Subscribe-then-catch-up: the server-assigned bigint `id` column is the
-// single source of truth for ordering. Buffer live events until the
-// catch-up SELECT resolves, then replay only what's actually new.
-//
-// Supabase's realtime channel can silently drop (CHANNEL_ERROR/TIMED_OUT/
-// CLOSED — a WiFi blip, a backgrounded tab getting throttled, etc.) without
-// the underlying socket itself reconnecting the *logical* channel — nothing
-// else in the app was watching for that, so a client could go quiet forever
-// and simply stop hearing the opponent's actions from that point on, with
-// both sides' UIs looking normal (no error) while silently diverging. This
-// is what a "the game loses track of state" report is actually caused by:
-// this function self-heals by resubscribing on any non-SUBSCRIBED terminal
-// status, re-running the same catch-up SELECT (filtered to only rows past
-// `lastAppliedId`, which persists across reconnects) to fetch whatever was
-// missed in the gap.
-//
-// `getEpoch` is read fresh on every catch-up/live event rather than fixed
-// at subscribe time, since a single long-lived subscription spans any
-// number of in-place restarts (see rooms.ts's restartRoom) — rows from a
-// game_epoch other than the current one are a previous game's now-stale
-// history and are ignored rather than replayed onto today's board.
-export function subscribeRoomActions(roomId: string, getEpoch: () => number, onAction: (action: Action) => void): () => void {
-  const db = requireSupabase();
-  let unsubscribed = false;
-  let channel: ReturnType<typeof db.channel> | null = null;
-  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  let catchUpRetryTimer: ReturnType<typeof setTimeout> | null = null;
-  let catchUpInFlight = false;
-  // Persists across reconnects so a resubscribe's catch-up SELECT only asks
-  // for what was actually missed in the gap, not the whole log again. Safe
-  // across an epoch change too — ids only ever increase, so a new epoch's
-  // rows always sort past whatever the previous epoch left this at.
-  let lastAppliedId = 0;
-
-  const applyIfNew = (row: RoomActionRow) => {
-    if (row.game_epoch !== getEpoch()) return;
-    if (row.id > lastAppliedId) {
-      lastAppliedId = row.id;
-      onAction(row.action);
+  const out: RoomActionRow[] = [];
+  if (ids) {
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data, error } = await db
+        .from('room_actions')
+        .select('id, action, game_epoch')
+        .eq('room_id', roomId)
+        .eq('game_epoch', epoch)
+        .in('id', ids.slice(i, i + 200));
+      if (error) throw new Error(error.message);
+      out.push(...(data as RoomActionRow[]));
     }
-  };
-
-  // Separate from the channel-level reconnect below: the SELECT itself can
-  // fail on its own (a transient HTTP error) even while the realtime
-  // channel stays perfectly healthy. Previously this was swallowed —
-  // `liveMode` got set regardless of `error`, so a failed catch-up just
-  // silently gave up on whatever it missed, forever. Retries independently
-  // until it succeeds, guarded so overlapping calls don't stack.
-  const runCatchUp = (onDone: () => void) => {
-    if (catchUpInFlight) return;
-    catchUpInFlight = true;
-    db.from('room_actions')
+    return out.sort((a, b) => a.id - b.id);
+  }
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db
+      .from('room_actions')
       .select('id, action, game_epoch')
       .eq('room_id', roomId)
-      .eq('game_epoch', getEpoch())
-      .gt('id', lastAppliedId)
+      .eq('game_epoch', epoch)
       .order('id', { ascending: true })
-      .then(({ data, error }) => {
-        catchUpInFlight = false;
-        if (unsubscribed) return;
-        if (error) {
-          catchUpRetryTimer = setTimeout(() => runCatchUp(onDone), 2000);
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    out.push(...(data as RoomActionRow[]));
+    if (!data || data.length < PAGE) return out;
+  }
+}
+
+/** Just the row ids of one game — the cheap half of a gap check. */
+async function fetchEpochIds(roomId: string, epoch: number): Promise<number[]> {
+  const db = requireSupabase();
+  const out: number[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db
+      .from('room_actions')
+      .select('id')
+      .eq('room_id', roomId)
+      .eq('game_epoch', epoch)
+      .order('id', { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    out.push(...(data as { id: number }[]).map((r) => r.id));
+    if (!data || data.length < PAGE) return out;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Outbox: my moves, on their way to the server.
+//
+// Moves go out strictly in the order they were made, a batch at a time (rows
+// of one INSERT take ascending ids in order). The previous fire-and-forget,
+// retry-each-on-its-own approach let a later move overtake a failed earlier
+// one, so the server — and with it the opponent — recorded them in a
+// different order than they happened on my screen.
+//
+// Transient failures (network, timeouts, a token mid-refresh) retry forever
+// with backoff; a request that hangs is abandoned after REQUEST_TIMEOUT_MS
+// and retried. If the abandoned one did land after all, the action is in the
+// table twice — harmless: both clients keep only its earliest row (see
+// engine/store.ts's mergeRows). Failures that can't succeed by retrying (the
+// server refusing the row) are handed back through onRejected so the move
+// can be taken off my board instead of showing there forever while the
+// opponent never sees it.
+// ---------------------------------------------------------------------------
+
+const RETRY_MS = [400, 800, 1600, 3200, 6000]; // caps out, then repeats at 6s
+const REQUEST_TIMEOUT_MS = 10_000;
+const BATCH = 25;
+// Row-level-security refusal, missing room (deleted), malformed row, missing
+// column (an unmigrated database) — retrying won't change the answer.
+const PERMANENT_CODES = new Set(['42501', '23503', '23502', '22P02', '42703', 'PGRST204']);
+
+export interface OutboxStatus {
+  /** Moves not yet confirmed written. */
+  queued: number;
+  /** The last attempt failed and a retry is scheduled. */
+  failing: boolean;
+  lastError: string | null;
+}
+
+export interface Outbox {
+  send: (action: Action) => void;
+  /** Skip the backoff wait — e.g. the browser just came back online. */
+  retryNow: () => void;
+  queued: () => number;
+  stop: () => void;
+}
+
+export function createOutbox(opts: {
+  roomId: string;
+  getEpoch: () => number;
+  onStatus: (status: OutboxStatus) => void;
+  onRejected: (actionIds: string[], message: string) => void;
+}): Outbox {
+  const db = requireSupabase();
+  type Item = { action: Action; epoch: number };
+  let queue: Item[] = [];
+  let inFlight = 0; // token of the request in flight, 0 when idle
+  let token = 0;
+  let attempt = 0;
+  let oneAtATime = false; // after a refused batch: find which row it was
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastError: string | null = null;
+  let stopped = false;
+
+  const report = () => opts.onStatus({ queued: queue.length, failing: attempt > 0, lastError });
+
+  const pump = () => {
+    if (stopped || inFlight || timer) return;
+    // A restart moved the room on to a new game: moves still waiting for the
+    // old one belong to a board that no longer exists.
+    const epoch = opts.getEpoch();
+    queue = queue.filter((i) => i.epoch >= epoch);
+    if (queue.length === 0) {
+      attempt = 0;
+      lastError = null;
+      report();
+      return;
+    }
+    const batch = queue.slice(0, oneAtATime ? 1 : BATCH);
+    const mine = ++token;
+    inFlight = mine;
+    report();
+
+    const settle = (error: { message: string; code?: string } | null) => {
+      if (inFlight !== mine || stopped) return; // timed out already, or torn down
+      inFlight = 0;
+      if (!error) {
+        queue.splice(0, batch.length);
+        attempt = 0;
+        lastError = null;
+        pump();
+        return;
+      }
+      lastError = error.message;
+      if (error.code && PERMANENT_CODES.has(error.code)) {
+        if (batch.length > 1) {
+          oneAtATime = true; // retry singly to find the row that's refused
+          pump();
           return;
         }
-        (data as RoomActionRow[]).forEach(applyIfNew);
-        onDone();
-      });
+        queue.shift();
+        oneAtATime = false; // found it — the rest can go in batches again
+        opts.onRejected([batch[0].action.id], error.message);
+        pump();
+        return;
+      }
+      const delay = RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)];
+      attempt += 1;
+      report();
+      timer = setTimeout(() => {
+        timer = null;
+        pump();
+      }, delay);
+    };
+
+    const watchdog = setTimeout(() => settle({ message: 'Timed out sending a move' }), REQUEST_TIMEOUT_MS);
+    db.from('room_actions')
+      .insert(batch.map((i) => ({ room_id: opts.roomId, action: i.action, game_epoch: i.epoch })))
+      .then(
+        ({ error }) => {
+          clearTimeout(watchdog);
+          settle(error ? { message: error.message, code: error.code } : null);
+        },
+        (err: unknown) => {
+          clearTimeout(watchdog);
+          settle({ message: err instanceof Error ? err.message : 'Network error' });
+        },
+      );
+  };
+
+  return {
+    send: (action) => {
+      queue.push({ action, epoch: opts.getEpoch() });
+      pump();
+    },
+    retryNow: () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      pump();
+    },
+    queued: () => queue.length,
+    stop: () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Inbox: every row of the current game, exactly once.
+//
+// Live INSERT events are passed on as they arrive (engine/store.ts puts them
+// in server order, whatever order that is). On their own they're not enough:
+// the realtime channel can drop (Wi-Fi blip, a throttled background tab) and
+// rows can commit out of id order (two players' inserts racing), so "fetch
+// everything after the last id I saw" can step over a row for good. Instead a
+// reconcile compares the server's list of row ids for this game against the
+// ones already seen and fetches whatever's missing — on (re)subscribe, on the
+// tab or the network coming back, on a new game, and every few seconds while
+// the tab is visible. It's one small query when nothing's missing.
+//
+// `getEpoch` is read fresh each time: one subscription spans any number of
+// in-place restarts (rooms.ts's restartRoom). Rows of an older game are
+// ignored; rows of a newer one that beat the room-row update here are held
+// until the epoch catches up, rather than dropped.
+// ---------------------------------------------------------------------------
+
+export type LinkState = 'connecting' | 'live' | 'down';
+
+export interface Inbox {
+  /** Fetch anything missing now (call after an epoch change, a reconnect, a nudge from the opponent). */
+  reconcile: () => void;
+  /** Note rows delivered some other way (a full resync) so they aren't fetched again. */
+  markSeen: (ids: number[]) => void;
+  stop: () => void;
+}
+
+const RECONCILE_EVERY_MS = 8000;
+
+export function subscribeRoomActions(opts: {
+  roomId: string;
+  getEpoch: () => number;
+  onRows: (rows: RoomActionRow[]) => void;
+  onLink: (link: LinkState) => void;
+  /** After a reconcile of `epoch` finds nothing missing: this client has the whole game so far. */
+  onCaughtUp: (epoch: number) => void;
+}): Inbox {
+  const db = requireSupabase();
+  const { roomId, getEpoch } = opts;
+  let stopped = false;
+  let channel: ReturnType<typeof db.channel> | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectTries = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconciling = false;
+  let again = false;
+  let seenEpoch = -1;
+  const seen = new Set<number>();
+  const ahead = new Map<number, RoomActionRow>(); // rows of a game this client hasn't switched to yet
+
+  /** Switch bookkeeping over to the current epoch if it moved, releasing rows held for it. */
+  const syncEpoch = () => {
+    const epoch = getEpoch();
+    if (epoch === seenEpoch) return;
+    seenEpoch = epoch;
+    seen.clear();
+    const due = [...ahead.values()].filter((r) => r.game_epoch === epoch);
+    [...ahead.keys()].forEach((id) => {
+      if ((ahead.get(id)?.game_epoch ?? 0) <= epoch) ahead.delete(id);
+    });
+    if (due.length) accept(due);
+  };
+
+  const accept = (rows: RoomActionRow[]) => {
+    syncEpoch();
+    const fresh = rows.filter((r) => {
+      if (r.game_epoch > seenEpoch) {
+        ahead.set(r.id, r);
+        return false;
+      }
+      return r.game_epoch === seenEpoch && !seen.has(r.id);
+    });
+    if (fresh.length === 0) return;
+    fresh.forEach((r) => seen.add(r.id));
+    opts.onRows(fresh.sort((a, b) => a.id - b.id));
+  };
+
+  const reconcile = () => {
+    if (stopped) return;
+    if (reconciling) {
+      again = true;
+      return;
+    }
+    reconciling = true;
+    syncEpoch();
+    const epoch = seenEpoch;
+    const work = async () => {
+      if (seen.size === 0) return fetchEpochRows(roomId, epoch);
+      const ids = await fetchEpochIds(roomId, epoch);
+      const missing = ids.filter((id) => !seen.has(id));
+      return missing.length ? fetchEpochRows(roomId, epoch, missing) : [];
+    };
+    work().then(
+      (rows) => {
+        reconciling = false;
+        if (stopped) return;
+        accept(rows);
+        if (getEpoch() === epoch) opts.onCaughtUp(epoch);
+        if (again) {
+          again = false;
+          reconcile();
+        }
+      },
+      () => {
+        reconciling = false;
+        if (stopped) return;
+        again = false;
+        if (retryTimer) clearTimeout(retryTimer);
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          reconcile();
+        }, 2000);
+      },
+    );
   };
 
   const connect = () => {
-    let liveMode = false;
-    const buffered: RoomActionRow[] = [];
-
+    opts.onLink(reconnectTries === 0 ? 'connecting' : 'down');
     const ch = db
       .channel(`room_actions:${roomId}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'room_actions', filter: `room_id=eq.${roomId}` },
-        (payload) => {
-          // Can't filter game_epoch at the subscription level (Realtime's
-          // postgres_changes filter only supports one column) — applyIfNew
-          // above discards anything from a stale epoch instead.
-          const row = payload.new as RoomActionRow;
-          if (liveMode) applyIfNew(row);
-          else buffered.push(row);
-        },
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'room_actions', filter: `room_id=eq.${roomId}` }, (payload) =>
+        // Realtime filters on one column only — accept() sorts out the epoch.
+        accept([payload.new as RoomActionRow]),
       )
       .subscribe((status) => {
-        if (unsubscribed) return;
-
+        if (stopped || channel !== ch) return;
         if (status === 'SUBSCRIBED') {
-          runCatchUp(() => {
-            liveMode = true;
-            buffered.sort((a, b) => a.id - b.id);
-            buffered.forEach(applyIfNew);
-            buffered.length = 0;
-          });
+          reconnectTries = 0;
+          opts.onLink('live');
+          reconcile(); // whatever happened while not listening
           return;
         }
-
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-          db.removeChannel(ch);
-          if (reconnectTimer) return; // a reconnect is already scheduled
-          reconnectTimer = setTimeout(() => {
-            reconnectTimer = null;
-            if (!unsubscribed) connect();
-          }, 1500);
+          opts.onLink('down');
+          channel = null;
+          void db.removeChannel(ch);
+          scheduleReconnect();
         }
       });
     channel = ch;
   };
 
+  const scheduleReconnect = () => {
+    if (reconnectTimer || stopped) return;
+    const delay = Math.min(1000 * 2 ** reconnectTries, 10_000);
+    reconnectTries += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      if (!stopped) connect();
+    }, delay);
+  };
+
   connect();
 
-  // Extra safety net on top of the channel-status handling above: some
-  // browsers throttle or fully suspend a backgrounded tab's timers/sockets
-  // without ever cleanly delivering a CHANNEL_ERROR/TIMED_OUT — the channel
-  // can come back "looking" SUBSCRIBED while having silently missed
-  // whatever the opponent did in the meantime. Re-running the catch-up
-  // whenever the tab regains visibility costs one cheap SELECT and closes
-  // that gap regardless of what the channel's own state claims.
-  const onVisibilityChange = () => {
-    if (document.visibilityState === 'visible' && !unsubscribed) {
-      runCatchUp(() => {});
-    }
+  // Some browsers suspend a background tab's sockets without the channel
+  // ever reporting an error — it comes back "SUBSCRIBED" having missed
+  // things. Check on return, and regularly while visible.
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') reconcile();
   };
-  document.addEventListener('visibilitychange', onVisibilityChange);
+  const onOnline = () => {
+    if (!channel) {
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      reconnectTries = 0;
+      connect();
+    }
+    reconcile();
+  };
+  document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('online', onOnline);
+  const poll = setInterval(() => {
+    if (document.visibilityState === 'visible') reconcile();
+  }, RECONCILE_EVERY_MS);
 
-  return () => {
-    unsubscribed = true;
-    if (reconnectTimer) clearTimeout(reconnectTimer);
-    if (catchUpRetryTimer) clearTimeout(catchUpRetryTimer);
-    document.removeEventListener('visibilitychange', onVisibilityChange);
-    if (channel) db.removeChannel(channel);
+  return {
+    reconcile,
+    markSeen: (ids) => {
+      syncEpoch();
+      ids.forEach((id) => seen.add(id));
+    },
+    stop: () => {
+      stopped = true;
+      clearInterval(poll);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (retryTimer) clearTimeout(retryTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
+      if (channel) void db.removeChannel(channel);
+      channel = null;
+    },
   };
 }

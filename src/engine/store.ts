@@ -6,6 +6,12 @@ import { buildInitialState } from './initialState';
 import type { Affinity } from '../data/affinities';
 import type { GameState } from './types';
 
+/** One action as the server recorded it: `seq` is its room_actions row id — the match's single agreed order. */
+export interface ConfirmedRow {
+  seq: number;
+  action: Action;
+}
+
 interface StoreState {
   baseState: GameState | null;
   log: Action[];
@@ -17,14 +23,25 @@ interface StoreState {
   // Goldfish, which keeps using log/pointer/undo/redo exactly as before.
   // See dispatch() for the branch.
   netMode: boolean;
-  /** Authoritative, server-order-confirmed actions (mine once echoed back, and the opponent's). */
-  confirmedLog: Action[];
+  /**
+   * Every action the server has recorded for this game, sorted by `seq`.
+   * The board both players see is baseState + these, in this order — not
+   * the order they happened to arrive in, which differs between the two
+   * clients (and across a reconnect's catch-up).
+   */
+  confirmedLog: ConfirmedRow[];
+  /** baseState + confirmedLog, kept so a new action at the end costs one reduce, not a replay of the whole game. */
+  confirmedState: GameState | null;
   /** My own actions, applied optimistically ahead of confirmation so drag/drop doesn't wait on a round trip. */
   pendingActions: Action[];
   remoteSink: ((action: Action) => void) | null;
   setRemoteSink: (sink: ((action: Action) => void) | null) => void;
-  /** Applied once per room_actions row (mine, once echoed back, or the opponent's). Idempotent. */
-  applyConfirmedAction: (action: Action) => void;
+  /** Merges rows from the server (live, or a catch-up batch). Idempotent; any arrival order. */
+  applyConfirmedRows: (rows: ConfirmedRow[]) => void;
+  /** Rebuilds the networked game from scratch — a fresh initial state and the server's full log — keeping my unsent actions on top. */
+  resetNetGame: (base: GameState, rows: ConfirmedRow[]) => void;
+  /** Takes back optimistic actions the server refused, so my board stops showing moves the opponent will never see. */
+  dropPending: (actionIds: string[]) => void;
   /** For a client receiving a ready-made GameState (online match handshake, or a local goldfish game built from a real deck) rather than building one itself. */
   startGameFromState: (state: GameState, netMode: boolean) => void;
 
@@ -42,10 +59,36 @@ function recompute(base: GameState, log: Action[], pointer: number): GameState {
   return reduceLog(base, log.slice(0, pointer));
 }
 
+/**
+ * The server's log after taking in `incoming`: one row per action (a retried
+ * send can record the same action twice — both clients keep its earliest row,
+ * so they agree on where it sits), sorted by seq. Null when nothing is new.
+ */
+function mergeRows(current: ConfirmedRow[], incoming: ConfirmedRow[]): ConfirmedRow[] | null {
+  const byAction = new Map<string, ConfirmedRow>();
+  current.forEach((r) => byAction.set(r.action.id, r));
+  let changed = false;
+  incoming.forEach((r) => {
+    const known = byAction.get(r.action.id);
+    if (!known || r.seq < known.seq) {
+      byAction.set(r.action.id, r);
+      changed = true;
+    }
+  });
+  if (!changed) return null;
+  return [...byAction.values()].sort((a, b) => a.seq - b.seq);
+}
+
 // Reset applied by every entry point that (re)establishes baseState/state,
 // so a stale remoteSink/confirmedLog from a finished networked match can
 // never leak into a subsequent local game (or vice versa).
-const NET_RESET = { netMode: false, confirmedLog: [] as Action[], pendingActions: [] as Action[], remoteSink: null };
+const NET_RESET = {
+  netMode: false,
+  confirmedLog: [] as ConfirmedRow[],
+  confirmedState: null as GameState | null,
+  pendingActions: [] as Action[],
+  remoteSink: null,
+};
 
 export const useGameStore = create<StoreState>((set, get) => ({
   baseState: null,
@@ -61,20 +104,19 @@ export const useGameStore = create<StoreState>((set, get) => ({
   },
 
   startGameFromState: (state, netMode) => {
-    set({ baseState: state, log: [], pointer: 0, state, ...NET_RESET, netMode });
+    set({ baseState: state, log: [], pointer: 0, state, ...NET_RESET, netMode, confirmedState: netMode ? state : null });
   },
 
   dispatch: (input) => {
-    const { baseState, log, pointer, remoteSink, confirmedLog, pendingActions } = get();
+    const { baseState, log, pointer, remoteSink, pendingActions, state } = get();
     if (!baseState) return;
-    const action: Action = { ...input, id: nanoid(8), timestamp: Date.now() } as Action;
+    const action: Action = { ...input, id: nanoid(10), timestamp: Date.now() } as Action;
 
-    if (remoteSink) {
-      // Apply optimistically (confirmed + pending) so drag/drop and clicks
-      // feel instant; the row's own INSERT event reconciles it into
-      // confirmedLog via applyConfirmedAction once it round-trips.
-      const newPending = [...pendingActions, action];
-      set({ pendingActions: newPending, state: recompute(recompute(baseState, confirmedLog, confirmedLog.length), newPending, newPending.length) });
+    if (remoteSink && state) {
+      // Apply optimistically on top of what's showing so drag/drop and
+      // clicks feel instant; the row's own INSERT event reconciles it into
+      // confirmedLog via applyConfirmedRows once it round-trips.
+      set({ pendingActions: [...pendingActions, action], state: reduceLog(state, [action]) });
       remoteSink(action);
       return;
     }
@@ -86,16 +128,43 @@ export const useGameStore = create<StoreState>((set, get) => ({
     set({ log: newLog, pointer: newPointer, state: recompute(baseState, newLog, newPointer) });
   },
 
-  applyConfirmedAction: (action) => {
-    const { baseState, confirmedLog, pendingActions } = get();
-    if (!baseState || confirmedLog.some((a) => a.id === action.id)) return;
-    const newConfirmed = [...confirmedLog, action];
-    const newPending = pendingActions.filter((a) => a.id !== action.id);
+  applyConfirmedRows: (rows) => {
+    const { baseState, confirmedLog, confirmedState, pendingActions } = get();
+    if (!baseState || !confirmedState || rows.length === 0) return;
+    const merged = mergeRows(confirmedLog, rows);
+    if (!merged) return;
+    // Usually the new rows simply follow what's already applied; a row that
+    // lands earlier in the order (late delivery, a catch-up filling a gap)
+    // means replaying from the start so both clients end up identical.
+    const appended = confirmedLog.every((r, i) => merged[i] === r);
+    const nextConfirmed = appended
+      ? reduceLog(confirmedState, merged.slice(confirmedLog.length).map((r) => r.action))
+      : reduceLog(baseState, merged.map((r) => r.action));
+    const confirmedIds = new Set(merged.map((r) => r.action.id));
+    const nextPending = pendingActions.filter((a) => !confirmedIds.has(a.id));
     set({
-      confirmedLog: newConfirmed,
-      pendingActions: newPending,
-      state: recompute(recompute(baseState, newConfirmed, newConfirmed.length), newPending, newPending.length),
+      confirmedLog: merged,
+      confirmedState: nextConfirmed,
+      pendingActions: nextPending,
+      state: reduceLog(nextConfirmed, nextPending),
     });
+  },
+
+  resetNetGame: (base, rows) => {
+    const merged = mergeRows([], rows) ?? [];
+    const confirmed = reduceLog(base, merged.map((r) => r.action));
+    const confirmedIds = new Set(merged.map((r) => r.action.id));
+    const pending = get().pendingActions.filter((a) => !confirmedIds.has(a.id));
+    set({ baseState: base, confirmedLog: merged, confirmedState: confirmed, pendingActions: pending, state: reduceLog(confirmed, pending) });
+  },
+
+  dropPending: (actionIds) => {
+    const { confirmedState, pendingActions } = get();
+    if (!confirmedState) return;
+    const drop = new Set(actionIds);
+    const pending = pendingActions.filter((a) => !drop.has(a.id));
+    if (pending.length === pendingActions.length) return;
+    set({ pendingActions: pending, state: reduceLog(confirmedState, pending) });
   },
 
   undo: () => {
@@ -116,8 +185,10 @@ export const useGameStore = create<StoreState>((set, get) => ({
   canRedo: () => get().pointer < get().log.length,
 
   restartSameDecks: () => {
-    const { baseState } = get();
-    if (!baseState) return;
+    const { baseState, netMode } = get();
+    // Online, "the same decks" is a fresh board both players must agree on —
+    // that's restartNetGame (net/matchHandshake.ts), never a local reset.
+    if (!baseState || netMode) return;
     set({ log: [], pointer: 0, state: baseState });
   },
 
