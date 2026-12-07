@@ -91,6 +91,38 @@ interface CardViewProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'onCl
 
 // Placeholder "art": a colored panel keyed by affinity/type, standing in for
 // real card images until the Phase 2 deck importer supplies artwork.
+/** How long to wait before each retry of a card image that failed to load. */
+const RETRY_DELAYS_MS = [600, 2000, 5000];
+
+/**
+ * A card image's src, retried when it fails to load. A dropped request
+ * otherwise leaves the card showing a broken image until something happens
+ * to redraw it (moving it to another zone) — which reads as art that
+ * "sometimes doesn't load". Each retry adds a query string so the browser
+ * really asks the server again instead of reusing the failure.
+ */
+function useRetryingSrc(url: string | undefined): { src: string | undefined; onError: () => void } {
+  const [attempt, setAttempt] = useState(0);
+  const [forUrl, setForUrl] = useState(url);
+  // A different image starts over.
+  if (forUrl !== url) {
+    setForUrl(url);
+    setAttempt(0);
+  }
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const src = url && attempt > 0 ? `${url}${url.includes('?') ? '&' : '?'}retry=${attempt}` : url;
+  const onError = () => {
+    // The art and its two overlays share one src — one retry for all three.
+    if (attempt >= RETRY_DELAYS_MS.length || timer.current !== undefined) return;
+    timer.current = window.setTimeout(() => {
+      timer.current = undefined;
+      setAttempt((a) => a + 1);
+    }, RETRY_DELAYS_MS[attempt]);
+  };
+  return { src, onError };
+}
+
 export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardView(
   { card, size = 'md', scale = 1, faceDown, style, className, onClick, onContextMenu, showCounters = true, dimmed, flipped180, forceUpright, arrowButton, onArrowPointerDown, ...rest },
   ref,
@@ -105,6 +137,8 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
   // un-ascended, back = ascended) rather than showing a generic face-down
   // back — swap the image source instead of routing through .card-back.
   const displayImageUrl = isNexusLord && card.isFlipped && card.backImageUrl ? card.backImageUrl : card.imageUrl;
+  const art = useRetryingSrc(displayImageUrl);
+  const back = useRetryingSrc('/cards/card-back.webp');
 
   // Tap/untap plays a short lift-and-glow on the card face (see
   // .card-tap-anim in index.css) on top of the eased rotation itself — only
@@ -149,7 +183,7 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
     >
       {isFaceDown ? (
         <div className="card-face card-back" style={regularFaceStyle(w)}>
-          <img src="/cards/card-back.webp" alt="Card back" draggable={false} loading="lazy" />
+          <img src={back.src} alt="Card back" draggable={false} loading="lazy" onError={back.onError} />
         </div>
       ) : displayImageUrl ? (
         // Real card art already has name/cost/type/rules text baked in —
@@ -160,12 +194,12 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
           className={`card-face card-front card-front-art${isNexusLord ? ' card-front-art-nexus-lord' : ''}`}
           style={isNexusLord ? nexusLordFaceStyle(w) : regularFaceStyle(w)}
         >
-          <img src={displayImageUrl} alt={card.name} draggable={false} loading="lazy" />
+          <img src={art.src} alt={card.name} draggable={false} loading="lazy" onError={art.onError} />
           {/* The credit strip again, keyed down to its printed text and set
               symbol, drawn over the bottom fade (see .card-credit-overlay). */}
-          {!isNexusLord && <img className="card-credit-overlay" src={displayImageUrl} alt="" aria-hidden="true" draggable={false} loading="lazy" />}
+          {!isNexusLord && <img className="card-credit-overlay" src={art.src} alt="" aria-hidden="true" draggable={false} loading="lazy" onError={art.onError} />}
           {/* …and the set symbol on top of that, untouched. */}
-          {!isNexusLord && <img className="card-symbol-overlay" src={displayImageUrl} alt="" aria-hidden="true" draggable={false} loading="lazy" />}
+          {!isNexusLord && <img className="card-symbol-overlay" src={art.src} alt="" aria-hidden="true" draggable={false} loading="lazy" onError={art.onError} />}
         </div>
       ) : (
         <div
