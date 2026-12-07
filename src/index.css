@@ -1796,16 +1796,53 @@ button {
   gap: 4px;
   flex-wrap: wrap;
 }
+/* A struck-gold token: a deep gold body lit from the top, a glassy upper
+   sheen, a bevelled rim (light top edge, dark bottom edge) inside a dark
+   setting and a faint gold halo, with an occasional glint passing across. */
 .card-counter-badge {
-  background: linear-gradient(165deg, var(--gold-bright), var(--gold));
-  color: #241f1a;
+  position: relative;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.1) 46%, rgba(255, 255, 255, 0) 54%, rgba(0, 0, 0, 0.14) 100%),
+    linear-gradient(165deg, #f4d68d 0%, var(--gold-bright) 36%, var(--gold) 72%, #87632a 100%);
+  color: #22180a;
   font-size: 13px;
   font-weight: 800;
+  letter-spacing: 0.2px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 0 rgba(255, 238, 196, 0.6);
   padding: 3px 8px;
   border-radius: 10px;
   white-space: nowrap;
   border: 1.5px solid #2e2412;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 247, 222, 0.8),
+    inset 0 -1.5px 0 rgba(96, 64, 22, 0.55),
+    0 0 0 1px rgba(232, 201, 119, 0.35),
+    0 2px 5px rgba(0, 0, 0, 0.55),
+    0 0 9px rgba(232, 201, 119, 0.28);
+}
+.card-counter-badge::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 45%;
+  pointer-events: none;
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0), rgba(255, 252, 235, 0.6), rgba(255, 255, 255, 0));
+  transform: translateX(-130%) skewX(-20deg);
+  animation: counter-badge-glint 6s ease-in-out infinite;
+}
+@keyframes counter-badge-glint {
+  0%, 78% { transform: translateX(-130%) skewX(-20deg); }
+  100% { transform: translateX(260%) skewX(-20deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-counter-badge::after {
+    animation: none;
+    display: none;
+  }
 }
 
 .attached-sigil {
@@ -2580,6 +2617,185 @@ button {
   position: relative;
 }
 
+/* ---------- Dice roll (DiceFx.tsx) ----------
+   Timeline, from the roll: 0–1s thrown in from the roller's edge
+   (.dicefx-throw) while it bounces (.dicefx-hop: three landings, read as
+   scale + a shadow that tightens on each touchdown) and tumbles onto its
+   face (.dicefx-cube); ~1s a gold ring and the result tag; 3s fades out. */
+.dicefx {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  overflow: hidden;
+  --die: calc(50px * var(--bs, 1));
+}
+.dicefx-die {
+  position: absolute;
+  width: var(--die);
+  height: var(--die);
+  margin: calc(var(--die) / -2) 0 0 calc(var(--die) / -2);
+  translate: calc(var(--fan, 0) * var(--die)) 0;
+  animation: dicefx-out 0.5s ease-in 3s forwards;
+}
+.dicefx-throw {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  animation: dicefx-throw 1s cubic-bezier(0.12, 0.62, 0.3, 1) both;
+}
+.dicefx-hop {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  perspective: calc(var(--die) * 9);
+  animation: dicefx-hop 1s linear both;
+}
+.dicefx-cube {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transform: rotateZ(var(--rz)) rotateX(var(--rx)) rotateY(var(--ry));
+  animation: dicefx-tumble 1.05s cubic-bezier(0.16, 0.66, 0.24, 1) both;
+}
+.dicefx-face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  padding: 13%;
+  border-radius: 17%;
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0) 55%),
+    linear-gradient(155deg, #2f323c 0%, #191a20 60%, #101115 100%);
+  border: max(1px, calc(var(--die) * 0.035)) solid #c59a4b;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.55),
+    inset 0 0 calc(var(--die) * 0.18) rgba(0, 0, 0, 0.7);
+  backface-visibility: hidden;
+}
+.dicefx-face-1 { transform: translateZ(calc(var(--die) / 2)); }
+.dicefx-face-2 { transform: rotateY(90deg) translateZ(calc(var(--die) / 2)); }
+.dicefx-face-3 { transform: rotateX(90deg) translateZ(calc(var(--die) / 2)); }
+.dicefx-face-4 { transform: rotateX(-90deg) translateZ(calc(var(--die) / 2)); }
+.dicefx-face-5 { transform: rotateY(-90deg) translateZ(calc(var(--die) / 2)); }
+.dicefx-face-6 { transform: rotateY(180deg) translateZ(calc(var(--die) / 2)); }
+.dicefx-pip {
+  place-self: center;
+  width: 76%;
+  height: 76%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #fff1c4 0%, #e8c46f 40%, #a87a2e 100%);
+  box-shadow: 0 0 calc(var(--die) * 0.08) rgba(232, 201, 119, 0.55), inset 0 -1px 1px rgba(60, 38, 8, 0.6);
+}
+/* The face that came up catches the light once it settles. */
+.dicefx-face.is-up {
+  animation: dicefx-face-up 1.6s ease-out 0.95s both;
+}
+.dicefx-shadow {
+  position: absolute;
+  inset: 8%;
+  border-radius: 30%;
+  background: rgba(0, 0, 0, 0.75);
+  filter: blur(calc(var(--die) * 0.1));
+  animation: dicefx-shadow 1s linear both;
+}
+.dicefx-ring {
+  position: absolute;
+  inset: -22%;
+  border-radius: 50%;
+  border: 2px solid rgba(232, 201, 119, 0.9);
+  box-shadow: 0 0 14px rgba(232, 201, 119, 0.6), inset 0 0 10px rgba(232, 201, 119, 0.35);
+  opacity: 0;
+  /* forwards, not both: backwards fill would show the ring's first frame
+     for the whole flight instead of the base opacity 0. */
+  animation: dicefx-ring 0.75s ease-out 0.95s forwards;
+}
+.dicefx-tag {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + var(--die) * 0.32);
+  translate: -50% 0;
+  padding: calc(4px * var(--bs, 1)) calc(12px * var(--bs, 1));
+  border-radius: 999px;
+  white-space: nowrap;
+  font-size: calc(12.5px * var(--bs, 1));
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: #eee3c8;
+  background: linear-gradient(180deg, rgba(36, 38, 46, 0.95), rgba(16, 17, 21, 0.95));
+  border: 1px solid rgba(209, 163, 82, 0.75);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55), 0 0 12px rgba(232, 201, 119, 0.18);
+  animation: dicefx-tag 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.3) 1.05s both;
+}
+.dicefx-tag b {
+  margin-left: 0.2em;
+  font-family: 'Cinzel', serif;
+  font-size: 1.25em;
+  font-weight: 700;
+  color: var(--gold-bright);
+  text-shadow: 0 0 8px rgba(232, 201, 119, 0.5);
+}
+@keyframes dicefx-throw {
+  from { transform: translate(var(--sx), var(--sy)); }
+  to { transform: translate(0, 0); }
+}
+@keyframes dicefx-hop {
+  0% { transform: scale(1.65); animation-timing-function: ease-in; }
+  32% { transform: scale(1); animation-timing-function: ease-out; }
+  48% { transform: scale(1.18); animation-timing-function: ease-in; }
+  63% { transform: scale(1); animation-timing-function: ease-out; }
+  73% { transform: scale(1.06); animation-timing-function: ease-in; }
+  82%, 100% { transform: scale(1); }
+}
+@keyframes dicefx-shadow {
+  0% { transform: translate(26%, 40%) scale(0.8); opacity: 0.18; animation-timing-function: ease-in; }
+  32% { transform: translate(5%, 10%) scale(1); opacity: 0.6; animation-timing-function: ease-out; }
+  48% { transform: translate(12%, 20%) scale(0.92); opacity: 0.36; animation-timing-function: ease-in; }
+  63% { transform: translate(5%, 10%) scale(1); opacity: 0.6; animation-timing-function: ease-out; }
+  73% { transform: translate(7%, 13%) scale(0.97); opacity: 0.5; animation-timing-function: ease-in; }
+  82%, 100% { transform: translate(5%, 10%) scale(1); opacity: 0.6; }
+}
+@keyframes dicefx-tumble {
+  from { transform: rotateZ(var(--rz0)) rotateX(var(--rx0)) rotateY(var(--ry0)); }
+  to { transform: rotateZ(var(--rz)) rotateX(var(--rx)) rotateY(var(--ry)); }
+}
+@keyframes dicefx-face-up {
+  0% { border-color: #c59a4b; }
+  25% { border-color: #f6dc9c; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55), inset 0 0 calc(var(--die) * 0.3) rgba(232, 201, 119, 0.45), 0 0 calc(var(--die) * 0.35) rgba(232, 201, 119, 0.55); }
+  100% { border-color: #d7ad5c; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55), inset 0 0 calc(var(--die) * 0.18) rgba(0, 0, 0, 0.7), 0 0 calc(var(--die) * 0.2) rgba(232, 201, 119, 0.3); }
+}
+@keyframes dicefx-ring {
+  0% { transform: scale(0.55); opacity: 0.95; }
+  100% { transform: scale(1.7); opacity: 0; }
+}
+@keyframes dicefx-tag {
+  from { opacity: 0; transform: translateY(-6px) scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes dicefx-out {
+  to { opacity: 0; scale: 0.9; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No throw: the die simply appears showing its result, then fades. */
+  .dicefx-throw,
+  .dicefx-hop,
+  .dicefx-cube,
+  .dicefx-shadow,
+  .dicefx-ring,
+  .dicefx-face.is-up,
+  .dicefx-tag {
+    animation: none;
+  }
+  .dicefx-shadow {
+    transform: translate(5%, 10%);
+    opacity: 0.6;
+  }
+  .dicefx-die {
+    animation: dicefx-out 0.3s ease-in 1.8s forwards;
+  }
+}
 .turnfx {
   position: absolute;
   inset: 0;

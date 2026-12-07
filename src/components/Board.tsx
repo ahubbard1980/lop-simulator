@@ -18,6 +18,7 @@ import { InitiativeIndicator } from './InitiativeIndicator';
 import { TurnFx } from './TurnFx';
 import { MulliganStatus, MulliganWindow } from './MulliganWindow';
 import { NetBanner } from './NetStatus';
+import { DiceFx } from './DiceFx';
 import { cardAwareCollisionDetection, parseCardTargetId, parseZoneDropId } from './dnd';
 import { BoardLayoutContext, DEFAULT_BOARD_LAYOUT, boardLayoutCssVars, computeBoardLayout, type BoardLayout } from './boardScale';
 import type { GameState, PlayerId } from '../engine/types';
@@ -458,6 +459,7 @@ export function Board() {
             <PlayerArea player={bottomPlayer} isOpponent={false} pendingPaymentLeylineIds={pendingPaymentLeylineIds} />
           </div>
           <TurnFx />
+          <DiceFx />
           <MulliganWindow />
           <MulliganStatus />
           <NetBanner />
