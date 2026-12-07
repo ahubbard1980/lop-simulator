@@ -1,6 +1,6 @@
 import type { Affinity } from '../data/affinities';
 import type { Deck } from './types';
-import { getUniversalCardIndex, isBasicLeyline, printedKey } from './cardPool';
+import { SPLASH_FREE_AFFINITY, getUniversalCardIndex, isBasicLeyline, printedKey } from './cardPool';
 
 // Total deck size is fixed at 50, but the mix between spells and Leylines
 // isn't — any combination of creatures/chants/enchantments/leylines that
@@ -30,7 +30,7 @@ export function validateDeck(deck: Deck): DeckValidation {
   let spellCount = 0;
   let leylineCount = 0;
   // Spells may come from the Nexus Lord's affinity plus at most one splash —
-  // Leylines are exempt and may be any affinity (see getSplashAffinity).
+  // Leylines and Prismatic spells are exempt (see getSplashAffinity).
   const spellAffinities = new Set<Affinity>();
 
   // Copy limits apply per printed card, across all of its arts.
@@ -61,6 +61,8 @@ export function validateDeck(deck: Deck): DeckValidation {
   });
 
   if (deck.affinity) spellAffinities.delete(deck.affinity);
+  spellAffinities.delete(SPLASH_FREE_AFFINITY); // Prismatic never counts as a splash
+
   if (spellAffinities.size > 1) {
     errors.push(`Spells can only come from your Nexus Lord's affinity plus one splash — found extra: ${[...spellAffinities].join(', ')}.`);
   }

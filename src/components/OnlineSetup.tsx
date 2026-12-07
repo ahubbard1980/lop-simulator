@@ -6,6 +6,7 @@ import { createRoom, joinRoom } from '../net/rooms';
 import { watchRoomHandshake } from '../net/matchHandshake';
 import { validateDeck } from '../deck/validate';
 import type { Deck } from '../deck/types';
+import { STARTER_DECKS } from '../deck/starterDecks';
 import { AccountMenu } from './AccountMenu';
 import { DeckPicker } from './DeckPicker';
 
@@ -19,6 +20,8 @@ export function OnlineSetup() {
   const [decks, setDecks] = useState<Deck[]>([]);
   const [decksLoading, setDecksLoading] = useState(false);
   const [selectedDeckName, setSelectedDeckName] = useState<string | null>(null);
+  // Starter decks first: a new player can play online before building one.
+  const [deckSource, setDeckSource] = useState<'starter' | 'mine'>('starter');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -57,13 +60,14 @@ export function OnlineSetup() {
     copiedTimeoutRef.current = window.setTimeout(() => setCopied(false), 1500);
   };
 
-  const selectedDeck = decks.find((d) => d.name === selectedDeckName) ?? null;
+  const pickableDecks: Deck[] = deckSource === 'starter' ? STARTER_DECKS : decks;
+  const selectedDeck = pickableDecks.find((d) => d.name === selectedDeckName) ?? null;
   const selectedValid = selectedDeck ? validateDeck(selectedDeck).valid : false;
 
   if (!user) {
     return (
       <div className="online-setup online-signin-gate">
-        <p className="setup-note">Sign in to play an online match with one of your saved decks.</p>
+        <p className="setup-note">Sign in to play an online match with a starter deck or one of your own.</p>
         <AccountMenu />
       </div>
     );
@@ -166,13 +170,25 @@ export function OnlineSetup() {
         </div>
       )}
 
+      <div className="setup-row">
+        <label>Deck</label>
+        <div className="setup-toggle">
+          <button className={deckSource === 'starter' ? 'active' : ''} onClick={() => setDeckSource('starter')}>
+            Starter Deck
+          </button>
+          <button className={deckSource === 'mine' ? 'active' : ''} onClick={() => setDeckSource('mine')}>
+            My Deck
+          </button>
+        </div>
+      </div>
+
       <div className="setup-row online-deck-row">
         <label>Your deck</label>
         <DeckPicker
-          decks={decks}
+          decks={pickableDecks}
           selectedName={selectedDeckName}
           onSelect={setSelectedDeckName}
-          loading={decksLoading}
+          loading={deckSource === 'mine' && decksLoading}
           emptyMessage="No saved decks yet — build one in the Deck Builder first."
         />
       </div>

@@ -18,6 +18,7 @@ import { resolveRejoin, watchRoomHandshake } from './net/matchHandshake';
 import { listSavedDecks } from './deck/storage';
 import { listCloudDecks } from './net/cloudDecks';
 import type { Deck } from './deck/types';
+import { STARTER_DECKS } from './deck/starterDecks';
 import { getUniversalCardIndex } from './deck/cardPool';
 import { expandDeckToTemplates } from './deck/instantiate';
 import { validateDeck } from './deck/validate';
@@ -89,7 +90,7 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
   const user = useAuthStore((s) => s.user);
   const authInitialized = useAuthStore((s) => s.initialized);
   const [mode, setMode] = useState<'goldfish' | 'online'>('goldfish');
-  const [goldfishSource, setGoldfishSource] = useState<'random' | 'mydeck'>('random');
+  const [goldfishSource, setGoldfishSource] = useState<'random' | 'starter' | 'mydeck'>('random');
   const [p1Name, setP1Name] = useState('Player 1');
   const [p1Affinity, setP1Affinity] = useState<Affinity>('Primal');
   const [p1LordName, setP1LordName] = useState(lordOptionsFor('Primal')[0].name);
@@ -129,7 +130,8 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
   const localDecks = goldfishSource === 'mydeck' ? listSavedDecks(user?.id ?? null) : [];
   const unsyncedLocalDecks = user ? localDecks.filter((d) => !cloudDecks.some((c) => c.name === d.name)) : localDecks;
   const myDecks = [...unsyncedLocalDecks, ...cloudDecks].sort((a, b) => a.name.localeCompare(b.name));
-  const selectedDeck = myDecks.find((d) => d.name === selectedDeckName) ?? null;
+  const pickableDecks: Deck[] = goldfishSource === 'starter' ? STARTER_DECKS : myDecks;
+  const selectedDeck = goldfishSource === 'random' ? null : (pickableDecks.find((d) => d.name === selectedDeckName) ?? null);
   const selectedValid = selectedDeck ? validateDeck(selectedDeck).valid : false;
 
   const handleStartGoldfishFromDeck = () => {
@@ -169,11 +171,11 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
       });
   }, [authInitialized, user]);
 
-  // Reflects whichever Nexus Lord is actually about to be played: the saved
-  // deck's own Lord when "My Deck" has a valid selection, otherwise the
+  // Reflects whichever Nexus Lord is actually about to be played: the chosen
+  // starter/saved deck's own Lord when one is selected, otherwise the
   // Random Deck affinity/lord pickers below.
   const deckLord =
-    goldfishSource === 'mydeck' && selectedDeck?.affinity && selectedDeck?.nexusLordName
+    selectedDeck?.affinity && selectedDeck?.nexusLordName
       ? lordOptionsFor(selectedDeck.affinity).find((o) => o.name === selectedDeck.nexusLordName)
       : null;
   const heroLord = deckLord ?? lordOptionsFor(p1Affinity).find((o) => o.name === p1LordName) ?? lordOptionsFor(p1Affinity)[0];
@@ -227,8 +229,8 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
         <img className="setup-divider" src="/ornaments/divider.png" alt="" />
         {mode !== 'online' && (
           <p className="setup-note">
-            Goldfish is solo practice against an empty opponent side — play a randomly-generated deck, or one you've
-            built yourself. Online plays a real match with a saved deck against a friend, over a room code.
+            Goldfish is solo practice against an empty opponent side — play a randomly-generated deck, one of the
+            starter decks, or one you've built yourself. Online plays a real match against a friend, over a room code.
           </p>
         )}
 
@@ -249,6 +251,9 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
               <div className="setup-toggle">
                 <button className={goldfishSource === 'random' ? 'active' : ''} onClick={() => setGoldfishSource('random')}>
                   Random Deck
+                </button>
+                <button className={goldfishSource === 'starter' ? 'active' : ''} onClick={() => setGoldfishSource('starter')}>
+                  Starter Deck
                 </button>
                 <button className={goldfishSource === 'mydeck' ? 'active' : ''} onClick={() => setGoldfishSource('mydeck')}>
                   My Deck
@@ -280,7 +285,7 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
                 <div className="setup-row online-deck-row">
                   <label><RowIcon /> Your deck</label>
                   <DeckPicker
-                    decks={myDecks}
+                    decks={pickableDecks}
                     selectedName={selectedDeckName}
                     onSelect={setSelectedDeckName}
                     emptyMessage="No saved decks yet — build one in the Deck Builder first."

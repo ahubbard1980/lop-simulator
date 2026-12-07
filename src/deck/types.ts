@@ -14,6 +14,12 @@ export interface Deck {
   entries: DeckEntry[];
 }
 
+/** A pre-built deck shipped with the game (see deck/starterDecks.ts). Plays
+ *  exactly like a saved Deck; the sideboard is reference-only for now. */
+export interface StarterDeck extends Deck {
+  sideboard: DeckEntry[];
+}
+
 export function emptyDeck(): Deck {
   return { name: 'New Deck', affinity: null, nexusLordName: null, entries: [] };
 }

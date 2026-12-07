@@ -101,23 +101,33 @@ export function getSpellPoolFiltered(affinities: Affinity[], category: DeckBuild
 // isn't chosen up front; it's locked in by whichever off-primary-affinity
 // spell the player adds first, and stays locked until every card of that
 // affinity is removed again.
+//
+// Prismatic spells are colorless in this sense: legal in any deck, and they
+// never use up (or lock in) the splash — same as Leylines.
+export const SPLASH_FREE_AFFINITY: Affinity = 'Prismatic';
+
 export function getSplashAffinity(deck: Deck, index: Map<string, CardTemplate>): Affinity | null {
   if (!deck.affinity) return null;
   for (const entry of deck.entries) {
     const tmpl = index.get(entry.key);
-    if (!tmpl || tmpl.type === 'Leyline') continue;
+    if (!tmpl || tmpl.type === 'Leyline' || tmpl.affinity === SPLASH_FREE_AFFINITY) continue;
     if (tmpl.affinity !== deck.affinity) return tmpl.affinity;
   }
   return null;
 }
 
-// Which affinities are legal for spells right now: just the primary until a
-// splash is locked in, then exactly those two. With no Nexus Lord chosen
-// yet there's no primary affinity, so nothing is legal.
+// Which affinities' spells are legal given a primary and its (possibly not
+// yet chosen) splash: every affinity until a splash is locked in, then the
+// primary, the splash and Prismatic.
+export function allowedSpellAffinities(primary: Affinity, splash: Affinity | null): Affinity[] {
+  return splash ? [...new Set<Affinity>([primary, splash, SPLASH_FREE_AFFINITY])] : AFFINITIES;
+}
+
+// Which affinities are legal for spells right now. With no Nexus Lord
+// chosen yet there's no primary affinity, so nothing is legal.
 export function getAllowedSpellAffinities(deck: Deck, index: Map<string, CardTemplate>): Affinity[] {
   if (!deck.affinity) return [];
-  const splash = getSplashAffinity(deck, index);
-  return splash ? [deck.affinity, splash] : AFFINITIES;
+  return allowedSpellAffinities(deck.affinity, getSplashAffinity(deck, index));
 }
 
 // Cheap subsequence-based fuzzy match: every character of the query must

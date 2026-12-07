@@ -11,6 +11,7 @@ import { NexusLordFlipCard } from './NexusLordFlipCard';
 import { templateToPreviewCard } from '../deck/preview';
 import {
   CATEGORY_LABELS,
+  allowedSpellAffinities,
   cardKey,
   fuzzyMatch,
   getAllLeylines,
@@ -144,7 +145,7 @@ export function DeckCardBrowser({
       return affinity ? getNexusLordTemplates(affinity) : AFFINITIES.flatMap((a) => getNexusLordTemplates(a));
     }
     if (!affinity) return [];
-    const allowed = splashAffinity ? [affinity, splashAffinity] : AFFINITIES;
+    const allowed = allowedSpellAffinities(affinity, splashAffinity);
     if (category === 'leylines') return getAllLeylines();
     if (category === 'all') {
       return [
@@ -197,8 +198,8 @@ export function DeckCardBrowser({
   const spellHint =
     category !== 'nexusLords' && category !== 'leylines' && affinity
       ? splashAffinity
-        ? `Spells: ${affinity} + ${splashAffinity} (splash). Remove all ${splashAffinity} cards to splash a different affinity.`
-        : `Spells: ${affinity}. Adding a card from another affinity locks it in as your splash.`
+        ? `Spells: ${affinity} + ${splashAffinity} (splash) + Prismatic. Remove all ${splashAffinity} cards to splash a different affinity.`
+        : `Spells: ${affinity}. Adding a card from another affinity locks it in as your splash — Prismatic cards fit any deck.`
       : null;
 
   return (
