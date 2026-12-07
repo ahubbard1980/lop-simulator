@@ -114,6 +114,15 @@ export interface ArrowInstance {
   player: PlayerId;
 }
 
+/** A hand revealed to the other player (Reveal hand) — while this is set,
+ * that player gets the revealed-hand window and may pick one of the cards
+ * for its owner to discard (see RevealedHandWindow.tsx). */
+export interface HandReveal {
+  from: PlayerId;
+  to: PlayerId;
+  cardIds: string[];
+}
+
 export interface GameState {
   players: Record<PlayerId, PlayerState>;
   cards: Record<string, CardInstance>;
@@ -126,6 +135,8 @@ export interface GameState {
   actionHolder: PlayerId;
   arrows: Record<string, ArrowInstance>;
   log: LogEntry[];
+  /** Absent when no hand is being shown (and in states from before reveals existed). */
+  handReveal?: HandReveal;
   mode: 'goldfish' | 'hotseat';
   rngState: number;
 }

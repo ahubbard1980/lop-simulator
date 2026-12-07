@@ -1,6 +1,6 @@
 import { produce } from 'immer';
 import type { Action } from './actions';
-import type { CardInstance, GameState, LogEntry } from './types';
+import type { CardInstance, GameState, LogEntry, ZoneName } from './types';
 import { seededShuffle, rollDie } from './rng';
 
 // The action reduce() is applying right now. Log entries take their id and
@@ -53,6 +53,26 @@ function nextSharedZoneIndex(state: GameState, zone: string): number {
   return inZone.length === 0 ? 0 : Math.max(...inZone.map((c) => c.zoneIndex)) + 1;
 }
 
+/** Only permanents in play (and a Nexus Lord) can be exhausted — a card in
+ * a hand, deck, pile or on the Chants stack can't, and drops any exhausted
+ * state it had the moment it moves to one. */
+const TAPPABLE_ZONES = new Set<ZoneName>(['field', 'leylineRow', 'nexusLord']);
+
+/** Put a card on top of its owner's Dustrealm (a token just ceases to exist). Returns false for a token. */
+function sendToDustrealm(draft: GameState, card: CardInstance): boolean {
+  if (card.type === 'Token') {
+    delete draft.cards[card.id];
+    return false;
+  }
+  card.zoneIndex = topZoneIndex(draft, card.owner, 'dustrealm');
+  card.zone = 'dustrealm';
+  card.faceDown = false;
+  card.exhausted = false;
+  card.revealedTo = [];
+  card.attachedTo = undefined;
+  return true;
+}
+
 export function reduce(state: GameState, action: Action): GameState {
   applying = action;
   try {
@@ -86,6 +106,12 @@ function produceFor(state: GameState, action: Action): GameState {
         // had been face-down in the deck stuck face-down forever once moved
         // anywhere else.
         card.faceDown = action.toZone === 'deck';
+        // A revealed hand card is only known while it stays in the hand.
+        if (fromZone === 'hand' && action.toZone !== 'hand') card.revealedTo = [];
+        if (!TAPPABLE_ZONES.has(action.toZone)) {
+          card.exhausted = false;
+          card.resonanceLocked = false;
+        }
         // Chants is shared — the card keeps its original controller instead of
         // being reassigned to whichever drop-target owner string was parsed.
         card.owner = action.toZone === 'chants' ? card.owner : action.toOwner;
@@ -150,7 +176,7 @@ function produceFor(state: GameState, action: Action): GameState {
       }
       case 'TAP_CARD': {
         const card = draft.cards[action.cardId];
-        if (!card) return;
+        if (!card || !TAPPABLE_ZONES.has(card.zone)) return;
         card.exhausted = action.exhausted;
         // Readying (by any means) clears the "entered exhausted" lock —
         // once it's genuinely ready again, tapping it back down is real
@@ -163,8 +189,14 @@ function produceFor(state: GameState, action: Action): GameState {
         const card = draft.cards[action.cardId];
         if (!card) return;
         if (action.faceDown !== undefined) card.faceDown = action.faceDown;
+        const wasFlipped = card.isFlipped;
         if (action.isFlipped !== undefined) card.isFlipped = action.isFlipped;
-        pushLog(draft, action.player, `${playerName(draft, action.player)} flips ${card.name}`);
+        // A Nexus Lord's back is its ascended side.
+        if (card.type === 'NexusLord' && card.isFlipped !== wasFlipped) {
+          pushLog(draft, action.player, card.isFlipped ? `${card.name} ascends!` : `${card.name} returns to its unascended side`);
+        } else {
+          pushLog(draft, action.player, `${playerName(draft, action.player)} flips ${card.name}`);
+        }
         break;
       }
       case 'ADJUST_PLAYER_COUNTER': {
@@ -229,6 +261,7 @@ function produceFor(state: GameState, action: Action): GameState {
           card.zone = 'hand';
           card.zoneIndex = handIndexStart + i;
           card.faceDown = false;
+          card.exhausted = false;
         });
         pushLog(draft, action.player, `${playerName(draft, action.targetPlayer)} draws ${toDraw.length}`);
         break;
@@ -252,6 +285,7 @@ function produceFor(state: GameState, action: Action): GameState {
           card.zone = 'dustrealm';
           card.zoneIndex = dustIndexStart + i;
           card.faceDown = false;
+          card.exhausted = false;
         });
         pushLog(draft, action.player, `${playerName(draft, action.targetPlayer)} mills ${toMill.length}`);
         break;
@@ -272,7 +306,7 @@ function produceFor(state: GameState, action: Action): GameState {
           zone: action.zone,
           position: action.position ?? { x: 50, y: 50 },
           zoneIndex: nextZoneIndex(draft, action.targetPlayer, action.zone),
-          exhausted: action.zone === 'field',
+          exhausted: action.zone === 'field' && !action.ready,
           faceDown: false,
           revealedTo: [],
           isFlipped: false,
@@ -335,6 +369,16 @@ function produceFor(state: GameState, action: Action): GameState {
         // the board of them at the start of each new turn rather than letting
         // stale ones from last turn's combat carry over.
         draft.arrows = {};
+        // Last turn's Chants have resolved — clear the stack into each
+        // one's owner's Dustrealm, bottom of the stack first so the last
+        // one cast ends up on top.
+        const chants = Object.values(draft.cards)
+          .filter((c) => c.zone === 'chants')
+          .sort((a, b) => a.zoneIndex - b.zoneIndex);
+        chants.forEach((c) => sendToDustrealm(draft, c));
+        if (chants.length > 0) {
+          pushLog(draft, action.player, `${chants.length} Chant${chants.length === 1 ? '' : 's'} from the stack ${chants.length === 1 ? 'goes' : 'go'} to the Dustrealm`);
+        }
         pushLog(draft, action.player, `Turn ${draft.turn} begins — ${playerName(draft, draft.initiative)} has Initiative, all permanents ready`);
         break;
       }
@@ -360,6 +404,7 @@ function produceFor(state: GameState, action: Action): GameState {
         const owner = card.owner;
         card.zone = 'deck';
         card.faceDown = true;
+        card.exhausted = false;
         card.attachedTo = undefined;
         card.revealedTo = [];
         const deck = cardsInZone(draft, owner, 'deck').filter((c) => c.id !== card.id);
@@ -422,6 +467,52 @@ function produceFor(state: GameState, action: Action): GameState {
         if (draft.players[action.player]?.mulligan !== 'pending') return;
         draft.players[action.player].mulligan = 'done';
         pushLog(draft, action.player, `${playerName(draft, action.player)} keeps their opening hand`);
+        break;
+      }
+      case 'REVEAL_HAND': {
+        const from = action.player;
+        const to = from === 'p1' ? 'p2' : 'p1';
+        const hand = cardsInZone(draft, from, 'hand');
+        hand.forEach((c) => {
+          const card = draft.cards[c.id];
+          if (!card.revealedTo.includes(to)) card.revealedTo.push(to);
+        });
+        if (hand.length > 0) draft.handReveal = { from, to, cardIds: hand.map((c) => c.id) };
+        pushLog(
+          draft,
+          from,
+          hand.length === 0
+            ? `${playerName(draft, from)} reveals an empty hand`
+            : `${playerName(draft, from)} reveals their hand (${hand.map((c) => c.name).join(', ')})`,
+        );
+        break;
+      }
+      case 'END_REVEAL': {
+        const reveal = draft.handReveal;
+        if (!reveal) return;
+        delete draft.handReveal;
+        const card = action.discardCardId ? draft.cards[action.discardCardId] : undefined;
+        if (card && card.owner === reveal.from && card.zone === 'hand') {
+          const name = card.name;
+          sendToDustrealm(draft, card);
+          pushLog(
+            draft,
+            action.player,
+            action.player === reveal.from
+              ? `${playerName(draft, reveal.from)} discards ${name}`
+              : `${playerName(draft, action.player)} has ${playerName(draft, reveal.from)} discard ${name}`,
+          );
+        } else {
+          pushLog(draft, action.player, `${playerName(draft, action.player)} hands back ${playerName(draft, reveal.from)}'s revealed hand`);
+        }
+        break;
+      }
+      case 'CONCEAL_HAND': {
+        cardsInZone(draft, action.player, 'hand').forEach((c) => {
+          draft.cards[c.id].revealedTo = [];
+        });
+        if (draft.handReveal?.from === action.player) delete draft.handReveal;
+        pushLog(draft, action.player, `${playerName(draft, action.player)} hides their hand again`);
         break;
       }
       case 'ROLL_DICE': {

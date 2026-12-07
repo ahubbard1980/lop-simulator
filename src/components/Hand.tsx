@@ -18,7 +18,7 @@ const ARRIVE_STAGGER_MS = 70;
  * the slot is measured only when the copy sets off (after `delay`), at the
  * slot's own tilt.
  */
-function flyFromRect(inner: HTMLElement, slot: HTMLElement, from: DOMRect, delay: number) {
+function flyFromRect(inner: HTMLElement, slot: HTMLElement, from: DOMRect, delay: number, handTurn = 0) {
   const w = inner.offsetWidth;
   const h = inner.offsetHeight;
   if (!w || !h) return;
@@ -51,7 +51,8 @@ function flyFromRect(inner: HTMLElement, slot: HTMLElement, from: DOMRect, delay
     const r = slot.getBoundingClientRect();
     const tx = r.left + r.width / 2 - fx;
     const ty = r.top + r.height / 2 - fy;
-    const tilt = Number(slot.dataset.rot ?? 0);
+    // handTurn: the opponent's hand sits turned upside down along the top.
+    const tilt = Number(slot.dataset.rot ?? 0) + handTurn;
     const anim = ghost.animate(
       [
         { transform: `translate(0px, 0px) rotate(0deg) scale(${from.width / w})`, filter: 'drop-shadow(0 10px 18px rgba(0,0,0,0.5))', offset: 0 },
@@ -205,14 +206,8 @@ function flyShowcase(o: {
 // be painted on top — rotated, overlapping hit boxes are what made the old
 // fan unreliable to hover and click.
 export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
-  const dispatch = useGameStore((s) => s.dispatch);
   const layout = useBoardLayout();
   const over = cards.length > MAX_HAND;
-
-  const toggleTap = (card: CardInstance) => (e: React.MouseEvent) => {
-    e.preventDefault();
-    dispatch({ type: 'TAP_CARD', player: viewer, cardId: card.id, exhausted: !card.exhausted });
-  };
 
   const fanRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -348,7 +343,7 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playerCards]);
 
-  // Kept opening-hand cards coming back from the mulligan window.
+  // Cards coming back from the mulligan window or the revealed-hand window.
   useLayoutEffect(() => {
     if (handArrivals.size === 0 || !fanRef.current) return;
     let n = 0;
@@ -358,9 +353,9 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
       handArrivals.delete(card.id);
       const slot = fanRef.current?.querySelector<HTMLElement>(`[data-hand-slot="${card.id}"]`);
       const inner = slot?.querySelector<HTMLElement>('.hand-card-draw');
-      if (slot && inner) flyFromRect(inner, slot, from, n++ * ARRIVE_STAGGER_MS);
+      if (slot && inner) flyFromRect(inner, slot, from, n++ * ARRIVE_STAGGER_MS, isOpponent ? 180 : 0);
     });
-  }, [cards]);
+  }, [cards, isOpponent]);
 
   const centerX = (i: number) => width / 2 + (i - mid) * spacing;
 
@@ -416,12 +411,15 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
             x = cx - cardW / 2;
           }
           const isRevealed = card.revealedTo.includes(viewer);
+          // Shown to the other player — face up to them, and glowing in
+          // both players' view of the hand so it's clear it's known.
+          const isShown = card.revealedTo.length > 0;
           return (
             <div
               key={card.id}
               data-hand-slot={card.id}
               data-rot={rot}
-              className={`hand-card-slot${isHovered ? ' is-hovered' : ''}`}
+              className={`hand-card-slot${isHovered ? ' is-hovered' : ''}${isShown ? ' is-revealed' : ''}`}
               style={{
                 width: cardW,
                 height: cardH,
@@ -437,7 +435,6 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
                   faceDown={(!faceUp && !isRevealed) || flyingFaceDown.has(card.id)}
                   className="hand-card"
                   viewer={viewer}
-                  onClick={toggleTap(card)}
                 />
               </div>
             </div>

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { etbFollowUps } from './cardEffects';
 import { nanoid } from 'nanoid';
 import type { Action, ActionInput } from './actions';
 import { reduceLog } from './reducer';
@@ -116,8 +117,12 @@ export const useGameStore = create<StoreState>((set, get) => ({
       // Apply optimistically on top of what's showing so drag/drop and
       // clicks feel instant; the row's own INSERT event reconciles it into
       // confirmedLog via applyConfirmedRows once it round-trips.
-      set({ pendingActions: [...pendingActions, action], state: reduceLog(state, [action]) });
+      const next = reduceLog(state, [action]);
+      set({ pendingActions: [...pendingActions, action], state: next });
       remoteSink(action);
+      // A card's automatic "when this is summoned" effects — sent as their
+      // own actions by this client only, so they happen once for both.
+      etbFollowUps(state, next, action).forEach((a) => get().dispatch(a));
       return;
     }
 
@@ -125,7 +130,9 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const truncated = log.slice(0, pointer);
     const newLog = [...truncated, action];
     const newPointer = newLog.length;
-    set({ log: newLog, pointer: newPointer, state: recompute(baseState, newLog, newPointer) });
+    const next = recompute(baseState, newLog, newPointer);
+    set({ log: newLog, pointer: newPointer, state: next });
+    if (state) etbFollowUps(state, next, action).forEach((a) => get().dispatch(a));
   },
 
   applyConfirmedRows: (rows) => {
@@ -170,14 +177,18 @@ export const useGameStore = create<StoreState>((set, get) => ({
   undo: () => {
     const { baseState, log, pointer } = get();
     if (!baseState || pointer <= 0) return;
-    const newPointer = pointer - 1;
+    // Automatic follow-ups (a summoned card's focus/tokens) go with the
+    // action that caused them — one undo takes back the lot.
+    let newPointer = pointer - 1;
+    while (newPointer > 0 && log[newPointer].auto) newPointer -= 1;
     set({ pointer: newPointer, state: recompute(baseState, log, newPointer) });
   },
 
   redo: () => {
     const { baseState, log, pointer } = get();
     if (!baseState || pointer >= log.length) return;
-    const newPointer = pointer + 1;
+    let newPointer = pointer + 1;
+    while (newPointer < log.length && log[newPointer].auto) newPointer += 1;
     set({ pointer: newPointer, state: recompute(baseState, log, newPointer) });
   },
 

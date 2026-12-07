@@ -1,5 +1,43 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useUIStore } from '../engine/uiStore';
+import { useUIStore, type ContextMenuItem } from '../engine/uiStore';
+
+const MAX_TOKENS = 20;
+
+/** A token a card can conjure: its art, how many, and Create. */
+function TokenRow({ item, onDone }: { item: ContextMenuItem; onDone: () => void }) {
+  const token = item.token!;
+  const [count, setCount] = useState(token.defaultCount);
+  const bump = (d: number) => setCount((c) => Math.min(MAX_TOKENS, Math.max(1, c + d)));
+  const create = () => {
+    token.onCreate(count);
+    onDone();
+  };
+  return (
+    <div className="context-token-row">
+      <button type="button" className="context-token-thumb" onClick={create} title={`Conjure ${count} × ${item.label}`}>
+        {token.imageUrl ? <img src={token.imageUrl} alt="" draggable={false} /> : <span>{item.label.slice(0, 1)}</span>}
+      </button>
+      <div className="context-token-body">
+        <div className="context-token-name">{item.label}</div>
+        <div className="context-token-caption">{token.caption}</div>
+        <div className="context-token-controls">
+          <div className="context-token-stepper" role="group" aria-label="How many">
+            <button type="button" onClick={() => bump(-1)} disabled={count <= 1} aria-label="Fewer">
+              −
+            </button>
+            <span aria-live="polite">{count}</span>
+            <button type="button" onClick={() => bump(1)} disabled={count >= MAX_TOKENS} aria-label="More">
+              +
+            </button>
+          </div>
+          <button type="button" className="context-token-create" onClick={create}>
+            Create
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function ContextMenu() {
   const contextMenu = useUIStore((s) => s.contextMenu);
@@ -62,6 +100,9 @@ export function ContextMenu() {
       {contextMenu.items.map((item, i) => (
         <div key={i}>
           {item.separatorBefore && <div className="context-menu-separator" />}
+          {item.token ? (
+            <TokenRow item={item} onDone={closeContextMenu} />
+          ) : (
           <button
             className={`context-menu-item${item.danger ? ' context-menu-item-danger' : ''}`}
             onClick={() => {
@@ -71,6 +112,7 @@ export function ContextMenu() {
           >
             {item.label}
           </button>
+          )}
         </div>
       ))}
     </div>

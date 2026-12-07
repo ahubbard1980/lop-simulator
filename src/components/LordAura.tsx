@@ -32,20 +32,39 @@ const KINDS: AuraKind[] = ['primal', 'corruption', 'chaos', 'arcane', 'divinity'
 interface LordAuraProps {
   affinity: string | undefined;
   exhausted?: boolean;
+  /** On its ascended side: the same aura, more intense — never bigger. */
+  ascended?: boolean;
   children: React.ReactNode;
 }
 
-export function LordAura({ affinity, exhausted, children }: LordAuraProps) {
+/** How much faster an ascended Lord's aura runs. */
+const ASCENDED_RATE = 1.4;
+
+export function LordAura({ affinity, exhausted, ascended, children }: LordAuraProps) {
   const kind = KINDS.find((k) => k === affinity?.toLowerCase());
+  const ref = useRef<HTMLDivElement>(null);
+  // Ascended, everything in the band runs faster (the CSS brightens it and
+  // the second front layer below doubles its density) — the band itself,
+  // --reach, stays the same width.
+  useLayoutEffect(() => {
+    ref.current?.getAnimations({ subtree: true }).forEach((a) => {
+      a.playbackRate = ascended ? ASCENDED_RATE : 1;
+    });
+  }, [ascended, kind]);
   if (!kind) return <>{children}</>;
   return (
-    <div className={`lord-aura lord-aura-${kind}${exhausted ? ' lord-aura-exhausted' : ''}`}>
+    <div ref={ref} className={`lord-aura lord-aura-${kind}${exhausted ? ' lord-aura-exhausted' : ''}${ascended ? ' lord-aura-ascended' : ''}`}>
       <div className="lord-aura-fx lord-aura-back" aria-hidden="true">
         <AuraBack kind={kind} />
       </div>
       {children}
       <div className="lord-aura-fx lord-aura-front" aria-hidden="true">
         <AuraFront kind={kind} />
+        {ascended && (
+          <div className="lord-aura-surge">
+            <AuraFront kind={kind} />
+          </div>
+        )}
       </div>
     </div>
   );

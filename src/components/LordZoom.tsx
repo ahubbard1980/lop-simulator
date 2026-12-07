@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import type { CardInstance } from '../engine/types';
 import { useUIStore } from '../engine/uiStore';
 import { CardView, getCardDims } from './CardView';
-import { handHoverHeight, useBoardLayout } from './boardScale';
+import { useBoardLayout } from './boardScale';
+import { lordCardEl, overCard, zoomRect } from './lordGeometry';
 import { prefersReducedMotion } from './landFlight';
 
 // Hovering a Nexus Lord pops it out in place, the way a hovered hand card
@@ -16,26 +17,17 @@ import { prefersReducedMotion } from './landFlight';
 // ignores the pointer, so hovering is still decided by what's under it — the
 // real card — and the zoom closes as soon as the pointer leaves the card.
 
-const MARGIN = 8;
 const OPEN_MS = 230;
 const CLOSE_MS = 150;
 
-/** The transform that puts the zoom (at `to`) exactly over the card (at `from`). */
-function overCard(from: DOMRect, to: { left: number; top: number; w: number; h: number }): string {
-  const dx = from.left + from.width / 2 - (to.left + to.w / 2);
-  const dy = from.top + from.height / 2 - (to.top + to.h / 2);
-  // An exhausted Lord's box is turned sideways: its long side is still the card's height.
-  const k = Math.max(from.width, from.height) / to.h;
-  return `translate(${dx}px, ${dy}px) scale(${k})`;
-}
-
-export function LordZoom({ card }: { card: CardInstance }) {
+export function LordZoom({ card, suppressed }: { card: CardInstance; suppressed?: boolean }) {
   const hovered = useUIStore((s) => s.hoveredCardId === card.id && !s.arrowDraft);
   const layout = useBoardLayout();
   // Pressing the card (a drag starting, or a click to flip it) puts the zoom
-  // away until the press ends — so it never hangs over a drag.
+  // away until the press ends — so it never hangs over a drag. So does the
+  // flip animation (LordFlip), which zooms the card itself.
   const [pressed, setPressed] = useState(false);
-  const open = hovered && !pressed;
+  const open = hovered && !pressed && !suppressed;
   const [geom, setGeom] = useState<{ from: DOMRect; left: number; top: number; w: number; h: number } | null>(null);
   const [closing, setClosing] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -58,19 +50,11 @@ export function LordZoom({ card }: { card: CardInstance }) {
   // on screen. Closing: shrink back onto the card, then unmount.
   useLayoutEffect(() => {
     if (open) {
-      const el = Array.from(document.querySelectorAll<HTMLElement>(`[data-card-id="${CSS.escape(card.id)}"]`)).find(
-        (e) => e.closest('.nexus-lord-panel') && !e.closest('.drag-overlay-wrap'),
-      );
+      const el = lordCardEl(card.id);
       if (!el) return;
       const from = el.getBoundingClientRect();
-      const h = Math.min(handHoverHeight(layout), window.innerHeight - MARGIN * 2);
-      const { w: baseW, h: baseH } = getCardDims('lg');
-      const w = (baseW / baseH) * h;
-      const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
-      const left = clamp(from.left + from.width / 2 - w / 2, MARGIN, window.innerWidth - w - MARGIN);
-      const top = clamp(from.top + from.height / 2 - h / 2, MARGIN, window.innerHeight - h - MARGIN);
       setClosing(false);
-      setGeom({ from, left, top, w, h });
+      setGeom({ from, ...zoomRect(from, layout) });
       return;
     }
     if (!geom || closing) return;

@@ -8,6 +8,10 @@ interface BaseAction {
   id: string;
   timestamp: number;
   player: PlayerId;
+  /** Dispatched automatically as part of another action (a card's "when
+   * this is summoned" effect, the 2nd+ token of a batch) — undo/redo step
+   * over these together with the action that caused them. */
+  auto?: boolean;
 }
 
 export type Action = BaseAction &
@@ -25,7 +29,7 @@ export type Action = BaseAction &
     | { type: 'DRAW'; targetPlayer: PlayerId; count: number }
     | { type: 'SHUFFLE_DECK'; targetPlayer: PlayerId }
     | { type: 'MILL'; targetPlayer: PlayerId; count: number }
-    | { type: 'CREATE_TOKEN'; targetPlayer: PlayerId; name: string; cardType: CardType; power?: number; toughness?: number; zone: ZoneName; position?: { x: number; y: number }; affinity?: string; imageUrl?: string; rulesText?: string }
+    | { type: 'CREATE_TOKEN'; targetPlayer: PlayerId; name: string; cardType: CardType; power?: number; toughness?: number; zone: ZoneName; position?: { x: number; y: number }; affinity?: string; imageUrl?: string; rulesText?: string; ready?: boolean }
     | { type: 'SET_TURN'; turn: number }
     // `from`: who held the Action when this was pressed. Optional so logs
     // recorded before it existed still replay; when present, a press that
@@ -55,6 +59,15 @@ export type Action = BaseAction &
     // their mulligan. KEEP_HAND finishes it keeping every card.
     | { type: 'MULLIGAN'; cardIds: string[] }
     | { type: 'KEEP_HAND' }
+    // Show your whole hand to the other player: every card in it stays face
+    // up to them while it's in the hand, and they get the revealed-hand
+    // window (GameState.handReveal) to pick one for you to discard.
+    | { type: 'REVEAL_HAND' }
+    // Close that window — discarding `discardCardId` (still in the
+    // revealer's hand) to its owner's Dustrealm, or nothing.
+    | { type: 'END_REVEAL'; discardCardId?: string }
+    // Turn your revealed hand cards back to hidden.
+    | { type: 'CONCEAL_HAND' }
   );
 
 // Plain Omit<Action, ...> collapses the discriminated union to its common

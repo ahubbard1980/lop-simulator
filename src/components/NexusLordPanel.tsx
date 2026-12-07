@@ -11,6 +11,8 @@ import { buildNexusLordMenuItems } from './cardMenu';
 import { useBoardLayout } from './boardScale';
 import { LordAura } from './LordAura';
 import { LordZoom } from './LordZoom';
+import { LordFlip } from './LordFlip';
+import { useState } from 'react';
 
 interface NexusLordPanelProps {
   player: PlayerId;
@@ -25,12 +27,14 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
   const hasAction = actionHolder === player;
   const turn = useGameStore((s) => s.state?.turn);
   const initiative = useGameStore((s) => s.state?.initiative);
+  // The ascend/unascend flip zooms the card itself — the hover zoom stays away meanwhile.
+  const [flipping, setFlipping] = useState(false);
   // Shrinks the whole name/card/counters/buttons stack (via CSS scale) to
   // fit .lord-column's actual height on a shorter viewport — .lord-column
   // is already scrollable as a fallback, but with its scrollbar hidden that
   // read as "New Turn is just gone" rather than "scroll to find it".
   const { s } = useBoardLayout();
-  const { contentRef, scale } = useFitScaleY<HTMLDivElement>([playerState?.health, playerState?.focus, hasAction, turn, initiative, s]);
+  const { contentRef, scale } = useFitScaleY<HTMLDivElement>([playerState?.health, playerState?.focus, hasAction, turn, initiative, s, card?.isFlipped]);
   if (!playerState) return null;
 
   const adjust = (counter: 'health' | 'focus', delta: number) =>
@@ -45,9 +49,12 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
         className="nexus-lord-panel-inner"
         style={scale !== 1 ? { transform: `scale(${scale})` } : undefined}
       >
-        <div className="nexus-lord-name">{playerState.name}</div>
+        <div className="nexus-lord-name">
+          {playerState.name}
+          {card?.isFlipped && <span className="nexus-lord-ascended-tag">Ascended</span>}
+        </div>
         {card && (
-          <LordAura affinity={card.affinity} exhausted={card.exhausted}>
+          <LordAura affinity={card.affinity} exhausted={card.exhausted} ascended={card.isFlipped}>
           <DraggableCard
             card={card}
             size="lg"
@@ -65,7 +72,8 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
           />
           </LordAura>
         )}
-        {card && <LordZoom card={card} />}
+        {card && <LordZoom card={card} suppressed={flipping} />}
+        {card && <LordFlip card={card} onActive={setFlipping} />}
         <div className="nexus-lord-counters">
           <ZoneCorners className="zone-corners-tight" />
           <Counter label="Health" value={playerState.health} onIncrement={() => adjust('health', 1)} onDecrement={() => adjust('health', -1)} onSetExact={(v) => setExact('health', v)} />

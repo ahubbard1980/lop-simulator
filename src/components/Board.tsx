@@ -19,6 +19,9 @@ import { TurnFx } from './TurnFx';
 import { MulliganStatus, MulliganWindow } from './MulliganWindow';
 import { NetBanner } from './NetStatus';
 import { DiceFx } from './DiceFx';
+import { RevealedHandWindow, RevealStatus } from './RevealedHandWindow';
+import { buildBoardMenuItems } from './cardMenu';
+import { AscendedField } from './AscendedField';
 import { cardAwareCollisionDetection, parseCardTargetId, parseZoneDropId } from './dnd';
 import { BoardLayoutContext, DEFAULT_BOARD_LAYOUT, boardLayoutCssVars, computeBoardLayout, type BoardLayout } from './boardScale';
 import type { GameState, PlayerId } from '../engine/types';
@@ -435,6 +438,18 @@ export function Board() {
   const bottomPlayer: PlayerId = activeViewer;
   const topPlayer: PlayerId = activeViewer === 'p1' ? 'p2' : 'p1';
 
+  // Right-click anywhere on the board that isn't a card (cards, piles and
+  // counters open their own menus and mark the event handled): the
+  // everyday actions for whichever half was clicked.
+  const onBoardContextMenu = (e: React.MouseEvent) => {
+    if (e.defaultPrevented) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('input, textarea, .mulligan-layer')) return;
+    e.preventDefault();
+    const half = target.closest('.board-half-top') ? topPlayer : bottomPlayer;
+    useUIStore.getState().openContextMenu(e.clientX, e.clientY, buildBoardMenuItems(half, activeViewer, dispatch));
+  };
+
   return (
     <DndContext
       sensors={sensors}
@@ -448,20 +463,24 @@ export function Board() {
     >
       <BoardLayoutContext.Provider value={layout}>
       <div className={`board-root${activeDrag ? ' dragging-active' : ''}`} style={boardLayoutCssVars(layout) as React.CSSProperties}>
-        <div ref={surfaceRef} className="board-play-surface">
+        <div ref={surfaceRef} className="board-play-surface" onContextMenu={onBoardContextMenu}>
           <div className="board-half board-half-top">
+            <AscendedField player={topPlayer} lordSide="left" />
             <PlayerArea player={topPlayer} isOpponent pendingPaymentLeylineIds={pendingPaymentLeylineIds} />
           </div>
           <div className="board-divider">
             <InitiativeIndicator />
           </div>
           <div className="board-half board-half-bottom">
+            <AscendedField player={bottomPlayer} lordSide="right" />
             <PlayerArea player={bottomPlayer} isOpponent={false} pendingPaymentLeylineIds={pendingPaymentLeylineIds} />
           </div>
           <TurnFx />
           <DiceFx />
           <MulliganWindow />
           <MulliganStatus />
+          <RevealedHandWindow />
+          <RevealStatus />
           <NetBanner />
         </div>
         <ChantsZone viewer={activeViewer} />

@@ -7,6 +7,7 @@ import { LeylineRow } from './LeylineRow';
 import { FieldZone } from './FieldZone';
 import { PileZone } from './PileZone';
 import { NexusLordPanel } from './NexusLordPanel';
+import { useCardsInRevealWindow } from './revealState';
 
 interface PlayerAreaProps {
   player: PlayerId;
@@ -19,6 +20,7 @@ interface PlayerAreaProps {
 export function PlayerArea({ player, isOpponent, pendingPaymentLeylineIds }: PlayerAreaProps) {
   const state = useGameStore((s) => s.state);
   const activeViewer = useUIStore((s) => s.activeViewer);
+  const inRevealWindow = useCardsInRevealWindow(player);
   const cards = useMemo(() => (state ? Object.values(state.cards).filter((c) => c.owner === player) : []), [state, player]);
 
   if (!state) return null;
@@ -26,6 +28,9 @@ export function PlayerArea({ player, isOpponent, pendingPaymentLeylineIds }: Pla
   const byZone = (zone: string) => cards.filter((c) => c.zone === zone);
   const lordCard = byZone('nexusLord')[0];
   const mulliganPending = state.players[player]?.mulligan === 'pending';
+  // A revealed hand that's up in the revealed-hand window on this screen
+  // (RevealedHandWindow.tsx) is shown there, not here.
+  const handCards = mulliganPending ? [] : inRevealWindow ? byZone('hand').filter((c) => !inRevealWindow.has(c.id)) : byZone('hand');
 
   // mode:'hotseat' means two real players (currently only online matches
   // build this — see engine/initialState.ts buildInitialStateFromCardLists)
@@ -73,7 +78,7 @@ export function PlayerArea({ player, isOpponent, pendingPaymentLeylineIds }: Pla
         <div className="hand-row">
           {/* While this player is choosing their opening hand, those cards are
               in the mulligan window (MulliganWindow.tsx), not on the board. */}
-          <Hand player={player} cards={mulliganPending ? [] : byZone('hand')} faceUp={faceUp} viewer={activeViewer} isOpponent={isOpponent} />
+          <Hand player={player} cards={handCards} faceUp={faceUp} viewer={activeViewer} isOpponent={isOpponent} />
         </div>
       </div>
 

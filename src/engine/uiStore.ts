@@ -6,6 +6,15 @@ export interface ContextMenuItem {
   onClick: () => void;
   danger?: boolean;
   separatorBefore?: boolean;
+  /** Renders as a token row instead of a plain item — the token's art, a
+   * how-many stepper and a Create button (onCreate replaces onClick). */
+  token?: {
+    imageUrl?: string;
+    /** e.g. "1/1 Spawn" */
+    caption: string;
+    defaultCount: number;
+    onCreate: (count: number) => void;
+  };
 }
 
 interface PeekState {
