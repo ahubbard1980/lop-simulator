@@ -8,6 +8,9 @@ import { useUIStore } from '../engine/uiStore';
 import { Counter } from './Counter';
 import { useFitScaleY } from './useFitScale';
 import { buildNexusLordMenuItems } from './cardMenu';
+import { useBoardLayout } from './boardScale';
+import { LordAura } from './LordAura';
+import { LordZoom } from './LordZoom';
 
 interface NexusLordPanelProps {
   player: PlayerId;
@@ -25,7 +28,8 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
   // fit .lord-column's actual height on a shorter viewport — .lord-column
   // is already scrollable as a fallback, but with its scrollbar hidden that
   // read as "New Turn is just gone" rather than "scroll to find it".
-  const { contentRef, scale } = useFitScaleY<HTMLDivElement>([playerState?.health, playerState?.focus, hasAction, turn, initiative]);
+  const { s } = useBoardLayout();
+  const { contentRef, scale } = useFitScaleY<HTMLDivElement>([playerState?.health, playerState?.focus, hasAction, turn, initiative, s]);
   if (!playerState) return null;
 
   const adjust = (counter: 'health' | 'focus', delta: number) =>
@@ -42,9 +46,11 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
       >
         <div className="nexus-lord-name">{playerState.name}</div>
         {card && (
+          <LordAura affinity={card.affinity} exhausted={card.exhausted}>
           <DraggableCard
             card={card}
             size="lg"
+            scale={s}
             dropTarget
             arrowButton
             onClick={(e) => {
@@ -56,18 +62,21 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
               useUIStore.getState().openContextMenu(e.clientX, e.clientY, buildNexusLordMenuItems(card, viewer, dispatch));
             }}
           />
+          </LordAura>
         )}
+        {card && <LordZoom card={card} />}
         <div className="nexus-lord-counters">
           <ZoneCorners className="zone-corners-tight" />
           <Counter label="Health" value={playerState.health} onIncrement={() => adjust('health', 1)} onDecrement={() => adjust('health', -1)} onSetExact={(v) => setExact('health', v)} />
-          <Counter label="Focus" value={playerState.focus} onIncrement={() => adjust('focus', 1)} onDecrement={() => adjust('focus', -1)} onSetExact={(v) => setExact('focus', v)} />
+          <Counter label="Focus" kind="focus" value={playerState.focus} onIncrement={() => adjust('focus', 1)} onDecrement={() => adjust('focus', -1)} onSetExact={(v) => setExact('focus', v)} />
         </div>
         <button
           className={`pass-action-btn${hasAction ? ' pass-action-btn-active' : ''}`}
           title="Pass the Action to the other player"
           onClick={() => dispatch({ type: 'PASS_ACTION', player: viewer })}
         >
-          Pass Action
+          <PassIcon />
+          <span>Pass Action</span>
         </button>
         {/* Global, not per-player — only shown on the viewer's own panel so
             it doesn't render twice (once per mirrored side). */}
@@ -77,10 +86,30 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
             title="Advance the turn, hand Initiative to the other player, and ready all permanents"
             onClick={() => dispatch({ type: 'NEW_TURN', player: viewer })}
           >
-            New Turn ▸
+            <HourglassIcon />
+            <span>New Turn</span>
           </button>
         )}
       </div>
     </DroppableZone>
+  );
+}
+
+function PassIcon() {
+  return (
+    <svg className="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 8h14M14 4l4 4-4 4" />
+      <path d="M20 16H6M10 12l-4 4 4 4" />
+    </svg>
+  );
+}
+
+function HourglassIcon() {
+  return (
+    <svg className="btn-icon btn-icon-hourglass" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 3h12M6 21h12" />
+      <path d="M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9" />
+      <path d="M9.5 18.5h5l-2.5-2z" fill="currentColor" stroke="none" />
+    </svg>
   );
 }

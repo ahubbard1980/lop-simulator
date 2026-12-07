@@ -174,8 +174,13 @@ button {
    Board/Deck Builder don't inherit it. */
 .setup-page-bg {
   position: relative;
-  min-height: 100%;
+  height: 100%;
   overflow: hidden;
+  /* The setup box scales with the space it has (see --su below), centred. */
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 /* Background art lives on its own pseudo-element (not directly on
    .setup-page-bg) so opacity can fade just the image — opacity on the
@@ -193,28 +198,40 @@ button {
   background-position: center top;
   background-repeat: no-repeat;
 }
+/* The whole setup screen is drawn in one unit, --su: what a pixel of its
+   920×867 design comes to at the current window size — the box grows to
+   fill the page on a large monitor and shrinks to fit a laptop, keeping its
+   proportions, whichever of width or height is tighter deciding. Every size
+   in this section (and Online setup's, below) is a multiple of it; outside
+   the setup screen the unit falls back to 1px, so shared classes keep their
+   own size. Clamped so text stays readable — on a window too short even at
+   the minimum, the panel scrolls (max-height). Container units (cqw/cqh)
+   are the page area under the site header, .setup-page-bg. */
 .setup-screen {
+  --su: clamp(0.7px, min((100cqw - 48px) / 920, (100cqh - 40px) / 867), 1.75px);
   position: relative;
   display: flex;
   align-items: stretch;
   gap: 0;
-  max-width: 920px;
-  margin: 5vh auto;
+  width: calc(920 * var(--su, 1px));
+  max-width: calc(100cqw - 16px);
+  margin: 0;
+  font-size: calc(14 * var(--su, 1px));
   background: linear-gradient(165deg, var(--sidebar-bg-2), var(--sidebar-bg));
   border-style: solid;
-  border-width: 10px;
+  border-width: calc(10 * var(--su, 1px));
   border-image-source: url('/ornaments/box-frame.png');
   border-image-slice: 16;
-  border-image-width: 10px;
+  border-image-width: calc(10 * var(--su, 1px));
   border-image-repeat: stretch;
-  border-radius: 14px;
+  border-radius: calc(14 * var(--su, 1px));
   overflow: hidden;
-  max-height: 90vh;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  max-height: calc(100cqh - 16px);
+  box-shadow: 0 calc(24 * var(--su, 1px)) calc(70 * var(--su, 1px)) rgba(0, 0, 0, 0.55);
 }
 .setup-hero {
   position: relative;
-  flex: 0 0 320px;
+  flex: 0 0 calc(320 * var(--su, 1px));
   background: #0e0f12;
   overflow: hidden;
 }
@@ -233,16 +250,36 @@ button {
   background: radial-gradient(ellipse 55% 45% at 50% 46%, rgba(232, 201, 119, 0.22), transparent 70%);
   pointer-events: none;
 }
-.setup-hero img {
+/* The hero card: a box exactly the card's size — the panel's 24px inset,
+   centred, at the 600:850 print ratio, constrained by whichever dimension
+   is tighter (width on desktop, height on the short mobile strip) — so the
+   Lord's aura (LordAuraFit) can hug the card's own edge. */
+.setup-hero-card {
   position: absolute;
-  inset: 24px;
-  width: calc(100% - 48px);
-  height: calc(100% - 48px);
-  object-fit: contain;
-  object-position: center center;
+  inset: calc(24 * var(--su, 1px));
+  margin: auto;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: 600 / 850;
   z-index: 1;
-  filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.6));
   animation: setup-hero-fade 0.4s ease;
+}
+.setup-hero-card .lord-aura-fit,
+.setup-hero-card .lord-aura {
+  width: 100%;
+  height: 100%;
+}
+/* The thin black edge of the Lord's in-game face (.card-front-art-nexus-lord). */
+.setup-hero-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border: calc(2 * var(--su, 1px)) solid #000;
+  border-radius: calc(7 * var(--su, 1px));
+  filter: drop-shadow(0 calc(12 * var(--su, 1px)) calc(28 * var(--su, 1px)) rgba(0, 0, 0, 0.6));
 }
 @keyframes setup-hero-fade {
   from { opacity: 0; transform: scale(1.03); }
@@ -258,7 +295,8 @@ button {
    interactively, same idea as the popular CSS "holo Pokémon card" effect. */
 .setup-hero-foil {
   position: absolute;
-  inset: 24px;
+  inset: 0;
+  border-radius: calc(7 * var(--su, 1px));
   z-index: 2;
   pointer-events: none;
   opacity: 0.21;
@@ -300,7 +338,8 @@ button {
    the foil at whatever angle you're looking from. */
 .setup-hero-glare {
   position: absolute;
-  inset: 24px;
+  inset: 0;
+  border-radius: calc(7 * var(--su, 1px));
   z-index: 3;
   pointer-events: none;
   opacity: 0.23;
@@ -342,20 +381,20 @@ button {
   right: 0;
   bottom: 0;
   z-index: 4;
-  padding: 16px 18px;
+  padding: calc(16 * var(--su, 1px)) calc(18 * var(--su, 1px));
   font-family: 'Cinzel', serif;
   font-weight: 600;
-  font-size: 15px;
-  letter-spacing: 0.3px;
+  font-size: calc(15 * var(--su, 1px));
+  letter-spacing: calc(0.3 * var(--su, 1px));
   color: var(--gold-bright);
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 calc(2 * var(--su, 1px)) calc(8 * var(--su, 1px)) rgba(0, 0, 0, 0.8);
   text-align: center;
 }
 .setup-hero-caption-divider {
   display: block;
-  width: 60px;
+  width: calc(60 * var(--su, 1px));
   height: auto;
-  margin: 6px auto 0;
+  margin: calc(6 * var(--su, 1px)) auto 0;
   filter: brightness(1.05) saturate(1.15) hue-rotate(-4deg);
 }
 /* Ornate frame nested inside the hero panel — same box-frame border-image
@@ -364,48 +403,11 @@ button {
    trading-card frame around the Nexus Lord rather than the plain rounded
    box this used to be. Sits above the art/foil/glare/fade layers (z-index
    5) but below the caption (6) so the frame line is always visible. */
-.setup-hero-frame {
-  /* inset:24px + margin:auto establishes the same box the <img> above sizes
-     into via object-fit: contain; width/height:auto + max-width/max-height
-     100% + a fixed aspect-ratio (every Nexus Lord card ships at the same
-     600x850 print size) lets the browser compute an intrinsically-sized,
-     centered box matching the image's own rendered footprint exactly —
-     whichever dimension is actually constraining (width on the desktop
-     layout, height once the hero collapses to a short strip on mobile) —
-     instead of the frame spanning the full letterboxed container. */
-  position: absolute;
-  inset: 24px;
-  margin: auto;
-  width: auto;
-  height: auto;
-  max-width: 100%;
-  max-height: 100%;
-  aspect-ratio: 600 / 850;
-  z-index: 5;
-  pointer-events: none;
-  border-style: solid;
-  border-width: 6px;
-  border-image-source: url('/ornaments/box-frame.png');
-  border-image-slice: 16;
-  border-image-width: 6px;
-  border-image-repeat: stretch;
-  border-radius: 10px;
-  filter: brightness(1.05) saturate(1.15) hue-rotate(-4deg);
-  /* A few concentric gold rings around the card, not just the single
-     border-image line — stacked box-shadows (each 0-blur, increasing
-     spread) paint as clean nested outlines outside the frame's own edge,
-     cheaper than extra wrapper elements and immune to the aspect-ratio
-     sizing this box already needs (see the comment above). */
-  box-shadow:
-    0 0 0 1px rgba(17, 14, 8, 0.8),
-    0 0 0 3px rgba(209, 163, 82, 0.55),
-    0 0 0 4px rgba(17, 14, 8, 0.6),
-    0 0 0 7px rgba(179, 135, 58, 0.35);
-}
 .setup-panel {
   flex: 1;
   min-width: 0;
-  padding: 36px 40px;
+  min-height: 0;
+  padding: calc(36 * var(--su, 1px)) calc(40 * var(--su, 1px));
   overflow-y: auto;
 }
 .setup-panel h1 {
@@ -413,68 +415,73 @@ button {
   text-align: center;
   font-family: 'Cinzel', serif;
   font-weight: 400;
-  font-size: 38px;
-  letter-spacing: 0.3px;
+  font-size: calc(38 * var(--su, 1px));
+  letter-spacing: calc(0.3 * var(--su, 1px));
   color: var(--sidebar-fg);
 }
 .setup-divider {
   display: block;
-  width: 220px;
+  width: calc(220 * var(--su, 1px));
   height: auto;
-  margin: 14px auto 20px;
+  margin: calc(14 * var(--su, 1px)) auto calc(20 * var(--su, 1px));
   filter: brightness(1.05) saturate(1.15) hue-rotate(-4deg);
 }
 @media (max-width: 720px) {
+  /* Stacked: hero strip over the panel, scaled to the width (a 420-wide
+     design); the panel scrolls if the window is too short for it. */
   .setup-screen {
+    --su: clamp(0.75px, (100cqw - 24px) / 420, 1.4px);
     flex-direction: column;
-    max-width: 420px;
-    max-height: 92vh;
+    width: calc(420 * var(--su, 1px));
   }
   .setup-hero {
-    flex: 0 0 180px;
+    flex: 0 0 calc(180 * var(--su, 1px));
   }
   .setup-panel {
-    padding: 24px;
+    padding: calc(24 * var(--su, 1px));
   }
 }
 .setup-note {
   color: var(--muted-fg);
-  margin-bottom: 22px;
-  font-size: 13px;
+  margin-bottom: calc(22 * var(--su, 1px));
+  font-size: calc(13 * var(--su, 1px));
   line-height: 1.5;
 }
 .setup-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: calc(12 * var(--su, 1px));
+  margin-bottom: calc(14 * var(--su, 1px));
 }
 .setup-row label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(6 * var(--su, 1px));
   color: #c6c5cc;
-  font-size: 13px;
+  font-size: calc(13 * var(--su, 1px));
   font-weight: 500;
 }
 .setup-row-icon {
   flex-shrink: 0;
+  width: calc(13 * var(--su, 1px));
+  height: calc(13 * var(--su, 1px));
   color: var(--gold);
   opacity: 0.85;
 }
 .setup-row input,
 .setup-row select {
+  font-size: inherit;
   background: #26272c;
   border: 1px solid var(--sidebar-border);
   color: var(--sidebar-fg);
-  padding: 7px 10px;
-  border-radius: 7px;
-  min-width: 180px;
+  padding: calc(7 * var(--su, 1px)) calc(10 * var(--su, 1px));
+  border-radius: calc(7 * var(--su, 1px));
+  min-width: calc(180 * var(--su, 1px));
 }
 .setup-toggle {
   display: inline-flex;
-  border-radius: 7px;
+  border-radius: calc(7 * var(--su, 1px));
   overflow: hidden;
   border: 1px solid var(--sidebar-border);
 }
@@ -482,7 +489,7 @@ button {
   background: #26272c;
   border: none;
   color: var(--sidebar-fg);
-  padding: 7px 16px;
+  padding: calc(7 * var(--su, 1px)) calc(16 * var(--su, 1px));
   transition: background 0.15s ease, color 0.15s ease;
 }
 .setup-toggle button + button {
@@ -496,22 +503,22 @@ button {
 .setup-row-lords {
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
+  gap: calc(8 * var(--su, 1px));
 }
 .lord-picker {
   display: flex;
-  gap: 10px;
+  gap: calc(10 * var(--su, 1px));
 }
 .lord-picker-option {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: calc(6 * var(--su, 1px));
   background: #26272c;
   border: 1px solid var(--sidebar-border);
-  border-radius: 8px;
-  padding: 8px;
+  border-radius: calc(8 * var(--su, 1px));
+  padding: calc(8 * var(--su, 1px));
   color: var(--sidebar-fg);
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease;
@@ -523,15 +530,29 @@ button {
 .lord-picker-option.active {
   border-color: var(--gold-bright);
   background: rgba(232, 201, 119, 0.12);
-  box-shadow: 0 0 0 1px var(--gold-bright), 0 4px 14px rgba(232, 201, 119, 0.25);
+  box-shadow: 0 0 0 1px var(--gold-bright), 0 calc(4 * var(--su, 1px)) calc(14 * var(--su, 1px)) rgba(232, 201, 119, 0.25);
+}
+/* The unpicked Lords keep their aura, quieter; hovering or picking one brings it up. */
+.lord-picker-option .lord-aura-fx {
+  opacity: 0.4;
+  transition: opacity 0.25s ease;
+}
+.lord-picker-option:hover .lord-aura-fx,
+.lord-picker-option.active .lord-aura-fx {
+  opacity: 1;
+}
+.lord-picker-art {
+  width: 100%;
 }
 .lord-picker-option img {
   width: 100%;
-  border-radius: 4px;
+  box-sizing: border-box;
+  border: 1px solid #000;
+  border-radius: calc(4 * var(--su, 1px));
   display: block;
 }
 .lord-picker-option span {
-  font-size: 11px;
+  font-size: calc(11 * var(--su, 1px));
   text-align: center;
   line-height: 1.3;
 }
@@ -539,8 +560,12 @@ button {
 .setup-start {
   display: block;
   width: 100%;
+  /* .btn-gold's own size, in the setup screen's unit. */
+  padding: calc(14 * var(--su, 1px)) calc(30 * var(--su, 1px));
+  font-size: calc(16 * var(--su, 1px));
+  letter-spacing: calc(1.2 * var(--su, 1px));
   text-align: center;
-  margin-top: 14px;
+  margin-top: calc(14 * var(--su, 1px));
 }
 /* Ornate button treatment layered on top of the plain .btn-gold plaque —
    a brighter gold rim glow on hover, matching the mockup's trading-card-frame
@@ -556,11 +581,11 @@ button {
 .btn-ornate:focus-visible {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.4),
-    inset 0 -3px 5px rgba(0, 0, 0, 0.25),
-    inset 0 0 0 2px #1c150c,
-    inset 0 0 0 4px #caa457,
+    inset 0 -3px calc(5 * var(--su, 1px)) rgba(0, 0, 0, 0.25),
+    inset 0 0 0 calc(2 * var(--su, 1px)) #1c150c,
+    inset 0 0 0 calc(4 * var(--su, 1px)) #caa457,
     0 0 0 1px rgba(232, 201, 119, 0.6),
-    0 8px 32px rgba(232, 201, 119, 0.5);
+    0 calc(8 * var(--su, 1px)) calc(32 * var(--su, 1px)) rgba(232, 201, 119, 0.5);
 }
 
 .setup-deck-builder-link {
@@ -568,18 +593,18 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: calc(8 * var(--su, 1px));
   width: 100%;
-  padding: 11px;
-  margin-top: 8px;
+  padding: calc(11 * var(--su, 1px));
+  margin-top: calc(8 * var(--su, 1px));
   background: linear-gradient(165deg, #1a1b20, #101114);
   color: var(--gold-bright);
   border: 1px solid rgba(201, 169, 78, 0.45);
-  border-radius: 8px;
+  border-radius: calc(8 * var(--su, 1px));
   font-family: 'Cinzel', serif;
   font-weight: 600;
-  font-size: 14px;
-  letter-spacing: 0.3px;
+  font-size: calc(14 * var(--su, 1px));
+  letter-spacing: calc(0.3 * var(--su, 1px));
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .setup-deck-builder-link svg {
@@ -599,41 +624,41 @@ button {
 .online-signin-gate {
   align-items: center;
   text-align: center;
-  gap: 12px;
-  padding: 10px 0;
+  gap: calc(12 * var(--su, 1px));
+  padding: calc(10 * var(--su, 1px)) 0;
 }
 .online-code-input {
   text-transform: uppercase;
-  letter-spacing: 2px;
+  letter-spacing: calc(2 * var(--su, 1px));
   font-weight: 700;
 }
 .online-deck-row {
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
+  gap: calc(8 * var(--su, 1px));
 }
 .online-deck-empty {
   color: var(--muted-fg);
-  font-size: 13px;
-  padding: 8px 0;
+  font-size: calc(13 * var(--su, 1px));
+  padding: calc(8 * var(--su, 1px)) 0;
 }
 .online-deck-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 220px;
+  gap: calc(6 * var(--su, 1px));
+  max-height: calc(220 * var(--su, 1px));
   overflow-y: auto;
 }
 .online-deck-option {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: calc(10 * var(--su, 1px));
   background: #26272c;
   border: 1px solid var(--sidebar-border);
-  border-radius: 7px;
-  padding: 9px 12px;
+  border-radius: calc(7 * var(--su, 1px));
+  padding: calc(9 * var(--su, 1px)) calc(12 * var(--su, 1px));
   color: var(--sidebar-fg);
-  font-size: 13px;
+  font-size: calc(13 * var(--su, 1px));
   text-align: left;
 }
 .online-deck-option:hover:not(:disabled) {
@@ -656,36 +681,36 @@ button {
 }
 .online-deck-option-affinity {
   color: var(--muted-fg);
-  font-size: 11px;
+  font-size: calc(11 * var(--su, 1px));
   flex: 0 0 auto;
 }
 .online-deck-option-flag {
   flex: 0 0 auto;
   color: #e07a6e;
-  font-size: 11px;
+  font-size: calc(11 * var(--su, 1px));
   font-weight: 600;
 }
 .online-error {
   color: #e07a6e;
-  font-size: 12px;
-  margin-bottom: 10px;
+  font-size: calc(12 * var(--su, 1px));
+  margin-bottom: calc(10 * var(--su, 1px));
 }
 .online-waiting {
   align-items: center;
   text-align: center;
-  gap: 14px;
+  gap: calc(14 * var(--su, 1px));
 }
 .online-waiting-indicator {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: calc(10 * var(--su, 1px));
 }
 .online-spinner {
-  width: 22px;
-  height: 22px;
+  width: calc(22 * var(--su, 1px));
+  height: calc(22 * var(--su, 1px));
   border-radius: 50%;
-  border: 3px solid rgba(232, 201, 119, 0.25);
+  border: calc(3 * var(--su, 1px)) solid rgba(232, 201, 119, 0.25);
   border-top-color: var(--gold-bright);
   animation: online-spin 0.8s linear infinite;
 }
@@ -697,27 +722,27 @@ button {
 .online-room-code {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: calc(10 * var(--su, 1px));
   background: #26272c;
   border: 1px solid var(--sidebar-border);
-  border-radius: 8px;
-  padding: 12px 18px;
+  border-radius: calc(8 * var(--su, 1px));
+  padding: calc(12 * var(--su, 1px)) calc(18 * var(--su, 1px));
 }
 .online-room-code span:first-child {
-  font-size: 24px;
+  font-size: calc(24 * var(--su, 1px));
   font-weight: 700;
-  letter-spacing: 4px;
+  letter-spacing: calc(4 * var(--su, 1px));
   color: var(--gold-bright);
 }
 .online-room-code button {
   background: linear-gradient(165deg, var(--gold-bright), var(--gold));
   color: #241f1a;
   border: none;
-  border-radius: 6px;
-  padding: 6px 12px;
+  border-radius: calc(6 * var(--su, 1px));
+  padding: calc(6 * var(--su, 1px)) calc(12 * var(--su, 1px));
   font-weight: 600;
-  font-size: 12px;
-  min-width: 62px;
+  font-size: calc(12 * var(--su, 1px));
+  min-width: calc(62 * var(--su, 1px));
   transition: background 0.15s ease;
 }
 .online-room-code button.copied {
@@ -728,9 +753,9 @@ button {
   background: #26272c;
   color: var(--sidebar-fg);
   border: 1px solid var(--sidebar-border);
-  border-radius: 7px;
-  padding: 8px 16px;
-  font-size: 13px;
+  border-radius: calc(7 * var(--su, 1px));
+  padding: calc(8 * var(--su, 1px)) calc(16 * var(--su, 1px));
+  font-size: calc(13 * var(--su, 1px));
 }
 .setup-toggle-single:hover {
   border-color: rgba(232, 201, 119, 0.5);
@@ -801,39 +826,176 @@ button {
   position: absolute;
   top: 50%;
   left: 50%;
+  width: calc(40px * var(--bs, 1));
+  height: calc(40px * var(--bs, 1));
   transform: translate(-50%, -50%);
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: radial-gradient(circle at 50% 40%, #23405a 0%, #0d1b26 100%);
-  border: 2px solid #7fc4ee;
-  box-shadow: 0 0 10px rgba(127, 196, 238, 0.75), 0 0 3px rgba(0, 0, 0, 0.6);
-  color: #bfe6ff;
   z-index: 10;
   pointer-events: none;
-  transition: transform 0.35s ease;
+  transition: transform 0.8s cubic-bezier(0.34, 1.56, 0.64, 1) 0.15s;
 }
 .initiative-indicator-down {
   transform: translate(-50%, -50%) rotate(180deg);
+}
+.initiative-badge {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 0 calc(5px * var(--bs, 1)) rgba(127, 196, 238, 0.55)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
+}
+.ini-rim {
+  fill: none;
+  stroke: #8fd0f5;
+  stroke-width: 1.1;
+}
+/* Notches round the inside of the rim, turning slowly. */
+.ini-ticks {
+  fill: none;
+  stroke: rgba(170, 220, 250, 0.55);
+  stroke-width: 1.3;
+  stroke-dasharray: 0.9 2.15;
+  transform-origin: 0 0;
+  animation: ini-turn 40s linear infinite;
+}
+@keyframes ini-turn {
+  to {
+    rotate: 360deg;
+  }
+}
+/* Chevrons streaming up into the spearhead — the direction, in motion. */
+.ini-chevron {
+  fill: none;
+  stroke: #9fd8ff;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  animation: ini-stream 2.4s linear infinite;
+}
+@keyframes ini-stream {
+  0% {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(-3px);
+    opacity: 0;
+  }
+}
+.ini-head-edge {
+  fill: none;
+  stroke: rgba(230, 246, 255, 0.85);
+  stroke-width: 0.6;
+  stroke-linejoin: round;
+}
+/* The ridge down the middle of the spearhead catches the light now and then. */
+.ini-glint {
+  stroke: #ffffff;
+  stroke-width: 0.7;
+  stroke-linecap: round;
+  stroke-dasharray: 4 20;
+  stroke-dashoffset: 4;
+  animation: ini-glint 4.6s ease-in-out infinite;
+}
+@keyframes ini-glint {
+  0%,
+  60% {
+    stroke-dashoffset: -16;
+    opacity: 0;
+  }
+  62% {
+    opacity: 1;
+  }
+  85% {
+    stroke-dashoffset: 4;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 4;
+    opacity: 0;
+  }
+}
+/* A soft beam thrown from the badge toward the holder's half, breathing. */
+.initiative-beam {
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  width: calc(14px * var(--bs, 1));
+  height: calc(46px * var(--bs, 1));
+  translate: -50% 0;
+  border-radius: 50% 50% 0 0 / 70% 70% 0 0;
+  background: linear-gradient(to top, rgba(140, 205, 245, 0.55), rgba(140, 205, 245, 0.18) 55%, rgba(140, 205, 245, 0));
+  filter: blur(calc(3px * var(--bs, 1)));
+  transform-origin: 50% 100%;
+  animation: ini-beam 3.2s ease-in-out infinite;
+}
+@keyframes ini-beam {
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: scaleY(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleY(1.08);
+  }
+}
+/* Initiative changing hands: an icy ring bursts off the badge. */
+.initiative-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(190, 232, 255, 0.9);
+  opacity: 0;
+  animation: ini-flash 1.1s ease-out 0.5s;
+}
+@keyframes ini-flash {
+  0% {
+    transform: scale(0.8);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(2.3);
+    opacity: 0;
+    border-width: 0.5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .initiative-indicator {
+    transition: none;
+  }
+  .ini-ticks,
+  .ini-glint,
+  .initiative-beam,
+  .initiative-flash {
+    animation: none;
+  }
+  .ini-chevron {
+    animation: none;
+    opacity: 0.5;
+  }
 }
 
 .player-area {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: 190px minmax(0, 1fr) 250px;
+  /* Column widths and spacing come from the board scale (see
+     boardScale.ts / Board.tsx), so the layout tracks the window size. */
+  grid-template-columns: var(--pile-col-w, 280px) minmax(0, 1fr) var(--lord-col-w, 250px);
   grid-template-areas: "pile main lord";
-  gap: 4px;
-  padding: 10px 14px;
+  gap: var(--board-gap, 4px);
+  padding: var(--board-pad, 6px) calc(var(--board-pad, 6px) + 6px);
 }
 .player-area-opponent {
   /* Column widths are asymmetric (pile vs lord), so mirroring just the area
      names isn't enough — the column sizes have to flip sides too, or the
      lord column would get squeezed into the narrower pile-column width. */
-  grid-template-columns: 250px minmax(0, 1fr) 190px;
+  grid-template-columns: var(--lord-col-w, 250px) minmax(0, 1fr) var(--pile-col-w, 280px);
   grid-template-areas: "lord main pile";
 }
 /* Two independent board-side indicators, both gold but different in feel
@@ -852,13 +1014,18 @@ button {
 .player-area.has-initiative.has-action {
   box-shadow: inset 0 0 0 2px var(--gold-bright), inset 0 0 36px 8px rgba(232, 201, 119, 0.4);
 }
+/* Glows fade between halves instead of snapping (the comet / turn banner in
+   TurnFx.tsx carry the eye across). */
+.player-area {
+  transition: box-shadow 0.7s ease 0.45s;
+}
 
 .pile-column {
   grid-area: pile;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  align-items: flex-start;
+  gap: calc(6px * var(--bs, 1));
+  align-items: center;
   overflow-y: auto;
   min-height: 0;
   scrollbar-width: none;
@@ -901,9 +1068,9 @@ button {
 .field-row {
   flex: 1 1 auto;
   position: relative;
-  /* Must clear the card height (161px) plus its border/shadow, or the
-     field-zone's overflow:hidden clips the top/bottom of every card. */
-  min-height: 190px;
+  /* Must clear the (scaled) field card height plus its border/shadow, or
+     the field-zone's overflow:hidden clips the top/bottom of every card. */
+  min-height: var(--field-row-h, 191px);
 }
 .field-zone {
   position: absolute;
@@ -1025,12 +1192,12 @@ button {
 }
 
 .leyline-row-wrap {
-  flex: 0 0 auto;
-  padding: 4px 0;
+  flex: 0 0 var(--leyline-row-h, 199px);
+  min-height: 0;
 }
 .leyline-row-zone {
   position: relative;
-  min-height: 150px;
+  height: 100%;
   display: flex;
   align-items: center;
   border-radius: 10px;
@@ -1059,7 +1226,6 @@ button {
 }
 .leyline-stack {
   position: relative;
-  height: 161px;
 }
 /* Live preview while a spell is being dragged (not yet dropped) — which
    Leylines would be auto-exhausted to pay for it. Pulses so it clearly
@@ -1078,12 +1244,13 @@ button {
 
 .hand-row {
   flex: 0 0 auto;
-  padding: 2px 0 0;
 }
+/* A short band along the board's outer edge (--hand-visible-h); the cards
+   themselves are taller and hang past it, clipped by the board half — the
+   "tucked hand" look. Overflow stays visible so a hovered card can lift up
+   out of the band over the Leyline row and field. */
 .hand-zone {
   position: relative;
-  display: flex;
-  justify-content: center;
   border-radius: 10px;
   transition: background 0.15s ease;
 }
@@ -1091,80 +1258,63 @@ button {
   background: rgba(232, 201, 119, 0.12);
   outline: 2px dashed var(--gold-bright);
 }
-/* A flex item's width shrinks to its content by default, which would make
-   this useless as the thing Hand.tsx measures to decide how wide to make
-   the fan (a self-referential loop: width depends on the measurement,
-   the measurement depends on the width). Stretching it to the zone's full
-   available width breaks that loop and gives the fan real room to spread
-   into, while still centering it via its own flex context. */
-.hand-row-measure {
-  width: 100%;
-  display: flex;
-  justify-content: center;
-}
-/* No clipping/cropping here — tall enough to fully contain the resting card
-   (161px), so nothing is ever cut off and nothing is ever visually or
-   interactively (clip-path removes hit-testing too) unreachable. */
 .hand-fan {
   position: relative;
-  height: 161px;
+  width: 100%;
 }
-/* Cards sit upright in a straight overlapping row — no fan rotation. A
-   rotated fan meant each card's hit box was a tilted rectangle whose
-   corners swung sideways into whichever neighbor sat at a higher z-index,
-   making some cards effectively unclickable/unhoverable no matter how
-   precisely elementFromPoint was targeted. Upright boxes only ever overlap
-   along a flat vertical edge, so the only "wrong" hits are the legitimate
-   ones — the right-hand neighbor's genuinely-on-top sliver — never a
-   neighbor's corner poking in from an angle. */
-/* Hand hover pop-out — DISABLED (commented out, not deleted) since the
-   cursor-following PreviewPane now covers the same "see the card bigger"
-   need without also shoving the hand card up and out of its neighbors.
-   Kept here in full so it's a one-step revert if we decide the pop-out
-   should come back after testing the new preview for a while.
-.hand-card-slot:hover {
-  z-index: 500 !important;
+/* The opponent's hand hangs off the top edge, facing them: rotating the
+   whole fan 180° mirrors its arc and tuck in one step. */
+.hand-zone-opponent .hand-fan {
+  transform: rotate(180deg);
 }
-*/
-/* Pops the hovered card up and enlarges it from its own bottom edge, so it
-   grows upward into open space and never drifts down past the bottom of
-   the play area. The engage transition (mouse enters) has a short delay;
-   the release transition (mouse leaves, below) does not. dnd-kit measures
-   a card's on-screen box the instant a drag starts — the moment the
-   pointer has moved ~4px — to anchor the drag overlay to the cursor. A
-   real drag flick clears that 4px within a few milliseconds, well inside
-   this delay, so the pop-out transform never actually applies to the DOM
-   before `dragging-active` (below) forces it off; without the delay,
-   dnd-kit could measure the already-enlarged, upward-shifted box and the
-   dragged card would render offset from the cursor for the whole drag. */
-.hand-card-zoom {
+.hand-card-slot {
+  position: absolute;
+  left: 0;
+  top: 0;
   transform-origin: 50% 100%;
-  border-radius: 5px;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  /* A slight overshoot so cards settle into place with a little weight. */
+  transition: transform 0.34s cubic-bezier(0.22, 1.18, 0.36, 1);
+  will-change: transform;
 }
-/*
-.hand-card-slot:hover .hand-card-zoom {
-  transition: transform 0.15s ease 0.1s, box-shadow 0.15s ease 0.1s;
-  transform: translateY(-28px) scale(1.9);
-  // inset shadow with a spread larger than the card itself fills the whole
-  // box uniformly — a cheap way to wash the card in a translucent gold
-  // tint without an extra overlay element.
-  box-shadow: inset 0 0 0 300px rgba(232, 201, 119, 0.16), 0 14px 24px rgba(0, 0, 0, 0.6);
+.hand-card-slot.is-hovered {
+  transition: transform 0.26s cubic-bezier(0.2, 1.25, 0.4, 1);
 }
-*/
-/* While any card is being dragged, the pointer sweeping across other hand
-   cards would otherwise keep toggling their hover pop-out on and off —
-   that fighting-with-the-drag look is what read as jitter/shake. Commented
-   out alongside the pop-out above — with it disabled these have nothing
-   left to suppress, but they're part of the same revertible unit.
-.dragging-active .hand-card-slot:hover {
-  z-index: auto !important;
+.hand-card .card-face {
+  box-shadow:
+    0 2px 3px rgba(0, 0, 0, 0.55),
+    0 10px 22px rgba(0, 0, 0, 0.5);
+  transition: box-shadow 0.25s ease;
 }
-.dragging-active .hand-card-slot:hover .hand-card-zoom {
-  transform: none;
-  filter: none;
+.hand-card-slot.is-hovered .hand-card .card-face {
+  box-shadow:
+    0 0 0 1.5px rgba(232, 201, 119, 0.9),
+    0 0 26px 4px rgba(232, 201, 119, 0.32),
+    0 30px 50px rgba(0, 0, 0, 0.65);
 }
-*/
+/* While a card is being dragged, nothing pops out — the pointer sweeping
+   across the hand mustn't fight the drag. */
+.dragging-active .hand-card-slot.is-hovered {
+  transform: none !important;
+}
+/* A freshly drawn card rises into the hand instead of blinking in. */
+.hand-card-draw {
+  animation: hand-draw 0.5s cubic-bezier(0.2, 1.1, 0.35, 1) both;
+}
+/* Drawn from the deck: Hand.tsx flies the card in from the deck pile
+   instead (Web Animations), so the generic rise-in is switched off. */
+.hand-card-draw.hand-card-from-deck {
+  animation: none;
+}
+@keyframes hand-draw {
+  from {
+    opacity: 0;
+    transform: translateY(45%) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 .hand-warning {
   position: absolute;
   top: -18px;
@@ -1174,6 +1324,7 @@ button {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.2px;
+  z-index: 1001;
 }
 
 .is-over {
@@ -1187,8 +1338,70 @@ button {
   position: relative;
   cursor: pointer;
   user-select: none;
-  transition: box-shadow 0.15s ease, filter 0.15s ease;
+  /* Tapping/untapping eases through the turn with a slight overshoot
+     instead of snapping (see also .card-tap-anim below). */
+  transition:
+    transform 0.55s cubic-bezier(0.3, 1.35, 0.5, 1),
+    box-shadow 0.15s ease,
+    filter 0.15s ease;
   touch-action: none;
+}
+/* Tap/untap: the face lifts and catches a gold glint mid-turn, then
+   settles. Two identical keyframe sets so tap→untap→tap always restarts. */
+.card-view.card-tap-anim > .card-face {
+  animation: card-tap 0.78s cubic-bezier(0.25, 0.9, 0.3, 1);
+}
+.card-view.card-tap-anim-untap > .card-face {
+  animation-name: card-untap;
+}
+@keyframes card-tap {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.07); box-shadow: 0 0 0 2px rgba(232, 201, 119, 0.85), 0 0 22px 6px rgba(232, 201, 119, 0.45), 0 14px 26px rgba(0, 0, 0, 0.55); filter: brightness(1.18); }
+  100% { transform: scale(1); }
+}
+@keyframes card-untap {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.07); box-shadow: 0 0 0 2px rgba(232, 201, 119, 0.85), 0 0 22px 6px rgba(232, 201, 119, 0.45), 0 14px 26px rgba(0, 0, 0, 0.55); filter: brightness(1.18); }
+  100% { transform: scale(1); }
+}
+/* Played onto the field or Leyline row: the card drops in from slightly
+   above the table, squashes a touch on landing, and sends out a soft gold
+   ripple. Uses the standalone `scale` property, which composes with the
+   inline `transform` rotation (tapped/opponent cards) instead of replacing
+   it, and fill-mode `backwards` so nothing lingers afterwards to override
+   the dragging/dimmed opacity. */
+.card-land {
+  animation: card-land 0.95s cubic-bezier(0.2, 0.9, 0.3, 1.15) backwards;
+}
+.card-land::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  pointer-events: none;
+  animation: card-land-ripple 1.1s ease-out 0.34s both;
+}
+@keyframes card-land {
+  0% { scale: 1.22; opacity: 0; filter: brightness(1.35) drop-shadow(0 22px 22px rgba(0, 0, 0, 0.6)); }
+  55% { scale: 0.97; opacity: 1; filter: brightness(1.12) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.4)); }
+  78% { scale: 1.015; }
+  100% { scale: 1; opacity: 1; filter: brightness(1) drop-shadow(0 0 0 rgba(0, 0, 0, 0)); }
+}
+@keyframes card-land-ripple {
+  0% { box-shadow: 0 0 0 0 rgba(232, 201, 119, 0.7); opacity: 1; }
+  100% { box-shadow: 0 0 0 18px rgba(232, 201, 119, 0); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-view,
+  .hand-card-slot {
+    transition: none;
+  }
+  .card-view.card-tap-anim > .card-face,
+  .card-land,
+  .card-land::after,
+  .hand-card-draw {
+    animation: none;
+  }
 }
 .card-view.is-dragging {
   cursor: grabbing;
@@ -1308,15 +1521,82 @@ button {
   pointer-events: none;
   overflow: visible;
 }
-.arrow-line {
+/* Each arrow (ArrowLayer.tsx): a soft glow under a tapered gold body that
+   swells from a fine tail to the neck, motes of light running along it
+   toward the target, a notched head, a bright anchor at the source and a
+   turning reticle with a pulse on the target. */
+.arrow-glow {
   fill: none;
-  stroke: var(--gold-bright);
-  stroke-width: 1.6;
+  stroke: rgba(232, 201, 119, 0.2);
+  stroke-width: 9;
   stroke-linecap: round;
-  filter: drop-shadow(0 0 3px rgba(232, 201, 119, 0.6));
+  filter: blur(3px);
 }
-/* Wide, invisible stroke riding along the same path — the visible line
-   above is too thin to reliably click, this is the real hit target. */
+.arrow-body {
+  filter: drop-shadow(0 0 2px rgba(232, 201, 119, 0.6));
+}
+.arrow-flow {
+  fill: none;
+  stroke: #fff8e0;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-dasharray: 1.5 16;
+  opacity: 0.9;
+  animation: arrow-flow 0.9s linear infinite;
+}
+.arrow-flow-draft {
+  animation-duration: 0.5s;
+}
+@keyframes arrow-flow {
+  to {
+    stroke-dashoffset: -17.5;
+  }
+}
+.arrow-head {
+  fill: #f3d88a;
+  stroke: #fff3cf;
+  stroke-width: 0.8;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 4px rgba(232, 201, 119, 0.85));
+}
+.arrow-anchor {
+  fill: #fff1c4;
+  stroke: rgba(232, 201, 119, 0.9);
+  stroke-width: 1.5;
+  filter: drop-shadow(0 0 3px rgba(232, 201, 119, 0.9));
+}
+.arrow-reticle-ring {
+  fill: none;
+  stroke: rgba(255, 236, 180, 0.85);
+  stroke-width: 1.3;
+  stroke-dasharray: 7.85 7.85;
+  filter: drop-shadow(0 0 2px rgba(232, 201, 119, 0.9));
+  animation: arrow-reticle-turn 8s linear infinite;
+}
+@keyframes arrow-reticle-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.arrow-reticle-pulse {
+  fill: none;
+  stroke: rgba(232, 201, 119, 0.75);
+  stroke-width: 1;
+  opacity: 0;
+  animation: arrow-reticle-pulse 2.2s ease-out infinite;
+}
+@keyframes arrow-reticle-pulse {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+/* Wide, invisible stroke riding along the arrow — the visible body is too
+   thin to reliably click, this is the real hit target. */
 .arrow-hit {
   fill: none;
   stroke: transparent;
@@ -1324,17 +1604,25 @@ button {
   pointer-events: stroke;
   cursor: pointer;
 }
-.arrow-line-group:hover .arrow-line {
-  stroke: #fff2c8;
-  stroke-width: 2.2;
+.arrow-line-group:hover .arrow-body {
+  filter: drop-shadow(0 0 4px rgba(255, 236, 180, 0.95)) brightness(1.25);
 }
-.arrow-draft-line {
-  fill: none;
-  stroke: var(--gold-bright);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-dasharray: 6 5;
+.arrow-line-group:hover .arrow-head {
+  fill: #fff3cf;
+}
+.arrow-line-group:hover .arrow-glow {
+  stroke: rgba(255, 236, 180, 0.35);
+}
+/* Still being drawn: a little lighter, the motes running faster. */
+.arrow-draft {
   opacity: 0.85;
+}
+@media (prefers-reduced-motion: reduce) {
+  .arrow-flow,
+  .arrow-reticle-ring,
+  .arrow-reticle-pulse {
+    animation: none;
+  }
 }
 
 .card-face {
@@ -1372,6 +1660,7 @@ button {
    is cropped to just the card (no more baked-in bleed margin), it uses the
    same 5px border as the placeholder cards/backs via .card-front. */
 .card-front-art {
+  position: relative;
   padding: 0;
   /* Backs any letterbox gap left by object-fit: contain below, so it reads
      as part of the card's own black border instead of background bleeding
@@ -1393,11 +1682,54 @@ button {
   object-fit: fill;
   display: block;
 }
+/* In place of a thick bottom border: black at the card's bottom edge,
+   fading out over the credit strip so it's gone by the attack/defense row
+   (that row ends about 4.5% up from the bottom on the printed frame). */
+.card-front-art:not(.card-front-art-nexus-lord)::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5%;
+  background: linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.75) 35%, rgba(0, 0, 0, 0.3) 70%, rgba(0, 0, 0, 0) 100%);
+  pointer-events: none;
+  z-index: 1;
+}
+/* The printed artist credit, set symbol and trademark line, brought back
+   above that fade: the card's bottom strip again (a second copy of the
+   image, masked to the strip under the attack/defense row, its top edge
+   feathered), toned so its art sinks toward black (#lop-credit-lift in
+   index.html) and screened onto the fade — light text and the whole set
+   symbol come through with their edges intact; the dark adds nothing. */
+.card-front-art .card-credit-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  filter: url(#lop-credit-lift);
+  mix-blend-mode: screen;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 95.4%, #000 96.6%);
+  mask-image: linear-gradient(to bottom, transparent 95.4%, #000 96.6%);
+  pointer-events: none;
+}
+/* The set symbol, redrawn as printed over all of that: the tone curve dims
+   its mid-greys and its top spike reaches above the strip (into the fade),
+   so it gets its own copy — unfiltered, in a soft oval around where the
+   frame prints it (centred 48% across, 97% down; the spike tops out at 94%). */
+.card-front-art .card-symbol-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  -webkit-mask-image: radial-gradient(ellipse 4% 3.5% at 48% 96.9%, #000 72%, transparent 100%);
+  mask-image: radial-gradient(ellipse 4% 3.5% at 48% 96.9%, #000 72%, transparent 100%);
+  pointer-events: none;
+}
 /* Nexus Lords print their own ornate frame directly into the art, so they
-   skip the thick black photo-border — just a thin 2px line to define the
-   card's edge against the play area background. */
+   skip the thick black photo-border — just a thin line to define the
+   card's edge against the play area background (its width is set inline,
+   scaled to the card's size, by CardView's nexusLordFaceStyle). */
 .card-front-art-nexus-lord {
-  border: 3px solid #000;
+  border: 2px solid #000;
   background: transparent;
   border-radius: 6px;
 }
@@ -1526,6 +1858,122 @@ button {
 }
 .pile-stack {
   position: relative;
+  isolation: isolate;
+}
+/* More than one card: the edges of the cards underneath show behind the
+   top one — so the pile still reads as a pile while its top card is away
+   (flying in, or being dragged off). */
+.pile-stack-deep::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: calc(7px * var(--bs, 1));
+  box-shadow:
+    calc(2px * var(--bs, 1)) calc(3px * var(--bs, 1)) 0 #24252b,
+    calc(2px * var(--bs, 1)) calc(3px * var(--bs, 1)) 0 1px rgba(201, 169, 78, 0.22),
+    calc(4px * var(--bs, 1)) calc(6px * var(--bs, 1)) 0 #17181c,
+    calc(4px * var(--bs, 1)) calc(6px * var(--bs, 1)) 0 1px rgba(201, 169, 78, 0.14);
+}
+/* pileFx.ts: what a card does as it lands in the Dustrealm (crumbling to
+   dust) or Banished (a rift spinning shut over it). Each effect is a
+   zero-size anchor at the pile's centre on <body>, with its pieces laid out
+   around it from CSS variables set per piece. */
+.pile-fx {
+  position: fixed;
+  width: 0;
+  height: 0;
+  z-index: 4999;
+  pointer-events: none;
+}
+.pile-fx-mote {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--sz);
+  height: var(--sz);
+  border-radius: 50%;
+  animation: pile-fx-mote var(--d) cubic-bezier(0.2, 0.6, 0.3, 1) var(--dl) both;
+}
+@keyframes pile-fx-mote {
+  0% { transform: translate(-50%, -50%) translate(var(--x0), var(--y0)) scale(0.6); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translate(-50%, -50%) translate(var(--x1), var(--y1)) scale(1.3); opacity: 0; }
+}
+.pile-fx-dust .pile-fx-mote {
+  background: radial-gradient(circle, rgba(232, 214, 178, 0.95) 0%, rgba(176, 156, 122, 0.55) 55%, rgba(150, 130, 100, 0) 100%);
+}
+.pile-fx-cloud {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--w);
+  height: calc(var(--w) * 0.45);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(190, 172, 140, 0.5) 0%, rgba(150, 132, 104, 0.25) 45%, rgba(120, 104, 80, 0) 72%);
+  filter: blur(4px);
+  animation: pile-fx-cloud 1.25s ease-out both;
+}
+@keyframes pile-fx-cloud {
+  0% { transform: translate(-50%, -10%) scale(0.35, 0.3); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translate(-50%, -55%) scale(1.1, 1); opacity: 0; }
+}
+.pile-fx-void .pile-fx-mote {
+  background: radial-gradient(circle, #f2fbff 0%, rgba(140, 205, 255, 0.85) 45%, rgba(150, 120, 255, 0) 100%);
+}
+.pile-fx-rift {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--ring);
+  height: var(--ring);
+  border-radius: 50%;
+  border: 2px solid rgba(165, 220, 255, 0.95);
+  border-left-color: rgba(165, 140, 255, 0.35);
+  border-right-color: rgba(165, 140, 255, 0.35);
+  box-shadow: 0 0 22px rgba(120, 190, 255, 0.75), inset 0 0 22px rgba(140, 120, 255, 0.55);
+  animation: pile-fx-rift 0.7s cubic-bezier(0.55, 0, 0.35, 1) both;
+}
+.pile-fx-rift-inner {
+  border-width: 1px;
+  border-style: dashed;
+  animation-duration: 0.6s;
+  animation-direction: reverse;
+  animation-delay: 0.05s;
+}
+@keyframes pile-fx-rift {
+  0% { transform: translate(-50%, -50%) scale(1.5) rotate(0deg); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(0.08) rotate(220deg); opacity: 0.2; }
+}
+.pile-fx-flash {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--ring);
+  height: var(--ring);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(235, 248, 255, 0.95) 0%, rgba(140, 200, 255, 0.5) 28%, rgba(120, 100, 255, 0) 62%);
+  mix-blend-mode: screen;
+  animation: pile-fx-flash 0.75s ease-out 0.45s both;
+}
+@keyframes pile-fx-flash {
+  0% { transform: translate(-50%, -50%) scale(0.1); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(0.9); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pile-fx {
+    display: none;
+  }
+}
+/* Deck alone on the row nearest the divider; Dustrealm and Banished side by
+   side behind it (see PlayerArea.tsx). */
+.pile-row {
+  display: flex;
+  gap: calc(10px * var(--bs, 1));
+  justify-content: center;
 }
 .pile-empty {
   width: 115px;
@@ -1573,6 +2021,17 @@ button {
   width: 100%;
   transform-origin: top center;
 }
+/* LordZoom.tsx: the hovered Nexus Lord, popped out to hand-hover size. */
+.lord-zoom {
+  position: fixed;
+  z-index: 3500;
+  pointer-events: none;
+  transform-origin: center;
+  filter: drop-shadow(0 18px 36px rgba(0, 0, 0, 0.7)) drop-shadow(0 0 16px rgba(232, 201, 119, 0.3));
+}
+.lord-zoom * {
+  pointer-events: none !important;
+}
 .nexus-lord-name {
   font-family: 'Cinzel', serif;
   font-weight: 700;
@@ -1589,29 +2048,1025 @@ button {
   padding: 6px 14px;
   margin-top: 6px;
 }
-/* Always rendered on both sides (no layout shift as the Action passes back
-   and forth) — only the lit/muted state changes. Same gold-gradient
-   language as .new-turn-btn for the active state; muted/quiet otherwise. */
-.pass-action-btn {
-  margin-top: 6px;
-  padding: 11px 14px;
-  background: #26272c;
-  color: var(--sidebar-fg);
-  border: 1px solid var(--sidebar-border);
-  border-radius: 6px;
+/* ---------- Turn buttons (Pass Action / New Turn) ----------
+   Two looks that can't be mistaken for each other:
+   • Pass Action is a struck-gold bar while you hold the Action (it lights
+     up when the Action arrives — see TurnFx.tsx — and breathes softly while
+     it waits), and a dormant slate bar while the other player does. It's
+     always rendered on both sides, so nothing shifts as the Action passes.
+   • New Turn is an obsidian plaque in a gold double frame — the weightier,
+     once-a-turn action.
+   Both get a light sheen across the face on hover and sink when pressed. */
+.pass-action-btn,
+.new-turn-btn {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
   font-family: 'Cinzel', serif;
   font-weight: 900;
-  font-size: 13px;
-  letter-spacing: 0.2px;
-  opacity: 0.6;
-  transition: opacity 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  font-size: 12.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  transition:
+    transform 0.16s cubic-bezier(0.3, 1.4, 0.5, 1),
+    box-shadow 0.3s ease,
+    background 0.3s ease,
+    color 0.3s ease,
+    border-color 0.3s ease,
+    filter 0.2s ease;
+}
+.pass-action-btn::after,
+.new-turn-btn::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  z-index: -1;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.5) 50%, transparent 62%);
+  transform: translateX(-130%);
+  pointer-events: none;
+}
+.pass-action-btn:hover::after,
+.new-turn-btn:hover::after {
+  animation: btn-sheen 0.8s ease-out;
+}
+.pass-action-btn:hover,
+.new-turn-btn:hover {
+  transform: translateY(-1px);
+}
+.pass-action-btn:active,
+.new-turn-btn:active {
+  transform: translateY(1px) scale(0.985);
+  filter: brightness(0.94);
+  transition-duration: 0.06s;
+}
+.pass-action-btn:focus-visible,
+.new-turn-btn:focus-visible {
+  outline: 2px solid #bfe6ff;
+  outline-offset: 2px;
+}
+.btn-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  transition: transform 0.45s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+.pass-action-btn {
+  margin-top: 6px;
+  padding: 10px 14px;
+  border-radius: 7px;
+  color: #8d8e97;
+  background: linear-gradient(180deg, #2b2d34, #1c1d22);
+  border: 1px solid #383b43;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), inset 0 -1px 0 rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.pass-action-btn:hover {
+  color: #d8d6cf;
+  border-color: #575a63;
+}
+.pass-action-btn:hover .btn-icon {
+  transform: translateX(2px);
 }
 .pass-action-btn-active {
-  background: linear-gradient(165deg, var(--gold-bright), var(--gold));
-  color: #241f1a;
-  border-color: transparent;
+  color: #2a1f0e;
+  text-shadow: 0 1px 0 rgba(255, 240, 200, 0.55);
+  /* Hard stop at the middle = a struck-metal band, not a flat gradient. */
+  background: linear-gradient(180deg, #f7df9c 0%, #dcb465 47%, #b98d3e 53%, #a37629 100%);
+  border-color: #f6e3aa;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -2px 0 rgba(70, 45, 10, 0.35),
+    0 0 0 1px rgba(60, 40, 10, 0.7),
+    0 4px 12px rgba(0, 0, 0, 0.45),
+    0 0 18px rgba(232, 201, 119, 0.45);
+  animation:
+    pass-ignite 1.3s ease-out,
+    pass-breathe 2.8s ease-in-out 1.3s infinite;
+}
+.pass-action-btn-active:hover {
+  color: #1d1408;
+  border-color: #fff1c8;
+}
+.pass-action-btn-active::after {
+  animation: btn-sheen-idle 4.5s ease-in-out 1.6s infinite;
+}
+@keyframes pass-ignite {
+  0%,
+  40% {
+    filter: brightness(1);
+  }
+  52% {
+    filter: brightness(1.9) saturate(1.2);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.65),
+      0 0 0 1px rgba(60, 40, 10, 0.7),
+      0 0 34px 10px rgba(255, 222, 140, 0.85);
+  }
+  100% {
+    filter: brightness(1);
+  }
+}
+@keyframes pass-breathe {
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.65),
+      inset 0 -2px 0 rgba(70, 45, 10, 0.35),
+      0 0 0 1px rgba(60, 40, 10, 0.7),
+      0 4px 12px rgba(0, 0, 0, 0.45),
+      0 0 28px 3px rgba(232, 201, 119, 0.7);
+  }
+}
+
+.new-turn-btn {
+  padding: 11px 12px;
+  margin-top: 8px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  color: #f3d488;
+  text-shadow: 0 0 10px rgba(232, 201, 119, 0.45), 0 1px 0 #000;
+  background:
+    radial-gradient(120% 150% at 50% -10%, rgba(209, 163, 82, 0.3), transparent 60%),
+    linear-gradient(180deg, #2c251a, #14110c);
+  border: 1px solid var(--gold-bright);
+  box-shadow:
+    inset 0 0 0 2px rgba(0, 0, 0, 0.6),
+    inset 0 0 0 3px rgba(209, 163, 82, 0.35),
+    inset 0 1px 12px rgba(209, 163, 82, 0.12),
+    0 4px 14px rgba(0, 0, 0, 0.5),
+    0 0 14px rgba(209, 163, 82, 0.18);
+}
+.new-turn-btn::after {
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 228, 160, 0.35) 50%, transparent 62%);
+}
+.new-turn-btn:hover {
+  color: #fff0c4;
+  border-color: #f0cf86;
+  background:
+    radial-gradient(120% 150% at 50% -10%, rgba(232, 190, 100, 0.45), transparent 65%),
+    linear-gradient(180deg, #3a2f1e, #18140d);
+  box-shadow:
+    inset 0 0 0 2px rgba(0, 0, 0, 0.6),
+    inset 0 0 0 3px rgba(232, 201, 119, 0.55),
+    inset 0 1px 14px rgba(232, 201, 119, 0.2),
+    0 6px 18px rgba(0, 0, 0, 0.55),
+    0 0 22px rgba(232, 201, 119, 0.35);
+}
+.new-turn-btn:hover .btn-icon-hourglass {
+  transform: rotate(180deg);
+}
+@keyframes btn-sheen {
+  from {
+    transform: translateX(-130%);
+  }
+  to {
+    transform: translateX(130%);
+  }
+}
+@keyframes btn-sheen-idle {
+  0% {
+    transform: translateX(-130%);
+  }
+  22%,
+  100% {
+    transform: translateX(130%);
+  }
+}
+
+/* ---------- Opening-hand mulligan (MulliganWindow.tsx) ---------- */
+/* Over the whole play surface — above the hand fan's popped-out cards
+   (z 1000) — with the window itself in the viewer's own (bottom) half,
+   leaving the centre line clear for MulliganStatus. */
+.mulligan-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1100;
+}
+.mulligan-backdrop {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 76%, rgba(209, 163, 82, 0.1), transparent 70%),
+    linear-gradient(180deg, rgba(8, 9, 12, 0.35) 0%, rgba(8, 9, 12, 0.6) 50%, rgba(8, 9, 12, 0.72) 100%);
+  backdrop-filter: blur(2px) saturate(0.8);
+  -webkit-backdrop-filter: blur(2px) saturate(0.8);
+  animation: mull-fade-in 0.35s ease-out both;
+}
+.mulligan-window {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 26px * var(--bs, 1));
+  bottom: calc(10px * var(--bs, 1));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(10px * var(--bs, 1));
+  max-width: calc(100% - 24px);
+  padding: calc(14px * var(--bs, 1)) calc(26px * var(--bs, 1)) calc(16px * var(--bs, 1));
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(209, 163, 82, 0.1), transparent 60%),
+    linear-gradient(170deg, rgba(33, 34, 38, 0.97), rgba(22, 23, 26, 0.97));
+  border-style: solid;
+  border-width: calc(8px * var(--bs, 1));
+  border-image-source: url('/ornaments/box-frame.png');
+  border-image-slice: 16;
+  border-image-width: calc(8px * var(--bs, 1));
+  border-image-repeat: stretch;
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), 0 0 40px rgba(209, 163, 82, 0.12);
+  animation: mull-rise 0.42s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+.mulligan-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(12px * var(--bs, 1));
+}
+.mulligan-head h2 {
+  margin: 0;
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: calc(22px * var(--bs, 1));
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: #f3dfaa;
+  text-shadow: 0 0 18px rgba(209, 163, 82, 0.35), 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+.mulligan-rule {
+  flex: 0 1 calc(120px * var(--bs, 1));
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(209, 163, 82, 0.8));
+}
+.mulligan-rule-r {
+  background: linear-gradient(90deg, rgba(209, 163, 82, 0.8), transparent);
+}
+.mulligan-hint {
+  margin: 0;
+  text-align: center;
+  font-size: calc(12.5px * var(--bs, 1));
+  color: #a9aab2;
+}
+.mulligan-cards {
+  display: flex;
+  justify-content: center;
+  gap: calc(12px * var(--bs, 1));
+  padding: calc(8px * var(--bs, 1)) calc(4px * var(--bs, 1)) calc(18px * var(--bs, 1));
+  perspective: 1100px;
+}
+.mulligan-cards.is-gone .mulligan-card {
+  visibility: hidden;
+}
+.mulligan-card {
+  position: relative;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  border-radius: 8px;
+  transform-style: preserve-3d;
+}
+.mulligan-card .card-view {
+  border-radius: 7px;
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.3, 1), filter 0.22s ease, box-shadow 0.22s ease;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
+}
+.mulligan-card:hover:not(:disabled) .card-view,
+.mulligan-card:focus-visible .card-view {
+  transform: translateY(-7%) scale(1.07);
+  box-shadow: 0 16px 30px rgba(0, 0, 0, 0.6), 0 0 0 2px rgba(246, 226, 166, 0.85), 0 0 22px rgba(232, 201, 119, 0.45);
+}
+.mulligan-card:focus-visible {
+  outline: none;
+}
+/* Marked to go back: it sinks, dims, and glows ember. */
+.mulligan-card.is-out .card-view {
+  transform: translateY(calc(14px * var(--bs, 1))) scale(0.95);
+  filter: saturate(0.45) brightness(0.62);
+  box-shadow: 0 0 0 2px rgba(236, 120, 84, 0.95), 0 0 24px rgba(224, 92, 60, 0.6), 0 8px 18px rgba(0, 0, 0, 0.5);
+}
+.mulligan-card.is-out:hover:not(:disabled) .card-view {
+  transform: translateY(calc(10px * var(--bs, 1))) scale(0.97);
+  filter: saturate(0.6) brightness(0.75);
+}
+.mulligan-card-tag {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: calc(4px * var(--bs, 1)) calc(10px * var(--bs, 1)) calc(4px * var(--bs, 1)) calc(7px * var(--bs, 1));
+  border-radius: 999px;
+  font-family: 'Cinzel', serif;
+  font-size: calc(11px * var(--bs, 1));
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: #ffe2d2;
+  background: linear-gradient(180deg, rgba(196, 72, 44, 0.95), rgba(128, 38, 22, 0.95));
+  border: 1px solid rgba(255, 170, 140, 0.7);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55), 0 0 14px rgba(224, 92, 60, 0.55);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -30%) scale(0.8);
+  transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.mulligan-card-tag svg {
+  width: calc(13px * var(--bs, 1));
+  height: calc(13px * var(--bs, 1));
+}
+.mulligan-card.is-out .mulligan-card-tag {
   opacity: 1;
-  box-shadow: 0 0 12px rgba(232, 201, 119, 0.5);
+  transform: translate(-50%, -50%) scale(1);
+}
+.mulligan-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(16px * var(--bs, 1));
+  padding-top: calc(10px * var(--bs, 1));
+  border-top: 1px solid rgba(209, 163, 82, 0.2);
+}
+.mulligan-tally {
+  font-size: calc(12.5px * var(--bs, 1));
+  color: #9e9fa8;
+}
+.mulligan-tally b {
+  color: #f3dfaa;
+}
+.mulligan-tally b.mulligan-tally-out {
+  color: #f29a7c;
+}
+.mulligan-actions {
+  display: flex;
+  gap: calc(10px * var(--bs, 1));
+}
+.mulligan-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: calc(150px * var(--bs, 1));
+  padding: calc(10px * var(--bs, 1)) calc(20px * var(--bs, 1));
+  font-family: 'Cinzel', serif;
+  font-size: calc(14px * var(--bs, 1));
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.mulligan-btn svg {
+  width: calc(16px * var(--bs, 1));
+  height: calc(16px * var(--bs, 1));
+}
+.mulligan-btn-mull {
+  border-radius: 4px;
+  color: #ffd7c6;
+  background: linear-gradient(180deg, #3a2018, #24140f);
+  border: 1px solid rgba(236, 120, 84, 0.75);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.4);
+  transition: box-shadow 0.18s ease, transform 0.12s ease, filter 0.18s ease, opacity 0.18s ease;
+}
+.mulligan-btn-mull:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 0 1px rgba(236, 120, 84, 0.5), 0 6px 20px rgba(224, 92, 60, 0.45);
+}
+.mulligan-btn-mull:disabled {
+  opacity: 0.4;
+  cursor: default;
+  filter: grayscale(0.6);
+}
+.mulligan-btn-keep:disabled {
+  cursor: default;
+}
+.mulligan-layer.is-closing .mulligan-backdrop {
+  animation: mull-fade-out 0.32s ease-in forwards;
+}
+.mulligan-layer.is-closing .mulligan-window {
+  animation: mull-sink 0.32s ease-in forwards;
+}
+@keyframes mull-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes mull-fade-out {
+  to { opacity: 0; }
+}
+@keyframes mull-rise {
+  from { opacity: 0; transform: translate(-50%, 24px) scale(0.97); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+@keyframes mull-sink {
+  to { opacity: 0; transform: translate(-50%, 14px) scale(0.98); }
+}
+
+/* Who's still choosing, on the board's centre line. */
+.mulligan-status {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1150;
+  display: flex;
+  align-items: center;
+  gap: calc(9px * var(--bs, 1));
+  padding: calc(7px * var(--bs, 1)) calc(16px * var(--bs, 1)) calc(7px * var(--bs, 1)) calc(10px * var(--bs, 1));
+  border-radius: 999px;
+  white-space: nowrap;
+  pointer-events: none;
+  color: #f3dfaa;
+  font-size: calc(13px * var(--bs, 1));
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  background: linear-gradient(180deg, rgba(40, 34, 24, 0.96), rgba(22, 20, 16, 0.96));
+  border: 1px solid rgba(209, 163, 82, 0.7);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55), 0 0 22px rgba(209, 163, 82, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transform: translate(-50%, -50%);
+  animation: mull-status-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1.2) both;
+}
+.mulligan-status.is-done {
+  color: #d6f0c8;
+  border-color: rgba(140, 200, 120, 0.75);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55), 0 0 24px rgba(120, 200, 110, 0.3);
+  animation: mull-status-done 1.8s ease both;
+}
+.mulligan-status-icon {
+  display: flex;
+  width: calc(20px * var(--bs, 1));
+  height: calc(20px * var(--bs, 1));
+  padding: calc(3px * var(--bs, 1));
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: rgba(209, 163, 82, 0.18);
+}
+.mulligan-status:not(.is-done) .mulligan-status-icon svg {
+  animation: mull-hourglass 2.4s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+}
+.mulligan-status.is-done .mulligan-status-icon {
+  background: rgba(120, 200, 110, 0.2);
+}
+.mulligan-status-seats {
+  display: flex;
+  gap: 6px;
+  padding-left: calc(9px * var(--bs, 1));
+  border-left: 1px solid rgba(209, 163, 82, 0.3);
+}
+.mulligan-seat {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 0.9em;
+  color: #e8dcc0;
+}
+.mulligan-seat i {
+  font-style: normal;
+  font-size: 0.85em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: #f0c98a;
+  background: rgba(209, 163, 82, 0.16);
+}
+.mulligan-seat.is-ready i {
+  color: #bfe8b0;
+  background: rgba(120, 200, 110, 0.18);
+}
+.mulligan-status-dots {
+  display: flex;
+  gap: 3px;
+}
+.mulligan-status-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: mull-dot 1.2s ease-in-out infinite;
+}
+.mulligan-status-dots i:nth-child(2) { animation-delay: 0.15s; }
+.mulligan-status-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes mull-status-in {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.85); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes mull-status-done {
+  0% { transform: translate(-50%, -50%) scale(1.06); opacity: 1; }
+  15% { transform: translate(-50%, -50%) scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(0.96); }
+}
+@keyframes mull-hourglass {
+  0%, 60% { transform: rotate(0deg); }
+  80%, 100% { transform: rotate(180deg); }
+}
+@keyframes mull-dot {
+  0%, 100% { opacity: 0.25; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mulligan-backdrop,
+  .mulligan-window,
+  .mulligan-status,
+  .mulligan-status-icon svg,
+  .mulligan-status-dots i {
+    animation: none !important;
+  }
+}
+
+/* ---------- Turn / Action flourishes (TurnFx.tsx) ---------- */
+.board-play-surface {
+  position: relative;
+}
+.turnfx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 40;
+}
+
+/* New Turn: light sweeping into the half that now has Initiative. */
+.turnfx-wash {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  overflow: hidden;
+}
+.turnfx-wash-bottom {
+  top: 50%;
+}
+.turnfx-wash-top {
+  top: 0;
+  transform: scaleY(-1);
+}
+.turnfx-wash::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 55%;
+  background: linear-gradient(to bottom, transparent, rgba(232, 201, 119, 0.2) 45%, rgba(255, 236, 190, 0.28) 55%, transparent);
+  animation: turnfx-sweep 1.4s cubic-bezier(0.3, 0.6, 0.3, 1) 0.15s both;
+}
+.turnfx-wash::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 70px 14px rgba(232, 201, 119, 0.35);
+  animation: turnfx-fade-pulse 1.8s ease-out 0.2s both;
+}
+@keyframes turnfx-sweep {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(200%);
+  }
+}
+@keyframes turnfx-fade-pulse {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* New Turn: a white-gold flare racing out along the divider from the center. */
+.turnfx-flare {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  background: linear-gradient(90deg, transparent, #f6dc94 22%, #fffaf0 50%, #f6dc94 78%, transparent);
+  box-shadow: 0 0 16px 4px rgba(255, 220, 140, 0.75), 0 0 60px 14px rgba(232, 201, 119, 0.35);
+  animation: turnfx-flare 1.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes turnfx-flare {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  35% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+/* New Turn: shockwave rings off the Initiative marker (same icy blue). */
+.turnfx-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border-radius: 50%;
+  border: 2px solid #bfe6ff;
+  box-shadow: 0 0 16px rgba(127, 196, 238, 0.9), inset 0 0 12px rgba(127, 196, 238, 0.7);
+  animation: turnfx-ring 1s cubic-bezier(0.2, 0.7, 0.3, 1) 0.1s both;
+}
+.turnfx-ring-late {
+  animation-delay: 0.35s;
+  border-width: 1px;
+}
+@keyframes turnfx-ring {
+  from {
+    transform: scale(0.6);
+    opacity: 1;
+  }
+  to {
+    transform: scale(6);
+    opacity: 0;
+  }
+}
+
+.turnfx-ember {
+  position: absolute;
+  top: 50%;
+  border-radius: 50%;
+  background: #ffe9b0;
+  box-shadow: 0 0 6px 2px rgba(255, 200, 100, 0.8);
+  animation-name: turnfx-ember;
+  animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1);
+  animation-fill-mode: both;
+}
+@keyframes turnfx-ember {
+  0% {
+    transform: translate(0, 0) scale(1);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--dx), var(--dy)) scale(0.3);
+    opacity: 0;
+  }
+}
+
+/* New Turn: the banner on the divider. */
+.turnfx-banner {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: calc(118px * var(--bs, 1));
+  margin-top: calc(-59px * var(--bs, 1));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: turnfx-banner-out 2s ease both;
+}
+@keyframes turnfx-banner-out {
+  0%,
+  76% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.turnfx-ribbon {
+  position: absolute;
+  inset: 0 6%;
+  background: linear-gradient(90deg, transparent, rgba(9, 11, 15, 0.9) 22%, rgba(9, 11, 15, 0.94) 50%, rgba(9, 11, 15, 0.9) 78%, transparent);
+  animation: turnfx-ribbon-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.turnfx-ribbon::before,
+.turnfx-ribbon::after {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold-bright) 30%, #f6e2a6 50%, var(--gold-bright) 70%, transparent);
+}
+.turnfx-ribbon::before {
+  top: 6px;
+}
+.turnfx-ribbon::after {
+  bottom: 6px;
+}
+@keyframes turnfx-ribbon-in {
+  from {
+    transform: scaleX(0.2);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+.turnfx-banner-content {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(18px * var(--bs, 1));
+}
+.turnfx-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.turnfx-title {
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: calc(46px * var(--bs, 1));
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  padding-left: 0.12em; /* balance the trailing letter-spacing */
+  background: linear-gradient(100deg, #a87b30 0%, #e9c879 30%, #fffaf0 50%, #e9c879 70%, #a87b30 100%);
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.7)) drop-shadow(0 0 14px rgba(232, 201, 119, 0.35));
+  animation:
+    turnfx-title-in 0.7s cubic-bezier(0.2, 0.9, 0.25, 1) 0.12s both,
+    turnfx-title-shine 1.4s ease-in-out 0.35s both;
+}
+@keyframes turnfx-title-in {
+  from {
+    opacity: 0;
+    letter-spacing: 0.55em;
+    transform: scale(1.18);
+  }
+  to {
+    opacity: 1;
+    letter-spacing: 0.12em;
+    transform: scale(1);
+  }
+}
+@keyframes turnfx-title-shine {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+.turnfx-sub {
+  margin-top: calc(8px * var(--bs, 1));
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: calc(13px * var(--bs, 1));
+  letter-spacing: 0.32em;
+  padding-left: 0.32em;
+  text-transform: uppercase;
+  color: #bfe6ff;
+  text-shadow: 0 0 10px rgba(127, 196, 238, 0.7);
+  animation: turnfx-sub-in 0.5s ease-out 0.45s both;
+}
+@keyframes turnfx-sub-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+/* Filigree rules either side of the title, each ending in a diamond. */
+.turnfx-rule {
+  position: relative;
+  width: calc(110px * var(--bs, 1));
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--gold-bright));
+  animation: turnfx-rule-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s both;
+}
+.turnfx-rule-left {
+  transform-origin: right center;
+}
+.turnfx-rule-right {
+  transform-origin: left center;
+  background: linear-gradient(270deg, transparent, var(--gold-bright));
+}
+.turnfx-rule::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  background: #f6e2a6;
+  box-shadow: 0 0 8px rgba(255, 220, 140, 0.9);
+  transform: rotate(45deg);
+}
+.turnfx-rule-left::after {
+  right: -4px;
+}
+.turnfx-rule-right::after {
+  left: -4px;
+}
+@keyframes turnfx-rule-in {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+/* Pass Action: the comet. Orbs ride `offset-path` (set inline per pass). */
+.actionfx-orb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  offset-rotate: 0deg;
+  border-radius: 50%;
+  animation: actionfx-travel 0.72s cubic-bezier(0.55, 0, 0.25, 1) both;
+}
+.actionfx-head {
+  width: 18px;
+  height: 18px;
+  background: radial-gradient(circle, #fffaf0 0%, #ffe39a 40%, rgba(232, 180, 80, 0) 72%);
+  box-shadow: 0 0 18px 6px rgba(255, 214, 120, 0.85), 0 0 46px 14px rgba(232, 201, 119, 0.4);
+}
+/* A streak that trails the head: turned along the path (offset-rotate:
+   auto) and anchored at its front end, so it always points back the way the
+   comet came. */
+.actionfx-tail {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(110px * var(--bs, 1));
+  height: 6px;
+  border-radius: 3px;
+  offset-rotate: auto;
+  offset-anchor: 100% 50%;
+  transform-origin: 100% 50%;
+  background: linear-gradient(90deg, transparent, rgba(232, 180, 80, 0.35) 45%, rgba(255, 224, 150, 0.85) 85%, #fff6dc);
+  filter: blur(0.6px) drop-shadow(0 0 6px rgba(255, 214, 120, 0.8));
+  animation: actionfx-tail 0.72s cubic-bezier(0.55, 0, 0.25, 1) both;
+}
+@keyframes actionfx-tail {
+  0% {
+    offset-distance: 0%;
+    transform: scaleX(0.05);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  55% {
+    transform: scaleX(1);
+  }
+  92% {
+    offset-distance: 100%;
+    transform: scaleX(0.4);
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    transform: scaleX(0);
+    opacity: 0;
+  }
+}
+@keyframes actionfx-travel {
+  0% {
+    offset-distance: 0%;
+    transform: scale(0.4);
+  }
+  20% {
+    transform: scale(1.15);
+  }
+  92% {
+    offset-distance: 100%;
+    transform: scale(1);
+    visibility: visible;
+  }
+  100% {
+    offset-distance: 100%;
+    transform: scale(0.2);
+    visibility: hidden;
+  }
+}
+.actionfx-release,
+.actionfx-burst {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  border-radius: 50%;
+  border: 2px solid #f6e2a6;
+  box-shadow: 0 0 14px rgba(255, 214, 120, 0.9), inset 0 0 10px rgba(255, 214, 120, 0.6);
+}
+.actionfx-release {
+  animation: actionfx-ring 0.55s ease-out both;
+}
+.actionfx-burst {
+  animation: actionfx-ring 0.7s cubic-bezier(0.2, 0.7, 0.3, 1) 0.62s both;
+}
+.actionfx-burst-late {
+  border-width: 1px;
+  animation-delay: 0.78s;
+}
+@keyframes actionfx-ring {
+  from {
+    transform: scale(0.4);
+    opacity: 1;
+  }
+  to {
+    transform: scale(4.2);
+    opacity: 0;
+  }
+}
+.actionfx-label {
+  position: absolute;
+  transform: translate(-50%, 0);
+  white-space: nowrap;
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: calc(13px * var(--bs, 1));
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #f6e2a6;
+  text-shadow: 0 0 10px rgba(232, 201, 119, 0.8), 0 1px 2px #000;
+}
+.actionfx-label-bottom {
+  margin-top: -44px;
+  animation: actionfx-label-up 1s ease-out 0.62s both;
+}
+.actionfx-label-top {
+  margin-top: 26px;
+  animation: actionfx-label-down 1s ease-out 0.62s both;
+}
+@keyframes actionfx-label-up {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.9);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -10px);
+  }
+}
+@keyframes actionfx-label-down {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.9);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+}
+/* Pass Action: the receiving half's edges flare as the comet lands. */
+.actionfx-halo {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  box-shadow: inset 0 0 60px 10px rgba(232, 201, 119, 0.45);
+  animation: turnfx-fade-pulse 1s ease-out 0.6s both;
+}
+.actionfx-halo-bottom {
+  top: 50%;
+}
+.actionfx-halo-top {
+  top: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pass-action-btn-active,
+  .pass-action-btn-active::after,
+  .pass-action-btn:hover::after,
+  .new-turn-btn:hover::after {
+    animation: none;
+  }
 }
 .counter-row {
   display: flex;
@@ -1634,12 +3089,363 @@ button {
   color: var(--gold-bright);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
 }
+/* Set an exact value: a quiet pencil that shows on hover (see Counter.tsx —
+   double-click used to do this, and rapid clicking kept triggering it). */
+.counter-edit {
+  width: 18px;
+  height: 18px;
+  margin-left: -4px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.counter-row:hover .counter-edit,
+.counter-edit:focus-visible {
+  opacity: 0.8;
+}
+.counter-edit:hover {
+  opacity: 1;
+  color: var(--gold-bright);
+  background: rgba(255, 255, 255, 0.06);
+}
 .counter-input {
   width: 44px;
   font-size: 14px;
   text-align: center;
   border-radius: 5px;
   border: 1px solid var(--sidebar-border);
+}
+
+/* ---------- Health / Focus change animations (Counter.tsx) ----------
+   Health heals green and wounds red (the value flinches); Focus surges and
+   drains in cool blue/violet. Each change rolls the number over, flashes
+   it, throws a ring + sparks, and floats the running "+N"/"−N". */
+.counter-health {
+  --gain: #8dffaf;
+  --gain-glow: rgba(80, 230, 130, 0.9);
+  --loss: #ff6b5c;
+  --loss-glow: rgba(255, 60, 40, 0.9);
+}
+.counter-focus {
+  --gain: #9fe6ff;
+  --gain-glow: rgba(90, 190, 255, 0.95);
+  --loss: #b9a3ff;
+  --loss-glow: rgba(140, 110, 255, 0.85);
+}
+.counter-value {
+  position: relative;
+  display: inline-block;
+}
+.counter-digits {
+  display: inline-grid;
+  pointer-events: none;
+}
+.counter-digit {
+  grid-area: 1 / 1;
+}
+.counter-hit-up {
+  animation: counter-swell 0.55s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.counter-hit-down {
+  animation: counter-flinch 0.45s ease-out;
+}
+.counter-hit-up {
+  --flash: var(--gain);
+  --flash-glow: var(--gain-glow);
+}
+.counter-hit-down {
+  --flash: var(--loss);
+  --flash-glow: var(--loss-glow);
+}
+.counter-digit-in-up {
+  animation:
+    counter-in-up 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) both,
+    counter-flash 0.9s ease-out both;
+}
+.counter-digit-in-down {
+  animation:
+    counter-in-down 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) both,
+    counter-flash 0.9s ease-out both;
+}
+.counter-digit-out-up {
+  animation: counter-out-up 0.3s ease-in both;
+}
+.counter-digit-out-down {
+  animation: counter-out-down 0.3s ease-in both;
+}
+@keyframes counter-in-up {
+  from {
+    transform: translateY(75%);
+    opacity: 0;
+  }
+}
+@keyframes counter-in-down {
+  from {
+    transform: translateY(-75%);
+    opacity: 0;
+  }
+}
+@keyframes counter-out-up {
+  to {
+    transform: translateY(-75%);
+    opacity: 0;
+    filter: blur(2px);
+  }
+}
+@keyframes counter-out-down {
+  to {
+    transform: translateY(75%);
+    opacity: 0;
+    filter: blur(2px);
+  }
+}
+@keyframes counter-flash {
+  0%,
+  35% {
+    color: var(--flash);
+    text-shadow: 0 0 10px var(--flash-glow), 0 0 22px var(--flash-glow), 0 1px 2px #000;
+  }
+}
+@keyframes counter-swell {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.45);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes counter-flinch {
+  0% {
+    transform: translateX(0) scale(1.25);
+  }
+  20% {
+    transform: translateX(-4px) scale(1.15) rotate(-6deg);
+  }
+  40% {
+    transform: translateX(4px) rotate(5deg);
+  }
+  60% {
+    transform: translateX(-2px) rotate(-2deg);
+  }
+  80% {
+    transform: translateX(1px);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+.counter-burst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.counter-burst-up {
+  --fx: var(--gain);
+  --fx-glow: var(--gain-glow);
+}
+.counter-burst-down {
+  --fx: var(--loss);
+  --fx-glow: var(--loss-glow);
+}
+.counter-ring {
+  position: absolute;
+  left: -16px;
+  top: -16px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 2px solid var(--fx);
+  box-shadow: 0 0 10px var(--fx-glow), inset 0 0 8px var(--fx-glow);
+  animation: counter-ring 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+/* Focus gains spin up a dashed rune-ring; losses collapse inward. */
+.counter-focus .counter-burst-up .counter-ring {
+  border-style: dashed;
+  animation: counter-ring-spin 0.75s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+.counter-focus .counter-burst-down .counter-ring {
+  animation: counter-ring-collapse 0.5s ease-in both;
+}
+@keyframes counter-ring {
+  from {
+    transform: scale(0.3);
+    opacity: 1;
+  }
+  to {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+@keyframes counter-ring-spin {
+  from {
+    transform: scale(0.3) rotate(0deg);
+    opacity: 1;
+  }
+  to {
+    transform: scale(2.2) rotate(160deg);
+    opacity: 0;
+  }
+}
+@keyframes counter-ring-collapse {
+  from {
+    transform: scale(2);
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  to {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+}
+.counter-spark {
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--fx);
+  box-shadow: 0 0 6px 1px var(--fx-glow);
+  animation: counter-spark 0.75s cubic-bezier(0.2, 0.7, 0.4, 1) both;
+}
+.counter-spark-2 {
+  animation-delay: 0.05s;
+}
+.counter-spark-3 {
+  animation-delay: 0.1s;
+}
+.counter-spark-4 {
+  animation-delay: 0.03s;
+}
+/* Gains: sparks fountain upward. */
+.counter-burst-up .counter-spark-1 { --sx: -16px; --sy: -26px; }
+.counter-burst-up .counter-spark-2 { --sx: -5px; --sy: -36px; }
+.counter-burst-up .counter-spark-3 { --sx: 7px; --sy: -32px; }
+.counter-burst-up .counter-spark-4 { --sx: 17px; --sy: -22px; }
+/* Health losses spatter outward; Focus losses drip away downward. */
+.counter-health .counter-burst-down .counter-spark-1 { --sx: -22px; --sy: -8px; }
+.counter-health .counter-burst-down .counter-spark-2 { --sx: -12px; --sy: 16px; }
+.counter-health .counter-burst-down .counter-spark-3 { --sx: 13px; --sy: 15px; }
+.counter-health .counter-burst-down .counter-spark-4 { --sx: 22px; --sy: -9px; }
+.counter-focus .counter-burst-down .counter-spark-1 { --sx: -10px; --sy: 18px; }
+.counter-focus .counter-burst-down .counter-spark-2 { --sx: -3px; --sy: 28px; }
+.counter-focus .counter-burst-down .counter-spark-3 { --sx: 5px; --sy: 23px; }
+.counter-focus .counter-burst-down .counter-spark-4 { --sx: 12px; --sy: 16px; }
+@keyframes counter-spark {
+  0% {
+    transform: translate(0, 0) scale(1.2);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--sx), var(--sy)) scale(0.2);
+    opacity: 0;
+  }
+}
+.counter-float {
+  position: absolute;
+  left: 20px;
+  top: -10px;
+  white-space: nowrap;
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: 15px;
+  color: var(--fx);
+  text-shadow: 0 0 8px var(--fx-glow), 0 1px 2px #000;
+  animation: counter-float-up 1.1s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+.counter-burst-down .counter-float {
+  animation-name: counter-float-down;
+}
+@keyframes counter-float-up {
+  0% {
+    transform: translateY(8px) scale(0.6);
+    opacity: 0;
+  }
+  18% {
+    transform: translateY(0) scale(1.15);
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-18px) scale(1);
+    opacity: 0;
+  }
+}
+@keyframes counter-float-down {
+  0% {
+    transform: translateY(-6px) scale(1.4);
+    opacity: 0;
+  }
+  15% {
+    transform: translateY(0) scale(1.1);
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(14px) scale(0.95);
+    opacity: 0;
+  }
+}
+
+/* The wounded/healed player's whole half pulses at its edges. */
+.health-pulse {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+  animation: health-pulse 0.9s ease-out both;
+}
+.health-pulse-down {
+  box-shadow: inset 0 0 70px 12px rgba(220, 40, 30, 0.5);
+}
+.health-pulse-up {
+  box-shadow: inset 0 0 60px 8px rgba(70, 220, 120, 0.32);
+}
+@keyframes health-pulse {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .counter-digits,
+  .counter-digit,
+  .counter-burst,
+  .health-pulse {
+    animation: none !important;
+  }
+  .counter-burst,
+  .counter-digit-out-up,
+  .counter-digit-out-down,
+  .health-pulse {
+    display: none;
+  }
 }
 
 /* ---------- Zone overlay ---------- */
@@ -1743,43 +3549,276 @@ button {
 .chants-column::-webkit-scrollbar {
   display: none;
 }
+/* Chants on the stack waiting to resolve: the column's edge line turns
+   violet and breathes, so a pending stack is noticed at a glance. */
+.chants-column.has-chants::before {
+  background: linear-gradient(180deg, transparent, #b48cff 30%, #e8c977 50%, #b48cff 70%, transparent);
+  animation: chants-pending 3.4s ease-in-out infinite;
+}
+@keyframes chants-pending {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+/* Title between two fine gold rules, each ending in a small diamond. */
+.chants-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+}
+.chants-rule {
+  position: relative;
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(232, 201, 119, 0.75));
+}
+.chants-rule::after {
+  content: '';
+  position: absolute;
+  right: -2px;
+  top: -2.5px;
+  width: 5px;
+  height: 5px;
+  background: var(--gold-bright);
+  transform: rotate(45deg);
+  box-shadow: 0 0 4px rgba(232, 201, 119, 0.7);
+}
+.chants-rule-r {
+  background: linear-gradient(270deg, transparent, rgba(232, 201, 119, 0.75));
+}
+.chants-rule-r::after {
+  right: auto;
+  left: -2px;
+}
 .chants-label {
   font-family: 'Cinzel', serif;
   font-weight: 700;
   color: var(--gold-bright);
-  font-size: 14px;
-  letter-spacing: 0.4px;
+  font-size: 13px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  text-shadow: 0 0 8px rgba(232, 201, 119, 0.35), 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 .chants-hint {
   font-size: 10px;
   color: var(--muted-fg);
   text-align: center;
-  margin-bottom: 8px;
+  margin: 2px 0 10px;
   line-height: 1.3;
 }
+.chants-count {
+  display: inline-block;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  margin-right: 2px;
+  border-radius: 8px;
+  background: rgba(150, 100, 230, 0.35);
+  border: 1px solid rgba(200, 170, 255, 0.7);
+  color: #efe4ff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  box-shadow: 0 0 6px rgba(180, 140, 255, 0.45);
+}
 .chants-zone {
+  position: relative;
   flex: 1;
   display: flex;
   align-items: flex-start;
   justify-content: center;
   width: 100%;
 }
+/* A faint magic circle turning slowly behind the stack (ChantSigil). */
+.chants-sigil {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  width: 136px;
+  height: 136px;
+  translate: -50% 0;
+  pointer-events: none;
+  fill: none;
+  stroke: #c4a0ff;
+  stroke-width: 0.8;
+  opacity: 0.14;
+  transition: opacity 0.6s ease;
+}
+.chants-column.has-chants .chants-sigil {
+  opacity: 0.24;
+}
+.chants-sigil-dash {
+  stroke-dasharray: 2 3;
+}
+.chants-sigil-outer {
+  animation: chants-sigil-turn 90s linear infinite;
+}
+.chants-sigil-inner {
+  animation: chants-sigil-turn 60s linear infinite reverse;
+}
+@keyframes chants-sigil-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .chants-pile {
   position: relative;
+  z-index: 1;
   width: 115px;
+  transition: height 0.35s cubic-bezier(0.3, 1.2, 0.5, 1);
 }
-.chants-empty {
-  width: 115px;
-  height: 161px;
-  border: 2px dashed rgba(255, 255, 255, 0.22);
-  border-radius: 5px;
+/* Resolve order: a violet thread down the stack's left edge with a node per
+   card; the next to resolve (1, the newest) is the gold one. */
+.chants-spine {
+  position: absolute;
+  left: -9.5px;
+  width: 1px;
+  background: linear-gradient(180deg, rgba(196, 160, 255, 0.25), rgba(196, 160, 255, 0.7));
+  pointer-events: none;
+}
+.chants-order {
+  position: absolute;
+  left: -16px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
+  font-size: 9px;
+  font-weight: 700;
+  color: #e8dcff;
+  background: #261a3d;
+  border: 1px solid rgba(196, 160, 255, 0.6);
+  user-select: none;
+}
+.chants-order-next {
+  color: #1c1409;
+  background: linear-gradient(160deg, #fff1c4, #e8c977 55%, #b8903f);
+  border-color: #fff1c4;
+  animation: chants-next 2.2s ease-in-out infinite;
+}
+@keyframes chants-next {
+  0%,
+  100% {
+    box-shadow: 0 0 3px rgba(232, 201, 119, 0.6);
+  }
+  50% {
+    box-shadow: 0 0 9px 2px rgba(232, 201, 119, 0.9);
+  }
+}
+/* ChantsZone.tsx: the sigil ring that opens under a Chant as it settles
+   onto the stack (its flight in is landFlight.ts's, tinted violet). */
+.chant-land-ring {
+  position: fixed;
+  width: 90px;
+  height: 90px;
+  margin: -45px 0 0 -45px;
+  border-radius: 50%;
+  border: 2px solid rgba(214, 190, 255, 0.95);
+  box-shadow: 0 0 18px rgba(186, 140, 255, 0.85), inset 0 0 14px rgba(186, 140, 255, 0.6);
+  pointer-events: none;
+  z-index: 4999;
+  animation: chant-land-ring 0.75s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+.chant-land-ring::after {
+  content: '';
+  position: absolute;
+  inset: 10px;
+  border-radius: 50%;
+  border: 1px dashed rgba(246, 226, 166, 0.9);
+}
+@keyframes chant-land-ring {
+  from {
+    transform: scale(0.3) rotate(0deg);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.9) rotate(90deg);
+    opacity: 0;
+  }
+}
+/* The empty stack: a card-shaped slot with gold corner brackets, a violet
+   wash and a small turning glyph. */
+.chants-empty {
+  position: relative;
+  width: 115px;
+  height: 161px;
+  border: 1px solid rgba(196, 160, 255, 0.28);
+  border-radius: 6px;
+  background: radial-gradient(ellipse at 50% 42%, rgba(140, 90, 220, 0.16), rgba(20, 14, 34, 0.4) 72%);
+  box-shadow: inset 0 0 18px rgba(120, 80, 200, 0.2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
   font-size: 10px;
-  color: rgba(255, 255, 255, 0.4);
+  letter-spacing: 0.3px;
+  line-height: 1.35;
+  color: rgba(220, 205, 255, 0.6);
   text-align: center;
-  padding: 8px;
+  padding: 10px;
+}
+.chants-empty-corner {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border: 0 solid rgba(232, 201, 119, 0.75);
+}
+.chants-empty-tl {
+  top: -1px;
+  left: -1px;
+  border-top-width: 1.5px;
+  border-left-width: 1.5px;
+  border-top-left-radius: 6px;
+}
+.chants-empty-tr {
+  top: -1px;
+  right: -1px;
+  border-top-width: 1.5px;
+  border-right-width: 1.5px;
+  border-top-right-radius: 6px;
+}
+.chants-empty-bl {
+  bottom: -1px;
+  left: -1px;
+  border-bottom-width: 1.5px;
+  border-left-width: 1.5px;
+  border-bottom-left-radius: 6px;
+}
+.chants-empty-br {
+  bottom: -1px;
+  right: -1px;
+  border-bottom-width: 1.5px;
+  border-right-width: 1.5px;
+  border-bottom-right-radius: 6px;
+}
+.chants-empty-glyph {
+  width: 44px;
+  height: 44px;
+  fill: none;
+  stroke: rgba(206, 176, 255, 0.7);
+  stroke-width: 1;
+  filter: drop-shadow(0 0 4px rgba(180, 140, 255, 0.6));
+  animation: chants-sigil-turn 40s linear infinite;
+}
+.chants-empty-glyph-dash {
+  stroke-dasharray: 2 3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chants-column.has-chants::before,
+  .chants-sigil-outer,
+  .chants-sigil-inner,
+  .chants-order-next,
+  .chants-empty-glyph {
+    animation: none;
+  }
 }
 
 /* ---------- Sidebar ---------- */
@@ -1806,22 +3845,85 @@ button {
   filter: drop-shadow(0 10px 28px rgba(0, 0, 0, 0.65));
 }
 
+/* ---------- Chat / Log (ChatLog.tsx) ---------- */
 .chat-log {
+  --seat-p1: #e6c271;
+  --seat-p2: #8fbaf0;
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   min-height: 0;
   border: 1px solid var(--sidebar-border);
-  border-radius: 10px;
-  padding: 10px;
-  background: var(--sidebar-bg-2);
+  border-radius: 12px;
+  padding: 10px 10px 10px;
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba(209, 163, 82, 0.07), transparent 60%),
+    linear-gradient(180deg, #222328, #1c1d21);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+.chat-log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 .chat-log-title {
   font-family: 'Cinzel', serif;
   font-weight: 700;
-  letter-spacing: 0.3px;
-  margin-bottom: 8px;
+  font-size: 14px;
+  letter-spacing: 0.6px;
   color: var(--gold-bright);
+  text-shadow: 0 0 12px rgba(209, 163, 82, 0.25);
+}
+.chat-log-filter {
+  display: flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: #16171a;
+  border: 1px solid #2e3036;
+}
+.chat-log-filter button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: var(--muted-fg);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.chat-log-filter button:hover {
+  color: var(--sidebar-fg);
+}
+.chat-log-filter button.is-active {
+  background: linear-gradient(180deg, #34353c, #2a2b31);
+  color: var(--gold-bright);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+.chat-log-filter-count {
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: rgba(143, 186, 240, 0.2);
+  color: #b9d4f7;
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+}
+.chat-log-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  border-radius: 9px;
+  background: rgba(10, 11, 13, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.04);
 }
 .chat-log-body {
   flex: 1;
@@ -1829,30 +3931,230 @@ button {
   font-size: 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-right: 4px;
+  gap: 2px;
+  padding: 6px 4px 8px 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #3a3c43 transparent;
+  /* Older lines fade out under the top edge. */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
 }
-.chat-log-entry {
-  line-height: 1.35;
-  color: #d3d2d8;
-}
-.chat-log-time {
-  color: var(--muted-fg);
-}
-.chat-log-chat {
-  color: #a9c4ff;
+.chat-log-empty {
+  margin: auto;
+  padding: 16px;
+  text-align: center;
+  color: #6f7078;
   font-style: italic;
 }
-.chat-log-input {
+@keyframes log-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+/* An action line: icon, text, and a time stamp where the minute changes. */
+.log-entry {
+  --accent: #8d8e96;
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  align-items: start;
+  gap: 7px;
+  padding: 4px 6px 4px 4px;
+  border-radius: 6px;
+  line-height: 1.38;
+  color: #cfced5;
+  animation: log-in 0.28s ease-out both;
+  transition: background 0.12s ease;
+}
+.log-entry:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+.log-icon {
+  width: 16px;
+  height: 16px;
+  margin-top: 0.5px;
+  padding: 2px;
+  border-radius: 5px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-sizing: content-box;
+  transform: translateX(-1px);
+}
+.log-entry time,
+.log-chat-head time {
+  font-size: 10px;
+  color: #6c6d75;
+  font-variant-numeric: tabular-nums;
+  padding-top: 1px;
+  white-space: nowrap;
+}
+.log-cat-deck { --accent: #c9b88a; }
+.log-cat-roll { --accent: #7fb2ea; }
+.log-cat-health { --accent: #e0756a; }
+.log-cat-focus { --accent: #6fc2d6; }
+.log-cat-tap { --accent: #b7b1d6; }
+.log-cat-dust { --accent: #b9a582; }
+.log-cat-banish { --accent: #93c9ff; }
+.log-cat-chant { --accent: #b996ff; }
+.log-cat-move { --accent: #d1a352; }
+.log-cat-arrow { --accent: #e8c977; }
+.log-cat-pass { --accent: #8fd1a0; }
+.log-cat-roll .log-text {
+  color: #e3ecf8;
+}
+.log-name {
+  font-weight: 700;
+}
+.log-seat-p1.log-name { color: var(--seat-p1); }
+.log-seat-p2.log-name { color: var(--seat-p2); }
+/* Turn / game-start markers: a gold chip on a rule, the details beneath. */
+.log-marker {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 2px 4px;
+  animation: log-in 0.32s ease-out both;
+}
+.log-marker-rule {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(209, 163, 82, 0.55));
+}
+.log-marker-rule:last-of-type {
+  background: linear-gradient(90deg, rgba(209, 163, 82, 0.55), transparent);
+}
+.log-marker-chip {
+  font-family: 'Cinzel', serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: #f3dfaa;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(209, 163, 82, 0.55);
+  background: linear-gradient(180deg, rgba(209, 163, 82, 0.22), rgba(179, 135, 58, 0.1));
+  box-shadow: 0 0 10px rgba(209, 163, 82, 0.18);
+}
+.log-marker-sub {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: 11px;
+  color: #9e9fa8;
+}
+/* Chat: a speech bubble in the speaker's seat colour; yours on the right. */
+.log-chat {
+  --seat: #a9c4ff;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin: 4px 2px;
+  animation: log-in 0.28s ease-out both;
+}
+.log-chat.log-seat-p1 { --seat: var(--seat-p1); }
+.log-chat.log-seat-p2 { --seat: var(--seat-p2); }
+.log-chat-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+.log-chat-bubble {
+  max-width: 88%;
+  padding: 6px 10px;
+  border-radius: 4px 12px 12px 12px;
+  color: #eeedf2;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--seat) 15%, #24252b);
+  border: 1px solid color-mix(in srgb, var(--seat) 35%, transparent);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+.log-chat-mine {
+  align-items: flex-end;
+}
+.log-chat-mine .log-chat-head {
+  flex-direction: row-reverse;
+}
+.log-chat-mine .log-chat-bubble {
+  border-radius: 12px 4px 12px 12px;
+}
+.chat-log-jump {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(209, 163, 82, 0.6);
+  background: linear-gradient(180deg, #3a3020, #2a2318);
+  color: #f3dfaa;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  animation: log-in 0.2s ease-out both;
+}
+.chat-compose {
+  position: relative;
+  display: flex;
+  align-items: center;
   margin-top: 8px;
-  background: #26272c;
+}
+.chat-log-input {
+  flex: 1;
+  min-width: 0;
+  background: #17181b;
   border: 1px solid var(--sidebar-border);
   color: var(--sidebar-fg);
-  padding: 7px 10px;
-  border-radius: 7px;
+  padding: 8px 38px 8px 11px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.chat-log-input:focus {
+  border-color: rgba(209, 163, 82, 0.7);
+  box-shadow: 0 0 0 3px rgba(209, 163, 82, 0.14);
 }
 .chat-log-input::placeholder {
   color: #6c6d75;
+}
+.chat-send {
+  position: absolute;
+  right: 4px;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 7px;
+  background: linear-gradient(165deg, var(--gold-bright), var(--gold));
+  color: #241f1a;
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.12s ease, filter 0.15s ease;
+}
+.chat-send svg {
+  width: 15px;
+  height: 15px;
+}
+.chat-send:hover:not(:disabled) {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+.chat-send:disabled {
+  opacity: 0.25;
+  cursor: default;
+  filter: grayscale(1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .log-entry,
+  .log-marker,
+  .log-chat,
+  .chat-log-jump {
+    animation: none;
+  }
 }
 
 .match-info {
@@ -1884,30 +4186,108 @@ button {
   margin-left: 6px;
 }
 
-.button-bar {
+/* ---------- Button bar (ButtonBar.tsx) ---------- */
+.button-bar-wrap {
   flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+/* The hovered tile's name, in place of labels under each tile. */
+.button-bar-caption {
+  height: 14px;
+  text-align: right;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--gold-bright);
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.button-bar-caption.is-shown {
+  opacity: 0.9;
+  transform: none;
+}
+.button-bar {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
 }
-.button-bar button {
-  width: 38px;
-  height: 38px;
+.bar-group {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #141518;
+  border: 1px solid #2b2d32;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+.bar-group:empty {
+  display: none;
+}
+.bar-tile {
+  --role: #b9bac2;
+  position: relative;
+  width: 36px;
+  height: 36px;
   border-radius: 9px;
-  border: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-  transition: transform 0.1s ease, box-shadow 0.1s ease;
+  cursor: pointer;
+  color: var(--role);
+  border: 1px solid #3a3c43;
+  background:
+    radial-gradient(90% 70% at 50% 0%, color-mix(in srgb, var(--role) 14%, transparent), transparent 70%),
+    linear-gradient(180deg, #2c2d33, #1f2024);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 2px 4px rgba(0, 0, 0, 0.4);
+  transition: transform 0.12s ease, box-shadow 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 }
-.button-bar button:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
-}
-.button-bar svg {
+.bar-tile svg {
   width: 18px;
   height: 18px;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--role) 30%, transparent));
+}
+.bar-tile:hover:not(:disabled),
+.bar-tile:focus-visible {
+  outline: none;
+  transform: translateY(-1px);
+  color: color-mix(in srgb, var(--role) 70%, #fff);
+  border-color: color-mix(in srgb, var(--role) 70%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 1px color-mix(in srgb, var(--role) 25%, transparent),
+    0 4px 14px color-mix(in srgb, var(--role) 35%, transparent);
+}
+.bar-tile:active:not(:disabled) {
+  transform: translateY(1px) scale(0.96);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.5);
+}
+.bar-tile:disabled {
+  cursor: default;
+  opacity: 0.35;
+  filter: grayscale(0.7);
+}
+.bar-tile-gold { --role: #d9ad5c; }
+.bar-tile-green { --role: #6cc68a; }
+.bar-tile-blue { --role: #79b0ec; }
+.bar-tile-gray { --role: #b9bac2; }
+.bar-tile-red { --role: #e86a5c; }
+.bar-dice-roll {
+  display: flex;
+  animation: bar-dice-roll 0.6s cubic-bezier(0.2, 0.7, 0.3, 1.2);
+}
+@keyframes bar-dice-roll {
+  0% { transform: rotate(0deg) scale(1); }
+  40% { transform: rotate(250deg) scale(1.25); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar-dice-roll {
+    animation: none;
+  }
 }
 .btn-yellow {
   background: linear-gradient(165deg, var(--gold-bright), var(--gold));
@@ -1930,21 +4310,6 @@ button {
   color: #0a1a2e;
 }
 
-.new-turn-btn {
-  width: 100%;
-  padding: 11px;
-  margin-top: 8px;
-  margin-bottom: 6px;
-  background: linear-gradient(165deg, var(--gold-bright), var(--gold));
-  color: #241f1a;
-  border: none;
-  border-radius: 8px;
-  font-family: 'Cinzel', serif;
-  font-weight: 900;
-  font-size: 14px;
-  letter-spacing: 0.2px;
-  box-shadow: 0 4px 14px rgba(205, 169, 79, 0.25);
-}
 
 /* ---------- Context menu ---------- */
 .context-menu {
@@ -4138,4 +6503,1042 @@ button {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* ============================================================
+   Nexus Lord affinity auras (LordAura.tsx)
+   Back layers sit behind the card, front layers over its border; neither
+   takes pointer events. Both rotate with the card when it's exhausted.
+
+   Deliberately quiet: everything stays inside a thin band of --reach around
+   the border (the lord column also clips not far past the card), glows are
+   low and soft so they melt into the board, and rims sit at partial
+   opacity. --reach follows the board scale (--bs). Loops are long, and
+   layers within an aura use periods that don't divide each other, so the
+   combined motion rarely repeats.
+   ============================================================ */
+@property --aura-a {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.lord-aura {
+  --reach: calc(8px * var(--bs, 1));
+  position: relative;
+  isolation: isolate;
+}
+.lord-aura-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: transform 0.42s cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+.lord-aura-back {
+  z-index: -1;
+}
+.lord-aura-front {
+  z-index: 2;
+}
+.lord-aura-exhausted .lord-aura-fx {
+  transform: rotate(90deg);
+}
+.lord-aura-fx > * {
+  position: absolute;
+}
+/* A soft light hugging the card, fully faded by about --reach. */
+.aura-glow {
+  inset: 0;
+  border-radius: 6px;
+}
+/* A ring exactly on the card's border: a gradient masked down to a thin frame. */
+.aura-ring {
+  inset: -1.5px;
+  border-radius: 6.5px;
+  padding: 1.5px;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+@keyframes aura-spin {
+  to {
+    --aura-a: 360deg;
+  }
+}
+.aura-drifter {
+  width: calc(3px * var(--sz, 1) * var(--bs, 1));
+  height: calc(3px * var(--sz, 1) * var(--bs, 1));
+  translate: -50% -50%;
+  animation-name: aura-drift;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+@keyframes aura-drift {
+  0% {
+    transform: translate(0, 0) rotate(0deg) scale(0.4);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  55% {
+    opacity: 0.6;
+  }
+  100% {
+    transform: translate(calc(var(--dx) * var(--reach)), calc(var(--dy) * var(--reach))) rotate(var(--rot)) scale(1);
+    opacity: 0;
+  }
+}
+
+/* ---------- Primal: alive, green and brown ---------- */
+.primal-glow {
+  box-shadow: 0 0 var(--reach) rgba(80, 150, 80, 0.34);
+}
+/* Sap running round the rim, green through bark-brown. */
+.primal-sap {
+  opacity: 0.6;
+  background: conic-gradient(
+    from var(--aura-a),
+    rgba(63, 166, 94, 0.4),
+    #8ff0a8 10%,
+    rgba(120, 90, 50, 0.5) 24%,
+    #b08a50 36%,
+    rgba(63, 166, 94, 0.4) 50%,
+    #b6f5a0 63%,
+    rgba(110, 80, 45, 0.5) 78%,
+    #9a7444 89%,
+    rgba(63, 166, 94, 0.4)
+  );
+  animation: aura-spin 26s linear infinite;
+}
+.primal-vine {
+  width: calc(34% * var(--vs, 1));
+  aspect-ratio: 1;
+  left: 0;
+  top: 0;
+  opacity: 0.88;
+  /* SVG's (10,10) is the card corner: 10/70 of the vine box. */
+  translate: -14.3% -14.3%;
+}
+.primal-vine-tr {
+  left: auto;
+  right: 0;
+  translate: 14.3% -14.3%;
+  transform: scaleX(-1);
+}
+.primal-vine-bl {
+  top: auto;
+  bottom: 0;
+  translate: -14.3% 14.3%;
+  transform: scaleY(-1);
+}
+.primal-vine-br {
+  left: auto;
+  top: auto;
+  right: 0;
+  bottom: 0;
+  translate: 14.3% 14.3%;
+  transform: scale(-1, -1);
+}
+/* Each vine's sway period/phase is set inline (LordAura.tsx). */
+.primal-vine svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform-origin: 14.3% 14.3%;
+  animation: vine-sway 8s ease-in-out infinite;
+  filter: drop-shadow(0 0 1.5px rgba(110, 160, 90, 0.45));
+}
+@keyframes vine-sway {
+  0%,
+  100% {
+    transform: rotate(-2.5deg);
+  }
+  35% {
+    transform: rotate(1.5deg);
+  }
+  60% {
+    transform: rotate(2.8deg);
+  }
+}
+.vine-stem {
+  fill: none;
+  stroke: #7d6238;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-dasharray: 90;
+  stroke-dashoffset: 90;
+  animation: vine-grow 1.6s ease-out 0.2s forwards;
+}
+@keyframes vine-grow {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.vine-leaf {
+  stroke: rgba(210, 235, 170, 0.6);
+  stroke-width: 0.4;
+  animation: vine-leaf-in 0.6s ease-out both;
+}
+@keyframes vine-leaf-in {
+  from {
+    opacity: 0;
+  }
+}
+.vine-bud {
+  fill: #b5d36a;
+}
+.primal-spore {
+  border-radius: 50%;
+  background: radial-gradient(circle, #f2ffb0 0%, #9be86a 55%, transparent 75%);
+  box-shadow: 0 0 3px rgba(170, 240, 110, 0.45);
+}
+.primal-spore-tan {
+  background: radial-gradient(circle, #f4e6bf 0%, #c49a5e 55%, transparent 75%);
+  box-shadow: 0 0 3px rgba(200, 160, 100, 0.45);
+}
+.primal-leaf {
+  width: calc(6px * var(--sz, 1) * var(--bs, 1));
+  height: calc(3.4px * var(--sz, 1) * var(--bs, 1));
+  border-radius: 0 100% 0 100%;
+}
+.primal-leaf-green {
+  background: linear-gradient(135deg, #7fdc8a, #2f8a4a);
+}
+.primal-leaf-moss {
+  background: linear-gradient(135deg, #a9c86a, #55702c);
+}
+.primal-leaf-brown {
+  background: linear-gradient(135deg, #c39a62, #6e5030);
+}
+.primal-leaf-bark {
+  background: linear-gradient(135deg, #9a7a4c, #5a4024);
+}
+
+/* ---------- Corruption: smouldering smoke rising off the frame ---------- */
+.corruption-gloom {
+  box-shadow: 0 0 var(--reach) rgba(60, 10, 90, 0.6);
+}
+/* A low red heat under the smoke, swelling and dying unevenly. */
+.corruption-smoulder {
+  box-shadow: 0 0 var(--reach) rgba(190, 40, 18, 0.6);
+  opacity: 0.3;
+  animation: corruption-smoulder 13.7s ease-in-out infinite;
+}
+@keyframes corruption-smoulder {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  18% {
+    opacity: 0.65;
+  }
+  27% {
+    opacity: 0.35;
+  }
+  46% {
+    opacity: 0.8;
+  }
+  61% {
+    opacity: 0.25;
+  }
+  83% {
+    opacity: 0.6;
+  }
+}
+.smoke-defs {
+  position: absolute;
+}
+/* A thin smoky haze clinging to the frame, with a few dull-red patches
+   (churned by the turbulence filter on .smoke-band, see LordAura.tsx). */
+.smoke-band {
+  inset: calc(var(--reach) * -0.6);
+  opacity: 0.7;
+}
+.smoke-band-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--reach);
+  padding: calc(var(--reach) * 0.9);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  background: conic-gradient(
+    rgba(120, 80, 160, 0.75),
+    rgba(20, 2, 32, 0.85) 9%,
+    rgba(120, 28, 24, 0.55) 15%,
+    rgba(90, 50, 130, 0.3) 20%,
+    rgba(130, 90, 170, 0.75) 30%,
+    rgba(40, 8, 60, 0.85) 42%,
+    rgba(110, 70, 150, 0.35) 55%,
+    rgba(140, 100, 180, 0.75) 64%,
+    rgba(130, 30, 22, 0.5) 71%,
+    rgba(20, 2, 32, 0.85) 78%,
+    rgba(100, 60, 140, 0.35) 89%,
+    rgba(120, 80, 160, 0.75)
+  );
+}
+/* Puffs rising straight up along the frame, swaying a little; the
+   container's turbulence filter frays them into wisps. */
+.smoke-rise {
+  inset: 0;
+}
+.smoke-rise-front {
+  opacity: 0.45;
+}
+.smoke-puff {
+  position: absolute;
+  width: calc(var(--reach) * 1.8 * var(--w, 1));
+  height: calc(var(--reach) * 3 * var(--w, 1));
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(170, 130, 210, 0.8), rgba(100, 60, 140, 0.45) 45%, rgba(40, 10, 60, 0) 70%);
+  animation-name: smoke-rise;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.smoke-puff-dark {
+  background: radial-gradient(ellipse, rgba(18, 2, 28, 0.8), rgba(40, 10, 60, 0.4) 45%, rgba(20, 4, 30, 0) 70%);
+}
+/* Smoke lit red from below by the fire under it. */
+.smoke-puff-ember {
+  background: radial-gradient(ellipse, rgba(225, 70, 30, 0.8), rgba(130, 24, 30, 0.48) 45%, rgba(40, 6, 20, 0) 70%);
+}
+/* Cracks of red-hot fire under the smoke (FireCracks in LordAura.tsx): a
+   molten core in a red glow, each crack flaring and dying back on its own
+   long cycle (fire-crack-flare) while flickering fast (fire-crack-flicker).
+   Card-space units: 1 ≈ 1.5px on a typical board. */
+.fire-cracks-wrap {
+  inset: 0;
+}
+.fire-cracks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+/* Three cycles per crack, none dividing another: flare (10.5–20s), flicker
+   (~1.5–2.7s) and creep (15–26s) — a slow lift and settle, rising a little
+   (fire climbs) and drifting a touch outward and sideways. Lengths here are
+   card-space units (SVG user units). */
+.fire-crack {
+  opacity: 0.45;
+  animation-name: fire-crack-flare, fire-crack-flicker, fire-crack-creep;
+  animation-timing-function: ease-in-out, steps(1, end), ease-in-out;
+  animation-iteration-count: infinite, infinite, infinite;
+}
+/* Each crack's fire also runs along its fissure and recedes (from one end
+   or the other, --g), on a fourth cycle (7.5–13.5s). pathLength is 100. */
+.fire-crack path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 100 100;
+  animation: fire-crack-grow var(--grow-dur, 6s) ease-in-out var(--grow-delay, 0s) infinite;
+}
+@keyframes fire-crack-creep {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  35% {
+    transform: translate(calc(var(--ox) * 0.6px + var(--sx) * 0.6px), calc(var(--oy) * 0.6px - 1.4px));
+  }
+  70% {
+    transform: translate(calc(var(--ox) * -0.2px - var(--sx) * 0.4px), calc(var(--oy) * -0.2px - 0.5px));
+  }
+}
+@keyframes fire-crack-grow {
+  0%,
+  100% {
+    stroke-dashoffset: calc(var(--g) * 30);
+  }
+  40% {
+    stroke-dashoffset: 0;
+  }
+  65% {
+    stroke-dashoffset: calc(var(--g) * 10);
+  }
+}
+/* Heat bleeding into the smoke round the crack. */
+.fire-crack-heat {
+  stroke: rgba(210, 34, 12, 0.5);
+  stroke-width: 4.5;
+  filter: blur(2px);
+}
+.fire-crack-glow {
+  stroke: rgba(255, 44, 12, 0.9);
+  stroke-width: 1.6;
+  filter: blur(0.7px);
+}
+.fire-crack-core {
+  stroke: #ff561a;
+  stroke-width: 0.6;
+}
+.fire-crack-hot {
+  stroke: #ffc583;
+  stroke-width: 0.22;
+}
+@keyframes fire-crack-flare {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.85;
+  }
+  17% {
+    opacity: 0.5;
+  }
+  27% {
+    opacity: 1;
+  }
+  41% {
+    opacity: 0.6;
+  }
+  52% {
+    opacity: 0.15;
+  }
+  63% {
+    opacity: 0;
+  }
+}
+@keyframes fire-crack-flicker {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  23% {
+    filter: brightness(0.7);
+  }
+  41% {
+    filter: brightness(1.25);
+  }
+  58% {
+    filter: brightness(0.85);
+  }
+  79% {
+    filter: brightness(1.15);
+  }
+}
+@keyframes smoke-rise {
+  0% {
+    transform: translate(0, 0) scale(0.55);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  55% {
+    transform: translate(calc(var(--sway) * var(--reach)), calc(var(--rise) * var(--reach) * -0.55)) scale(1);
+  }
+  100% {
+    transform: translate(calc(var(--sway) * var(--reach) * -0.4), calc(var(--rise) * var(--reach) * -1)) scale(1.35);
+    opacity: 0;
+  }
+}
+/* Embers: tiny points of heat drifting up in the smoke, guttering. */
+.corruption-ember {
+  width: calc(2.6px * var(--sz, 1) * var(--bs, 1));
+  height: calc(2.6px * var(--sz, 1) * var(--bs, 1));
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffd2a0 0%, #ff6a30 50%, #b0201a 100%);
+  box-shadow: 0 0 3px 1px rgba(255, 80, 30, 0.75);
+  animation-name: ember-rise, ember-gutter;
+  animation-timing-function: ease-out, ease-in-out;
+  animation-iteration-count: infinite, infinite;
+}
+@keyframes ember-rise {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  70% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate(calc(var(--sway) * var(--reach)), calc(var(--rise) * var(--reach) * -1));
+    opacity: 0;
+  }
+}
+@keyframes ember-gutter {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  30% {
+    filter: brightness(0.45);
+  }
+  45% {
+    filter: brightness(1.35);
+  }
+  72% {
+    filter: brightness(0.65);
+  }
+}
+/* Rot creeping in from the border. */
+.corruption-rot {
+  inset: 0;
+  border-radius: 6px;
+  box-shadow: inset 0 0 10px 1px rgba(30, 0, 45, 0.6), inset 0 0 2px 1px rgba(150, 70, 220, 0.4);
+  animation: corruption-rot 11.3s ease-in-out infinite;
+}
+@keyframes corruption-rot {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  40% {
+    opacity: 0.9;
+  }
+  70% {
+    opacity: 0.65;
+  }
+}
+/* A thin rim that gutters like failing light. */
+.corruption-rim {
+  background: linear-gradient(180deg, rgba(170, 90, 255, 0.6), rgba(70, 20, 110, 0.7) 50%, rgba(170, 90, 255, 0.5));
+  animation: corruption-gutter 9.7s steps(1, end) infinite;
+}
+@keyframes corruption-gutter {
+  0% {
+    opacity: 0.7;
+  }
+  6% {
+    opacity: 0.25;
+  }
+  7% {
+    opacity: 0.65;
+  }
+  21% {
+    opacity: 0.5;
+  }
+  33% {
+    opacity: 0.1;
+  }
+  34% {
+    opacity: 0.6;
+  }
+  52% {
+    opacity: 0.75;
+  }
+  64% {
+    opacity: 0.4;
+  }
+  65% {
+    opacity: 0.7;
+  }
+  81% {
+    opacity: 0.35;
+  }
+  92% {
+    opacity: 0.6;
+  }
+}
+.corruption-drip {
+  top: 100%;
+  width: calc(3px * var(--bs, 1));
+  height: calc(6px * var(--bs, 1));
+  translate: -50% 0;
+  border-radius: 50% 50% 50% 50% / 30% 30% 70% 70%;
+  background: linear-gradient(180deg, rgba(90, 30, 130, 0.8), #1a0326);
+  transform-origin: top center;
+  animation-name: corruption-drip;
+  animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+  animation-iteration-count: infinite;
+}
+@keyframes corruption-drip {
+  0% {
+    transform: translateY(-3px) scaleY(0.2);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  55% {
+    transform: translateY(0) scaleY(1.4);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(var(--reach)) scaleY(0.8);
+    opacity: 0;
+  }
+}
+
+/* ---------- Chaos: electric, in the card frame's purple and pink ---------- */
+.lord-aura-chaos {
+  --reach: calc(9.5px * var(--bs, 1));
+}
+.chaos-flicker {
+  box-shadow: 0 0 var(--reach) rgba(190, 70, 230, 0.45);
+  animation: chaos-flicker 3.7s linear infinite;
+}
+@keyframes chaos-flicker {
+  0%,
+  100% {
+    opacity: 0.6;
+  }
+  4% {
+    opacity: 1;
+  }
+  5% {
+    opacity: 0.45;
+  }
+  7% {
+    opacity: 0.9;
+  }
+  23% {
+    opacity: 0.7;
+  }
+  38% {
+    opacity: 0.65;
+  }
+  40% {
+    opacity: 1;
+  }
+  42% {
+    opacity: 0.55;
+  }
+  61% {
+    opacity: 0.8;
+  }
+  77% {
+    opacity: 0.6;
+  }
+  78% {
+    opacity: 0.95;
+  }
+  80% {
+    opacity: 0.6;
+  }
+}
+.chaos-rim {
+  opacity: 0.7;
+  background: linear-gradient(135deg, #e07aff, #8a2be2 30%, #ff6fc8 52%, #6a1fb0 76%, #f08cff);
+  animation: chaos-rim 5.3s linear infinite;
+}
+@keyframes chaos-rim {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  6% {
+    filter: brightness(1.45);
+  }
+  8% {
+    filter: brightness(1);
+  }
+  31% {
+    filter: brightness(1.3);
+  }
+  33% {
+    filter: brightness(1);
+  }
+  58% {
+    filter: brightness(1.4);
+  }
+  59% {
+    filter: brightness(1.05);
+  }
+  61% {
+    filter: brightness(1.3);
+  }
+  63% {
+    filter: brightness(1);
+  }
+  86% {
+    filter: brightness(1.25);
+  }
+  88% {
+    filter: brightness(1);
+  }
+}
+.chaos-lightning {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.chaos-arc {
+  opacity: 0;
+  animation-name: chaos-zap;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.chaos-arc polyline {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.chaos-lightning {
+  opacity: 0.7;
+}
+.chaos-arc-glow {
+  stroke: rgba(225, 90, 235, 0.5);
+  stroke-width: 3;
+  filter: blur(1.2px);
+}
+.chaos-arc-core {
+  stroke: #fff0fd;
+  stroke-width: 1;
+}
+@keyframes chaos-zap {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  2% {
+    opacity: 1;
+  }
+  4% {
+    opacity: 0.2;
+  }
+  6% {
+    opacity: 1;
+  }
+  9% {
+    opacity: 0.6;
+  }
+  11% {
+    opacity: 0;
+  }
+}
+.chaos-spark {
+  width: calc(7px * var(--bs, 1));
+  height: 2px;
+  translate: -50% -50%;
+  border-radius: 1px;
+  background: linear-gradient(90deg, rgba(230, 90, 220, 0), #ffe8fb);
+  box-shadow: 0 0 3px rgba(235, 100, 225, 0.7);
+  rotate: var(--ang);
+  opacity: 0;
+  animation-name: chaos-spark;
+  animation-timing-function: cubic-bezier(0.1, 0.8, 0.3, 1);
+  animation-iteration-count: infinite;
+}
+/* `rotate` turns the spark to point outward, so it travels along its own x axis. */
+@keyframes chaos-spark {
+  0% {
+    transform: translateX(0);
+    opacity: 0.75;
+  }
+  10% {
+    transform: translateX(var(--reach));
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(var(--reach));
+    opacity: 0;
+  }
+}
+
+/* ---------- Arcane: a spell written round the card ---------- */
+.arcane-glow {
+  box-shadow: 0 0 var(--reach) rgba(63, 142, 214, 0.32);
+}
+.arcane-rim {
+  background: linear-gradient(160deg, #9fd4ff, #3f8ed6 40%, #b8e0ff 60%, #3f8ed6);
+  opacity: 0.5;
+}
+.arcane-inscription {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.arcane-inscription path {
+  fill: none;
+}
+.arcane-rail {
+  stroke: rgba(150, 205, 255, 0.3);
+  stroke-width: 0.3;
+}
+/* Irregular dashes read as a line of glyphs; sliding the dash offset makes
+   the script flow (slowly) round the card. */
+.arcane-script {
+  stroke: rgba(169, 216, 255, 0.6);
+  stroke-width: 1.4;
+  stroke-dasharray: 2 1.4 0.7 1.4 4 1.4 1 2.8 1.4 1.4 0.7 1.4 2.8 2 0.7 3.5 2 1.4 0.7 1.4 1.4 4;
+  filter: drop-shadow(0 0 1px rgba(110, 185, 255, 0.6));
+  animation: arcane-script-flow 140s linear infinite;
+}
+.arcane-script-fine {
+  stroke: rgba(230, 244, 255, 0.45);
+  stroke-width: 0.4;
+  stroke-dasharray: 0.7 2 1.4 1.4 0.7 4 2 1.4 0.7 2.8 1.4 3.5;
+  animation-duration: 95s;
+  animation-direction: reverse;
+}
+@keyframes arcane-script-flow {
+  to {
+    stroke-dashoffset: -1000;
+  }
+}
+
+/* The searching thread — a fine silver string running through the blue
+   script along its own circuit-trace route of straight runs and
+   right-angle jogs (ARCANE_THREAD in LordAura.tsx).
+   One 30s cycle: it drifts, overshoots and doubles back, and locks onto
+   the top-right (14–17.5%), bottom-left (53–56.5%) and top-left (82–85.5%)
+   corners, passing the bottom-right (37%) without stopping. The lock offsets
+   (186, 680, 979) are measured on the seeded circuit route. Positions are
+   in pathLength units (1000 = once round). Every layer's dash pattern puts
+   the bright point at 10–18 of its 1000-unit cycle, so at a keyframe offset
+   of (corner − 14) it sits on that corner; the tail layers run back from
+   there (wrapping round the end of the pattern), each shorter and brighter
+   than the last, which tapers the thread. Butt caps: a round cap would draw
+   a dot on the head's zero-length lead-in dash. */
+.arcane-thread {
+  opacity: 0.9;
+  filter: drop-shadow(0 0 0.8px rgba(230, 238, 248, 0.8));
+}
+.arcane-thread path {
+  stroke: #e9eef5;
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+  animation: arcane-trace 30s infinite;
+  animation-timing-function: ease-in-out;
+}
+.arcane-thread-tail {
+  stroke-width: 0.22;
+  stroke-opacity: 0.3;
+  stroke-dasharray: 18 852 130 0;
+}
+.arcane-thread-body {
+  stroke-width: 0.3;
+  stroke-opacity: 0.4;
+  stroke-dasharray: 18 912 70 0;
+}
+.arcane-thread-neck {
+  stroke-width: 0.38;
+  stroke-opacity: 0.55;
+  stroke-dasharray: 18 957 25 0;
+}
+.arcane-thread-head {
+  stroke: #ffffff;
+  stroke-width: 0.5;
+  stroke-dasharray: 0 10 8 982;
+}
+@keyframes arcane-trace {
+  0% { stroke-dashoffset: 0; }
+  9% { stroke-dashoffset: -205; }
+  12% { stroke-dashoffset: -170; }
+  14% { stroke-dashoffset: -186; }
+  17.5% { stroke-dashoffset: -186; }
+  26% { stroke-dashoffset: -330; }
+  29% { stroke-dashoffset: -310; }
+  37% { stroke-dashoffset: -470; }
+  45% { stroke-dashoffset: -560; }
+  48% { stroke-dashoffset: -540; }
+  53% { stroke-dashoffset: -680; }
+  56.5% { stroke-dashoffset: -680; }
+  65% { stroke-dashoffset: -800; }
+  69% { stroke-dashoffset: -860; }
+  72% { stroke-dashoffset: -840; }
+  82% { stroke-dashoffset: -979; }
+  85.5% { stroke-dashoffset: -979; }
+  100% { stroke-dashoffset: -1000; }
+}
+/* The lock: the frame's rails and its corner/side diamonds flash pale blue. */
+.arcane-lock {
+  opacity: 0;
+  filter: drop-shadow(0 0 2px rgba(150, 210, 255, 0.95));
+  animation: arcane-lock-flash 30s linear infinite;
+}
+.arcane-lock path {
+  stroke: #b8e2ff;
+  stroke-width: 0.5;
+}
+.arcane-lock path:nth-child(n + 3) {
+  fill: rgba(184, 226, 255, 0.85);
+  stroke: none;
+}
+@keyframes arcane-lock-flash {
+  0%, 14%, 18.5%, 53%, 57.5%, 82%, 86.5%, 100% { opacity: 0; }
+  14.6%, 53.6%, 82.6% { opacity: 0.85; }
+}
+/* Small magic circles turning (slowly) on each corner, tucked behind the
+   card; each flares when the tracer locks onto its corner. */
+.arcane-sigil {
+  width: calc(var(--reach) * 2.2);
+  height: calc(var(--reach) * 2.2);
+  overflow: visible;
+  translate: -50% -50%;
+  opacity: 0.55;
+  filter: drop-shadow(0 0 1.5px rgba(110, 185, 255, 0.7));
+}
+.arcane-sigil-tl {
+  left: 0;
+  top: 0;
+}
+.arcane-sigil-tr {
+  left: 100%;
+  top: 0;
+}
+.arcane-sigil-bl {
+  left: 0;
+  top: 100%;
+}
+.arcane-sigil-br {
+  left: 100%;
+  top: 100%;
+}
+.sigil-line {
+  fill: none;
+  stroke: #a9d8ff;
+  stroke-width: 1.2;
+}
+.sigil-dashed {
+  stroke-dasharray: 2.5 2;
+  stroke-width: 0.9;
+}
+.sigil-outer {
+  animation: sigil-turn 60s linear infinite;
+}
+.sigil-inner {
+  animation: sigil-turn 41s linear infinite reverse;
+}
+@keyframes sigil-turn {
+  to {
+    rotate: 360deg;
+  }
+}
+.sigil-flash {
+  fill: rgba(170, 220, 255, 0.35);
+  stroke: #d8efff;
+  stroke-width: 1.5;
+  opacity: 0;
+  animation: 30s linear infinite;
+}
+.arcane-sigil-tr .sigil-flash { animation-name: sigil-flash-tr; }
+.arcane-sigil-bl .sigil-flash { animation-name: sigil-flash-bl; }
+.arcane-sigil-tl .sigil-flash { animation-name: sigil-flash-tl; }
+.arcane-sigil-br .sigil-flash { animation-name: sigil-flash-br; }
+@keyframes sigil-flash-tr {
+  0%, 14%, 19%, 100% { opacity: 0; }
+  14.6% { opacity: 1; }
+}
+@keyframes sigil-flash-bl {
+  0%, 53%, 58%, 100% { opacity: 0; }
+  53.6% { opacity: 1; }
+}
+@keyframes sigil-flash-tl {
+  0%, 82%, 87%, 100% { opacity: 0; }
+  82.6% { opacity: 1; }
+}
+/* Passed over, not locked: just a flicker. */
+@keyframes sigil-flash-br {
+  0%, 36.5%, 38.5%, 100% { opacity: 0; }
+  37.2% { opacity: 0.35; }
+}
+
+/* ---------- Divinity: radiant ---------- */
+/* Short rays fanning out just past the border, faded to nothing by the
+   edge of the band; the gradient's angle turns (slowly), not the box, so
+   the fade stays square to the card. */
+.divinity-rays {
+  inset: calc(var(--reach) * -1.2);
+  border-radius: calc(var(--reach) * 1.2);
+  background: repeating-conic-gradient(from var(--aura-a), rgba(255, 220, 130, 0.4) 0deg 3deg, transparent 3deg 11deg);
+  -webkit-mask:
+    linear-gradient(to right, transparent, #000 calc(var(--reach) * 1.1), #000 calc(100% - var(--reach) * 1.1), transparent),
+    linear-gradient(to bottom, transparent, #000 calc(var(--reach) * 1.1), #000 calc(100% - var(--reach) * 1.1), transparent);
+  -webkit-mask-composite: source-in;
+  mask:
+    linear-gradient(to right, transparent, #000 calc(var(--reach) * 1.1), #000 calc(100% - var(--reach) * 1.1), transparent),
+    linear-gradient(to bottom, transparent, #000 calc(var(--reach) * 1.1), #000 calc(100% - var(--reach) * 1.1), transparent);
+  mask-composite: intersect;
+  animation:
+    aura-spin 160s linear infinite,
+    divinity-rays-breathe 13s ease-in-out infinite;
+}
+@keyframes divinity-rays-breathe {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  40% {
+    opacity: 0.85;
+  }
+  70% {
+    opacity: 0.65;
+  }
+}
+.divinity-halo {
+  box-shadow: 0 0 var(--reach) rgba(230, 190, 70, 0.42);
+}
+.divinity-shimmer {
+  opacity: 0.75;
+  background: conic-gradient(
+    from var(--aura-a),
+    #b8902e,
+    #f3d97e 15%,
+    #fff3c4 22%,
+    #f3d97e 29%,
+    #b8902e 45%,
+    #e6c25a 70%,
+    #b8902e
+  );
+  animation: aura-spin 23s linear infinite;
+}
+/* Gold four-point sparkles. */
+.divinity-mote {
+  width: calc(7px * var(--sz, 1) * var(--bs, 1));
+  height: calc(7px * var(--sz, 1) * var(--bs, 1));
+  background:
+    radial-gradient(circle, #fff1b8 0 1px, #ffcf4a 1.6px, transparent 2.3px),
+    linear-gradient(90deg, transparent 44%, rgba(255, 200, 70, 0.9) 50%, transparent 56%),
+    linear-gradient(0deg, transparent 44%, rgba(255, 200, 70, 0.9) 50%, transparent 56%);
+  filter: drop-shadow(0 0 1.5px rgba(255, 180, 40, 0.8));
+}
+/* Fine gold dust between the sparkles. */
+.divinity-dust {
+  width: calc(2px * var(--sz, 1) * var(--bs, 1));
+  height: calc(2px * var(--sz, 1) * var(--bs, 1));
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff0b0 0%, #e8b83a 70%, transparent 100%);
+  box-shadow: 0 0 3px rgba(255, 195, 60, 0.8);
+}
+
+/* ---------- Prismatic ---------- */
+.prismatic-glow {
+  box-shadow: 0 0 var(--reach) rgba(214, 63, 156, 0.38);
+  animation: prismatic-hue 23s linear infinite;
+}
+.prismatic-rim {
+  opacity: 0.7;
+  background: conic-gradient(from var(--aura-a), #ff5e7e, #ffb84d, #f6ff6b, #5effa0, #5ec8ff, #9d6bff, #ff5e7e);
+  animation: aura-spin 17s linear infinite;
+}
+@keyframes prismatic-hue {
+  to {
+    filter: hue-rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lord-aura-fx *,
+  .lord-aura-fx *::before,
+  .lord-aura-fx *::after {
+    animation: none !important;
+  }
+  .aura-drifter,
+  .smoke-puff,
+  .corruption-ember,
+  .corruption-drip,
+  .chaos-spark,
+  .chaos-lightning,
+  .arcane-thread path,
+  .arcane-lock,
+  .sigil-flash {
+    display: none;
+  }
+  .vine-stem {
+    stroke-dashoffset: 0;
+  }
 }

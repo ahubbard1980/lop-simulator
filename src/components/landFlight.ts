@@ -1,0 +1,260 @@
+import { useLayoutEffect, type RefObject } from 'react';
+import { useGameStore } from '../engine/store';
+import type { CardInstance } from '../engine/types';
+
+// Playing a card onto the field (or the Leyline row): instead of popping
+// into its slot, the card is picked up where it was let go (or where it sat
+// before, for plays that weren't a drag — e.g. the opponent's, online),
+// drifts a little to the right as it grows slightly, as if lifted off the
+// table, then glides down into its slot and settles with a soft gold ring.
+//
+// The card's old element (or the drag ghost) is only on screen until React
+// re-renders, so a single store subscription notes where each arriving card
+// was — the store notifies subscribers synchronously, before the re-render —
+// and the zone that then renders the card flies it in from there.
+//
+// The Chants stack (ChantsZone.tsx) uses the same flight — flyCardIn — with
+// its own violet landing, and the Dustrealm and Banished piles (PileZone.tsx,
+// usePileArrivals) with theirs (pileFx.ts).
+
+/**
+ * The zones whose arrivals fly in, each with where it renders its cards
+ * (skipped when looking for where a card came from). Moves within one
+ * group — field ⇄ Leyline row — aren't arrivals.
+ */
+const ZONES: Record<string, string> = {
+  field: '.field-zone, .leyline-row-zone',
+  leylineRow: '.field-zone, .leyline-row-zone',
+  dustrealm: '.pile-zone-dustrealm',
+  banished: '.pile-zone-banished',
+};
+/** The drift out (lifting, growing a little, sliding right), then the glide down into the slot. */
+const DRIFT_MS = 330;
+const DROP_MS = 600;
+/** Where an arriving card was: its centre on screen, its drawn width and its tilt there (degrees). */
+export interface Source {
+  x: number;
+  y: number;
+  width: number;
+  tilt: number;
+}
+const sources = new Map<string, Source>();
+let subscribed = false;
+
+export function prefersReducedMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
+
+/** How far an element is turned on screen right now, in degrees: its own rotation plus its ancestors' (mid-transition values included). */
+function screenTilt(el: Element | null): number {
+  let deg = 0;
+  for (let e = el; e && e !== document.body; e = e.parentElement) {
+    const t = getComputedStyle(e).transform;
+    if (t && t !== 'none') {
+      const m = new DOMMatrix(t);
+      deg += (Math.atan2(m.b, m.a) * 180) / Math.PI;
+    }
+  }
+  return deg;
+}
+
+/**
+ * Where a card is on screen right now — the drag ghost if it's mid-drop,
+ * else its element outside `arriving` (the zone it's joining, already
+ * rendering it there or about to) — how wide it's drawn there, and how it's
+ * turned. A tilted card (the hand fan) has a bounding box wider than itself:
+ * a w×h card turned by θ at scale a spans a(w|cosθ| + h|sinθ|) across,
+ * which gives a back.
+ */
+export function currentSource(cardId: string, arriving: string): Source | null {
+  const els = Array.from(document.querySelectorAll<HTMLElement>(`[data-card-id="${CSS.escape(cardId)}"]`));
+  const el = els.find((e) => e.closest('.drag-overlay-wrap')) ?? els.find((e) => !e.closest(`${arriving}, .preview-pane, .lord-zoom`));
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  if (!r.width || !r.height || !w || !h) return null;
+  const tilt = screenTilt(el);
+  const rad = (tilt * Math.PI) / 180;
+  const a = r.width / (w * Math.abs(Math.cos(rad)) + h * Math.abs(Math.sin(rad))) || 1;
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, width: a * w, tilt };
+}
+
+function ensureSubscribed() {
+  if (subscribed) return;
+  subscribed = true;
+  useGameStore.subscribe((st, prev) => {
+    const cur = st.state?.cards;
+    const old = prev.state?.cards;
+    if (!cur || !old || cur === old) return;
+    Object.values(cur).forEach((c) => {
+      const was = old[c.id];
+      const arriving = ZONES[c.zone];
+      if (!arriving || !was || ZONES[was.zone] === arriving) return;
+      const src = currentSource(c.id, arriving);
+      if (src) sources.set(c.id, src);
+    });
+  });
+}
+
+/**
+ * Two legs, on a fixed-position copy of the card while the real one waits
+ * hidden: the drift out from where it was, then — measuring the slot only
+ * now, since the row re-fits itself around the new card (and an empty row
+ * hasn't been measured at all yet) — the glide down into it.
+ *
+ * `tint` adds a coloured glow to the copy's shadow while it flies; `tone`
+ * is a filter it takes on as it lifts and keeps down to the slot, given as
+ * [the same functions at no effect, at full effect] so the two blend;
+ * `onLand` replaces the default settle (a squash and a soft gold ring) once
+ * the real card is back.
+ */
+export function flyCardIn(
+  target: HTMLElement,
+  from: Source,
+  delay: number,
+  opts: { tint?: string; tone?: [string, string]; onLand?: (target: HTMLElement) => void } = {},
+) {
+  const w = target.offsetWidth;
+  const h = target.offsetHeight;
+  if (!w || !h) return;
+  // The card's own turn in its slot — creatures enter exhausted (90°), the
+  // opponent's cards read upside down (180°). The copy starts at the tilt it
+  // had where it came from, straightens as it lifts, and takes this turn on
+  // the way down, so it visibly lands and tips over rather than starting sideways.
+  const turn = screenTilt(target.parentElement) + Number(/rotate\((-?[\d.]+)deg\)/.exec(target.style.transform || '')?.[1] ?? 0);
+  // Go the short way round (e.g. a 180° card coming from a -5° slot).
+  const start = from.tilt + 360 * Math.round((turn - from.tilt) / 360);
+  const fx = from.x;
+  const fy = from.y;
+
+  const ghost = target.cloneNode(true) as HTMLElement;
+  ghost.classList.remove('card-land');
+  ghost.classList.add('card-play-flight');
+  Object.assign(ghost.style, {
+    position: 'fixed',
+    left: `${fx - w / 2}px`,
+    top: `${fy - h / 2}px`,
+    width: `${w}px`,
+    height: `${h}px`,
+    margin: '0',
+    zIndex: '5000',
+    pointerEvents: 'none',
+    transition: 'none',
+  });
+  document.body.appendChild(ghost);
+  // The real card waits, hidden. This flight replaces its own CSS drop-in
+  // (.card-land and its ripple), so those are run to their end now, while
+  // it's out of sight. Finished, they stay finished — the class is still
+  // there, so nothing restarts them (toggling a class to suppress them did:
+  // taking it off replayed the whole drop-in after the card had landed).
+  target.getAnimations({ subtree: true }).forEach((a) => {
+    if (a instanceof CSSAnimation && (a.animationName === 'card-land' || a.animationName === 'card-land-ripple')) a.finish();
+  });
+  target.style.visibility = 'hidden';
+
+  // The card as it was drawn where it came from (drag ghost, hand slot).
+  const s0 = from.width / w || 1;
+  const bs = parseFloat(getComputedStyle(target).getPropertyValue('--bs')) || 1;
+  const drift = 26 * bs;
+  const lift = 10 * bs;
+  const tf = (x: number, y: number, s: number, r: number) => `translate(${x}px, ${y}px) scale(${s}) rotate(${r}deg)`;
+  const tint = opts.tint ? ` ${opts.tint}` : '';
+  const [toneOff, toneOn] = opts.tone ? [`${opts.tone[0]} `, `${opts.tone[1]} `] : ['', ''];
+  // Lifted: straightened — to its final turn if that's only a nudge away, else upright, to tip over as it drops.
+  const liftTurn = Math.abs(turn - start) <= 45 ? turn : Math.round(start / 90) * 90;
+  const lifted = { transform: tf(drift, -lift, s0 * 1.14, liftTurn), filter: `${toneOn}brightness(1.12) drop-shadow(0 22px 24px rgba(0,0,0,0.55))${tint}` };
+  ghost.animate(
+    [
+      { transform: tf(0, 0, s0, start), filter: `${toneOff}brightness(1) drop-shadow(0 6px 10px rgba(0,0,0,0.45))${tint}`, offset: 0 },
+      { ...lifted, offset: 1 },
+    ],
+    { duration: DRIFT_MS, delay, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)', fill: 'both' },
+  );
+
+  let landed = false;
+  const land = () => {
+    if (landed) return;
+    landed = true;
+    ghost.remove();
+    target.style.visibility = '';
+    if (!target.isConnected) return;
+    // Settles with a touch of weight, then a soft gold ring (unless the zone has its own).
+    target.animate([{ scale: '0.975' }, { scale: '1.01' }, { scale: '1' }], { duration: 320, easing: 'ease-out' });
+    if (opts.onLand) return opts.onLand(target);
+    target.animate(
+      [
+        { boxShadow: '0 0 0 2px rgba(246, 226, 166, 0.9), 0 0 18px 4px rgba(232, 201, 119, 0.55)', offset: 0 },
+        { boxShadow: '0 0 0 14px rgba(232, 201, 119, 0), 0 0 0 0 rgba(232, 201, 119, 0)', offset: 1 },
+      ],
+      { duration: 800, easing: 'ease-out' },
+    );
+  };
+  window.setTimeout(() => {
+    if (!target.isConnected) return land();
+    const to = target.getBoundingClientRect();
+    if (!to.width) return land();
+    const k = Math.sqrt((to.width * to.height) / (w * h)) || 1;
+    const tx = to.left + to.width / 2 - fx;
+    const ty = to.top + to.height / 2 - fy;
+    const drop = ghost.animate(
+      [
+        { ...lifted, offset: 0, easing: 'cubic-bezier(0.55, 0, 0.3, 1)' },
+        { transform: tf(tx, ty - 3 * bs, k * 1.025, turn), filter: `${toneOn}brightness(1.05) drop-shadow(0 6px 8px rgba(0,0,0,0.45))${tint}`, offset: 0.8, easing: 'ease-out' },
+        { transform: tf(tx, ty, k, turn), filter: `${toneOn}brightness(1) drop-shadow(0 2px 4px rgba(0,0,0,0.4))${tint}`, offset: 1 },
+      ],
+      { duration: DROP_MS, fill: 'both' },
+    );
+    drop.onfinish = land;
+    drop.oncancel = land;
+    // Animation events only fire on rendered frames; a timer still runs in a
+    // background tab, so the real card always comes back.
+    window.setTimeout(land, DROP_MS + 150);
+  }, delay + DRIFT_MS);
+}
+
+/** Flies cards that just arrived in this zone in from where they were (see the comment at the top). */
+export function useLandFlights(containerRef: RefObject<HTMLElement | null>, cards: CardInstance[]) {
+  ensureSubscribed();
+  useLayoutEffect(() => {
+    const root = containerRef.current;
+    if (!root || sources.size === 0) return;
+    let n = 0;
+    cards.forEach((c) => {
+      const from = sources.get(c.id);
+      if (!from) return;
+      sources.delete(c.id);
+      if (prefersReducedMotion()) return;
+      const el = root.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(c.id)}"]`);
+      if (el) flyCardIn(el, from, n++ * 90);
+    });
+  }, [cards, containerRef]);
+}
+
+/**
+ * A pile (Dustrealm, Banished) only shows its top card: every card that just
+ * arrived has its source used up here, and only the one now on top flies in.
+ */
+export function usePileArrivals(
+  containerRef: RefObject<HTMLElement | null>,
+  cards: CardInstance[],
+  topId: string | undefined,
+  opts: Parameters<typeof flyCardIn>[3],
+) {
+  ensureSubscribed();
+  useLayoutEffect(() => {
+    const root = containerRef.current;
+    if (!root || sources.size === 0) return;
+    let from: Source | undefined;
+    cards.forEach((c) => {
+      const src = sources.get(c.id);
+      if (!src) return;
+      sources.delete(c.id);
+      if (c.id === topId) from = src;
+    });
+    if (!from || !topId || !opts || prefersReducedMotion()) return;
+    const el = root.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(topId)}"]`);
+    if (el) flyCardIn(el, from, 0, opts);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cards, topId, containerRef]);
+}

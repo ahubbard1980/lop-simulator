@@ -5,6 +5,8 @@ import { ZoneCorners } from './ZoneCorners';
 import { zoneDropId } from './dnd';
 import { useGameStore } from '../engine/store';
 import { useFitScale } from './useFitScale';
+import { useLandFlights } from './landFlight';
+import { BOARD_CARD_W, CARD_RATIO, LEYLINE_STACK_DX, LEYLINE_STACK_DY, boardCardScale, useBoardLayout } from './boardScale';
 
 interface LeylineRowProps {
   player: PlayerId;
@@ -56,31 +58,42 @@ export function LeylineRow({ player, cards, viewer, isOpponent, pendingPaymentLe
     dispatch({ type: 'TAP_CARD', player: viewer, cardId: card.id, exhausted: !card.exhausted });
   };
 
-  // A column with a lot of duplicate leylines fans out wide (41px per
-  // extra copy) — enough duplicate-heavy columns used to wrap onto a
+  // A column with a lot of duplicate leylines fans out wide (LEYLINE_STACK_DX
+  // per extra copy) — enough duplicate-heavy columns used to wrap onto a
   // second line and get clipped by this zone's fixed height. Shrinking
   // the whole row to fit on one line instead keeps every leyline visible.
   const { containerRef, contentRef, scale } = useFitScale<HTMLDivElement, HTMLDivElement>([columns.length]);
+  useLandFlights(containerRef, cards);
+  const { s } = useBoardLayout();
+  const cardScale = boardCardScale('leyline', s);
+  const cardW = BOARD_CARD_W.leyline * s;
+  const cardH = cardW * CARD_RATIO;
+  const dx = LEYLINE_STACK_DX * s;
+  const dy = LEYLINE_STACK_DY * s;
 
   return (
     <DroppableZone id={zoneDropId(player, 'leylineRow')} className="leyline-row-zone">
       <ZoneCorners />
       <div ref={containerRef} className="leyline-row-measure">
-        <div ref={contentRef} className="leyline-row" style={{ transform: `scale(${scale})` }}>
-          {columns.map((column, colIndex) => (
+        <div ref={contentRef} className="leyline-row" style={{ transform: `scale(${scale})`, gap: 10 * s }}>
+          {columns.map((column) => (
+            // Keyed by the stack's first card, not its position: a new stack
+            // inserted earlier in the row would otherwise shift every later
+            // stack's key and remount (and re-animate) cards that never moved.
             <div
-              key={colIndex}
+              key={column[0].id}
               className="leyline-stack"
-              style={{ width: 115 + (column.length - 1) * 41, height: 161 + (column.length - 1) * 16 }}
+              style={{ width: cardW + (column.length - 1) * dx, height: cardH + (column.length - 1) * dy }}
             >
               {column.map((card, i) => (
                 <DraggableCard
                   key={card.id}
                   card={card}
                   size="md"
+                  scale={cardScale}
                   flipped180={isOpponent}
-                  className={`leyline-card${pendingPaymentLeylineIds?.has(card.id) ? ' leyline-pending-payment' : ''}`}
-                  style={{ position: 'absolute', left: i * 41, top: i * 16, zIndex: i }}
+                  className={`leyline-card card-land${pendingPaymentLeylineIds?.has(card.id) ? ' leyline-pending-payment' : ''}`}
+                  style={{ position: 'absolute', left: i * dx, top: i * dy, zIndex: i }}
                   onClick={toggleTap(card)}
                   viewer={viewer}
                   // Basic Leylines (no rarity emblem) are just plain "Channel

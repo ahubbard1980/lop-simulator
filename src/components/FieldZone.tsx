@@ -5,6 +5,8 @@ import { ZoneCorners } from './ZoneCorners';
 import { zoneDropId } from './dnd';
 import { useGameStore } from '../engine/store';
 import { useFitScale } from './useFitScale';
+import { boardCardScale, useBoardLayout } from './boardScale';
+import { useLandFlights } from './landFlight';
 
 interface FieldZoneProps {
   player: PlayerId;
@@ -79,25 +81,40 @@ export function FieldZone({ player, cards, viewer, isOpponent }: FieldZoneProps)
   // clipped by field-zone's overflow:hidden. Shrinking the whole row to
   // fit on one line instead keeps every card visible and clickable.
   const { containerRef, contentRef, scale } = useFitScale<HTMLDivElement, HTMLDivElement>([hosts.length]);
+  useLandFlights(containerRef, cards);
+  const { s } = useBoardLayout();
+  const cardScale = boardCardScale('field', s);
+  const sigilScale = cardScale; // 'sm' scaled by the same factor as the host card
 
   return (
     <DroppableZone id={zoneDropId(player, 'field')} className="field-zone" data={{ isFieldZone: true }}>
       <ZoneCorners />
       <div ref={containerRef} className="field-zone-measure">
-        <div ref={contentRef} className="field-row-flow" style={{ transform: `scale(${scale})` }}>
+        <div ref={contentRef} className="field-row-flow" style={{ transform: `scale(${scale})`, gap: 18 * s }}>
           {hosts.map((card) => {
             const attachments = attachmentsByHost.get(card.id) ?? [];
             return (
               <div key={card.id} className="field-card-wrap">
-                <DraggableCard card={card} size="md" dropTarget flipped180={isOpponent} onClick={toggleTap(card)} viewer={viewer} arrowButton />
+                <DraggableCard
+                  card={card}
+                  size="md"
+                  scale={cardScale}
+                  className="card-land"
+                  dropTarget
+                  flipped180={isOpponent}
+                  onClick={toggleTap(card)}
+                  viewer={viewer}
+                  arrowButton
+                />
                 {attachments.map((sig, i) => (
                   <DraggableCard
                     key={sig.id}
                     card={sig}
                     size="sm"
+                    scale={sigilScale}
                     flipped180={isOpponent}
-                    className="attached-sigil"
-                    style={{ position: 'absolute', top: -16, right: -16 - i * 14, zIndex: 5 + i }}
+                    className="attached-sigil card-land"
+                    style={{ position: 'absolute', top: -16 * cardScale, right: (-16 - i * 14) * cardScale, zIndex: 5 + i }}
                     viewer={viewer}
                   />
                 ))}

@@ -86,6 +86,11 @@ export interface PlayerState {
   health: number;
   focus: number;
   resonance: number;
+  /** The opening-hand mulligan (see MulliganWindow.tsx): 'pending' while the
+   * player is still deciding which cards to keep, 'done' once they've kept
+   * or mulliganed. Absent for a player who has none to make (Goldfish's
+   * cardless opponent) and in states from before mulligans existed. */
+  mulligan?: 'pending' | 'done';
 }
 
 export interface LogEntry {

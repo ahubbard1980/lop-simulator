@@ -7,6 +7,7 @@ import { OnlineSetup } from './components/OnlineSetup';
 import { DeckPicker } from './components/DeckPicker';
 import { SiteHeader } from './components/SiteHeader';
 import { ZoneCorners } from './components/ZoneCorners';
+import { LordAuraFit } from './components/LordAura';
 import type { Affinity } from './data/affinities';
 import { AFFINITIES } from './data/affinities';
 import { getNexusLordOptions as lordOptionsFor } from './data/cardPools';
@@ -64,7 +65,12 @@ function LordPicker({ label, affinity, value, onChange }: LordPickerProps) {
             className={`lord-picker-option${o.name === value ? ' active' : ''}`}
             onClick={() => onChange(o.name)}
           >
-            {o.imageUrl && <img src={o.imageUrl} alt={o.name} draggable={false} loading="lazy" />}
+            {o.imageUrl && (
+              // The same living border the Lord wears in play (LordAura).
+              <LordAuraFit affinity={affinity} className="lord-picker-art">
+                <img src={o.imageUrl} alt={o.name} draggable={false} loading="lazy" />
+              </LordAuraFit>
+            )}
             <span>{o.name}</span>
           </button>
         ))}
@@ -171,6 +177,7 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
       ? lordOptionsFor(selectedDeck.affinity).find((o) => o.name === selectedDeck.nexusLordName)
       : null;
   const heroLord = deckLord ?? lordOptionsFor(p1Affinity).find((o) => o.name === p1LordName) ?? lordOptionsFor(p1Affinity)[0];
+  const heroAffinity = (deckLord ? selectedDeck?.affinity : p1Affinity) ?? undefined;
 
   return (
     <div className="setup-page-bg">
@@ -189,29 +196,26 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
         }}
       >
         <div className="setup-hero-glow" />
-        {heroLord?.imageUrl && <img key={heroLord.name} src={heroLord.imageUrl} alt={heroLord.name} draggable={false} />}
         {heroLord?.imageUrl && (
-          <>
-            {/* Foil/glare are masked with the card's own art so the sheen is
-                clipped to the card's rendered silhouette (same `contain`
-                sizing as the <img> above it), instead of spilling into the
-                empty letterbox space above/below a portrait card. */}
-            <div
-              key={`foil-${heroLord.name}`}
-              className="setup-hero-foil"
-              style={{ WebkitMaskImage: `url("${heroLord.imageUrl}")`, maskImage: `url("${heroLord.imageUrl}")` }}
-            />
-            <div
-              key={`glare-${heroLord.name}`}
-              className="setup-hero-glare"
-              style={{ WebkitMaskImage: `url("${heroLord.imageUrl}")`, maskImage: `url("${heroLord.imageUrl}")` }}
-            />
-          </>
+          // The card itself, in a box exactly its size (see .setup-hero-card),
+          // wearing the same treatment as the Lord in play: its affinity's
+          // living border (LordAura) and the thin black edge of its in-game face.
+          <div key={heroLord.name} className="setup-hero-card">
+            <LordAuraFit affinity={heroAffinity}>
+              <img className="setup-hero-art" src={heroLord.imageUrl} alt={heroLord.name} draggable={false} />
+              {/* Foil/glare are masked with the card's own art so the sheen is
+                  clipped to the card's silhouette. */}
+              <div
+                className="setup-hero-foil"
+                style={{ WebkitMaskImage: `url("${heroLord.imageUrl}")`, maskImage: `url("${heroLord.imageUrl}")` }}
+              />
+              <div
+                className="setup-hero-glare"
+                style={{ WebkitMaskImage: `url("${heroLord.imageUrl}")`, maskImage: `url("${heroLord.imageUrl}")` }}
+              />
+            </LordAuraFit>
+          </div>
         )}
-        {/* Ornate frame nested inside the hero panel, matching the mockup's
-            trading-card-style border around the art specifically (distinct
-            from the outer .setup-screen frame above). */}
-        <div className="setup-hero-frame" />
         <div className="setup-hero-caption">
           {heroLord?.name}
           <img className="setup-hero-caption-divider" src="/ornaments/divider-diamond.png" alt="" />

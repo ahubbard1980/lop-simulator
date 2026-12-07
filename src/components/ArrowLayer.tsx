@@ -19,22 +19,122 @@ function targetPoint(rect: DOMRect) {
 // arc instead of a straight line, closer to a hand-drawn "pointing at"
 // gesture. A quadratic Bezier through that one control point is the
 // simplest curve that still has a well-defined end tangent for the
-// arrowhead marker to orient against.
+// arrowhead to orient against.
 const CURVE_RATIO = 0.22;
 const CURVE_MAX = 90;
 
-function curvedPath(x1: number, y1: number, x2: number, y2: number): string {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
+/** Arrowhead length and half-width, px. */
+const HEAD_LEN = 17;
+const HEAD_HALF_W = 8.5;
+/** The body's half-width at its tail and where it meets the head, px. */
+const TAIL_HALF_W = 0.6;
+const NECK_HALF_W = 2.6;
+
+type Pt = { x: number; y: number };
+
+interface ArrowGeometry {
+  /** The centre line, tail to the head's base — the flowing light and hit target ride this. */
+  spine: string;
+  /** The tapered body as a filled outline. */
+  body: string;
+  head: string;
+  from: Pt;
+  to: Pt;
+}
+
+/**
+ * The arrow as shapes: a quadratic curve bowed to one side, drawn as a
+ * ribbon that swells from a fine tail to the neck (so it reads as thrown
+ * from the source and driving into the target), capped with a notched
+ * arrowhead aligned to the curve's end tangent.
+ */
+function arrowGeometry(from: Pt, to: Pt): ArrowGeometry {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
   const dist = Math.hypot(dx, dy) || 1;
   const bow = Math.min(dist * CURVE_RATIO, CURVE_MAX);
-  const midX = (x1 + x2) / 2;
-  const midY = (y1 + y2) / 2;
-  const px = -dy / dist;
-  const py = dx / dist;
-  const cx = midX + px * bow;
-  const cy = midY + py * bow;
-  return `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`;
+  const c = { x: (from.x + to.x) / 2 + (-dy / dist) * bow, y: (from.y + to.y) / 2 + (dx / dist) * bow };
+  const at = (t: number): Pt => ({
+    x: (1 - t) * (1 - t) * from.x + 2 * (1 - t) * t * c.x + t * t * to.x,
+    y: (1 - t) * (1 - t) * from.y + 2 * (1 - t) * t * c.y + t * t * to.y,
+  });
+
+  // Sample the curve and walk back HEAD_LEN from the tip to find the neck.
+  const N = 48;
+  const pts = Array.from({ length: N + 1 }, (_, i) => at(i / N));
+  const lens = [0];
+  for (let i = 1; i <= N; i++) lens.push(lens[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  const total = lens[N];
+  const neckLen = Math.max(total * 0.35, total - HEAD_LEN);
+  let k = N;
+  while (k > 0 && lens[k] > neckLen) k--;
+  const body = pts.slice(0, k + 1);
+  const neck = body[body.length - 1];
+
+  // Ribbon outline: offset each sample along its normal by the tapered width.
+  const left: string[] = [];
+  const right: string[] = [];
+  body.forEach((p, i) => {
+    const a = body[Math.max(0, i - 1)];
+    const b = body[Math.min(body.length - 1, i + 1)];
+    const tl = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const nx = -(b.y - a.y) / tl;
+    const ny = (b.x - a.x) / tl;
+    const u = lens[i] / (neckLen || 1);
+    const w = TAIL_HALF_W + (NECK_HALF_W - TAIL_HALF_W) * u * u;
+    left.push(`${(p.x + nx * w).toFixed(1)} ${(p.y + ny * w).toFixed(1)}`);
+    right.push(`${(p.x - nx * w).toFixed(1)} ${(p.y - ny * w).toFixed(1)}`);
+  });
+  const bodyD = `M ${left.join(' L ')} L ${right.reverse().join(' L ')} Z`;
+
+  // Head: tip on the target, wings either side of the neck, notched base.
+  const hx = to.x - neck.x;
+  const hy = to.y - neck.y;
+  const hl = Math.hypot(hx, hy) || 1;
+  const ux = hx / hl;
+  const uy = hy / hl;
+  const nx = -uy;
+  const ny = ux;
+  const baseX = to.x - ux * HEAD_LEN;
+  const baseY = to.y - uy * HEAD_LEN;
+  const notchX = to.x - ux * HEAD_LEN * 0.68;
+  const notchY = to.y - uy * HEAD_LEN * 0.68;
+  const f = (n: number) => n.toFixed(1);
+  const head = [
+    `M ${f(to.x)} ${f(to.y)}`,
+    `L ${f(baseX + nx * HEAD_HALF_W)} ${f(baseY + ny * HEAD_HALF_W)}`,
+    `L ${f(notchX)} ${f(notchY)}`,
+    `L ${f(baseX - nx * HEAD_HALF_W)} ${f(baseY - ny * HEAD_HALF_W)}`,
+    'Z',
+  ].join(' ');
+
+  return { spine: `M ${body.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' L ')}`, body: bodyD, head, from, to };
+}
+
+/** One arrow's drawing: glow, tapered body, travelling light, head, source anchor and (if placed) a target reticle. */
+function ArrowShape({ g, gradId, draft = false }: { g: ArrowGeometry; gradId: string; draft?: boolean }) {
+  return (
+    <>
+      <defs>
+        <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1={g.from.x} y1={g.from.y} x2={g.to.x} y2={g.to.y}>
+          <stop offset="0" stopColor="#e8c977" stopOpacity="0.35" />
+          <stop offset="0.6" stopColor="#e8c977" stopOpacity="0.9" />
+          <stop offset="1" stopColor="#fff1c4" />
+        </linearGradient>
+      </defs>
+      <path d={g.spine} className="arrow-glow" />
+      <path d={g.body} className="arrow-body" fill={`url(#${gradId})`} />
+      <path d={g.spine} className={`arrow-flow${draft ? ' arrow-flow-draft' : ''}`} />
+      <path d={g.head} className="arrow-head" />
+      <circle cx={g.from.x} cy={g.from.y} r={3.2} className="arrow-anchor" />
+      {!draft && (
+        <g className="arrow-reticle" transform={`translate(${g.to.x.toFixed(1)} ${g.to.y.toFixed(1)})`}>
+          <circle r={15} className="arrow-reticle-ring" />
+          <circle r={15} className="arrow-reticle-pulse" />
+        </g>
+      )}
+    </>
+  );
 }
 
 // Renders every persisted targeting/blocking arrow (see reducer.ts's
@@ -84,38 +184,31 @@ export function ArrowLayer() {
 
   if (!state) return null;
 
-  const paths = arrows
+  const shapes = arrows
     .map((arrow) => {
       const from = rects[arrow.fromCardId];
       const to = rects[arrow.toCardId];
       if (!from || !to) return null;
-      const s = sourcePoint(from);
-      const t = targetPoint(to);
-      return { id: arrow.id, d: curvedPath(s.x, s.y, t.x, t.y) };
+      return { id: arrow.id, g: arrowGeometry(sourcePoint(from), targetPoint(to)) };
     })
-    .filter((p): p is { id: string; d: string } => !!p);
+    .filter((p): p is { id: string; g: ArrowGeometry } => !!p);
 
   const draftFrom = arrowDraft ? rects[arrowDraft.fromCardId] : null;
-  const draftD = draftFrom ? curvedPath(sourcePoint(draftFrom).x, sourcePoint(draftFrom).y, arrowDraft!.x, arrowDraft!.y) : null;
+  const draftG = draftFrom && arrowDraft ? arrowGeometry(sourcePoint(draftFrom), { x: arrowDraft.x, y: arrowDraft.y }) : null;
 
   return (
     <svg className="arrow-layer">
-      <defs>
-        <marker id="arrow-head" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-          <path d="M0 0.5 L10 5 L0 9.5 L2.5 5 z" fill="var(--gold-bright)" />
-        </marker>
-      </defs>
-      {paths.map((p) => (
-        <g
-          key={p.id}
-          className="arrow-line-group"
-          onClick={() => dispatch({ type: 'REMOVE_ARROW', player: activeViewer, arrowId: p.id })}
-        >
-          <path d={p.d} className="arrow-hit" />
-          <path d={p.d} className="arrow-line" markerEnd="url(#arrow-head)" />
+      {shapes.map(({ id, g }) => (
+        <g key={id} className="arrow-line-group" onClick={() => dispatch({ type: 'REMOVE_ARROW', player: activeViewer, arrowId: id })}>
+          <path d={g.spine} className="arrow-hit" />
+          <ArrowShape g={g} gradId={`arrow-grad-${id}`} />
         </g>
       ))}
-      {draftD && <path d={draftD} className="arrow-draft-line" />}
+      {draftG && (
+        <g className="arrow-draft">
+          <ArrowShape g={draftG} gradId="arrow-grad-draft" draft />
+        </g>
+      )}
     </svg>
   );
 }

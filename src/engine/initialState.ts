@@ -165,8 +165,8 @@ export function buildInitialStateFromCardLists(opts: {
 
   return {
     players: {
-      p1: { id: 'p1', name: opts.p1Name, health: 20, focus: 0, resonance: 0 },
-      p2: { id: 'p2', name: opts.p2Name, health: 20, focus: 0, resonance: 0 },
+      p1: { id: 'p1', name: opts.p1Name, health: 20, focus: 0, resonance: 0, mulligan: 'pending' },
+      p2: { id: 'p2', name: opts.p2Name, health: 20, focus: 0, resonance: 0, mulligan: 'pending' },
     },
     cards,
     turn: 1,
@@ -204,7 +204,7 @@ export function buildInitialState(opts: { p1Name: string; p1Affinity: Affinity; 
 
   return {
     players: {
-      p1: { id: 'p1', name: opts.p1Name, health: 20, focus: 0, resonance: 0 },
+      p1: { id: 'p1', name: opts.p1Name, health: 20, focus: 0, resonance: 0, mulligan: 'pending' },
       p2: { id: 'p2', name: 'Opponent', health: 20, focus: 0, resonance: 0 },
     },
     cards,
@@ -245,7 +245,7 @@ export function buildGoldfishStateFromDeck(opts: {
 
   return {
     players: {
-      p1: { id: 'p1', name: opts.p1Name, health: 20, focus: 0, resonance: 0 },
+      p1: { id: 'p1', name: opts.p1Name, health: 20, focus: 0, resonance: 0, mulligan: 'pending' },
       p2: { id: 'p2', name: 'Opponent', health: 20, focus: 0, resonance: 0 },
     },
     cards,

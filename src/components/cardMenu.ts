@@ -22,8 +22,10 @@ export function buildCardMenuItems(card: CardInstance, viewer: PlayerId, dispatc
 
   const items: ContextMenuItem[] = [
     {
-      label: 'Put in play',
-      onClick: () => dispatch({ ...base, type: 'MOVE_CARD', cardId: card.id, toZone: 'field', toOwner: card.owner }),
+      // A Chant is played onto the shared Chants stack, not the field.
+      label: card.type === 'Chant' ? 'Play to Chants' : 'Put in play',
+      onClick: () =>
+        dispatch({ ...base, type: 'MOVE_CARD', cardId: card.id, toZone: card.type === 'Chant' ? 'chants' : 'field', toOwner: card.owner }),
     },
     {
       label: 'Move to hand',

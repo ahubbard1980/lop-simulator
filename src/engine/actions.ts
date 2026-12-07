@@ -44,6 +44,11 @@ export type Action = BaseAction &
     | { type: 'ROLL_DICE'; sides: number }
     | { type: 'CREATE_ARROW'; fromCardId: string; toCardId: string }
     | { type: 'REMOVE_ARROW'; arrowId: string }
+    // The opening-hand mulligan: put `cardIds` (from the player's own hand)
+    // on the bottom of their deck in that order, draw that many, and finish
+    // their mulligan. KEEP_HAND finishes it keeping every card.
+    | { type: 'MULLIGAN'; cardIds: string[] }
+    | { type: 'KEEP_HAND' }
   );
 
 // Plain Omit<Action, ...> collapses the discriminated union to its common

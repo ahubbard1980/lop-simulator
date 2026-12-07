@@ -1,9 +1,71 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useDndMonitor } from '@dnd-kit/core';
 import type { CardInstance, PlayerId } from '../engine/types';
 import { DraggableCard } from './DraggableCard';
 import { DroppableZone } from './DroppableZone';
 import { zoneDropId } from './dnd';
 import { useGameStore } from '../engine/store';
+import { BOARD_CARD_W, CARD_RATIO, boardCardScale, handHoverHeight, useBoardLayout } from './boardScale';
+import { handArrivals } from './handArrivals';
+
+/** Kept opening-hand cards (handArrivals) gliding from the mulligan window into their slots. */
+const ARRIVE_MS = 620;
+const ARRIVE_STAGGER_MS = 70;
+
+/**
+ * A card that was shown at `from` (screen px, upright) glides into its fan
+ * slot: a fixed-position copy travels while the real card waits hidden, and
+ * the slot is measured only when the copy sets off (after `delay`), at the
+ * slot's own tilt.
+ */
+function flyFromRect(inner: HTMLElement, slot: HTMLElement, from: DOMRect, delay: number) {
+  const w = inner.offsetWidth;
+  const h = inner.offsetHeight;
+  if (!w || !h) return;
+  const fx = from.left + from.width / 2;
+  const fy = from.top + from.height / 2;
+  const ghost = inner.cloneNode(true) as HTMLElement;
+  ghost.className = 'hand-draw-flight';
+  Object.assign(ghost.style, {
+    position: 'fixed',
+    left: `${fx - w / 2}px`,
+    top: `${fy - h / 2}px`,
+    width: `${w}px`,
+    height: `${h}px`,
+    margin: '0',
+    zIndex: '5000',
+    pointerEvents: 'none',
+    transform: `scale(${from.width / w})`,
+  });
+  document.body.appendChild(ghost);
+  inner.style.visibility = 'hidden';
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    ghost.remove();
+    inner.style.visibility = '';
+  };
+  window.setTimeout(() => {
+    if (!slot.isConnected) return finish();
+    const r = slot.getBoundingClientRect();
+    const tx = r.left + r.width / 2 - fx;
+    const ty = r.top + r.height / 2 - fy;
+    const tilt = Number(slot.dataset.rot ?? 0);
+    const anim = ghost.animate(
+      [
+        { transform: `translate(0px, 0px) rotate(0deg) scale(${from.width / w})`, filter: 'drop-shadow(0 10px 18px rgba(0,0,0,0.5))', offset: 0 },
+        { transform: `translate(${tx * 0.55}px, ${ty * 0.55 - 24}px) rotate(${tilt * 0.5}deg) scale(${(from.width / w + 1) / 2})`, offset: 0.5 },
+        { transform: `translate(${tx}px, ${ty}px) rotate(${tilt}deg) scale(1)`, filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.4))', offset: 1 },
+      ],
+      { duration: ARRIVE_MS, easing: 'cubic-bezier(0.45, 0, 0.25, 1)', fill: 'both' },
+    );
+    anim.onfinish = finish;
+    anim.oncancel = finish;
+    // Animation events wait for a rendered frame; a timer doesn't.
+    window.setTimeout(finish, ARRIVE_MS + 150);
+  }, delay);
+}
 
 interface HandProps {
   player: PlayerId;
@@ -15,20 +77,136 @@ interface HandProps {
 
 const MAX_HAND = 7;
 
-// Matches the shared 'md' size used elsewhere on the board (field/leyline/
-// piles) — kept as explicit constants (rather than dropping the style
-// override) since the slot's own centering math below also needs the width.
-const HAND_CARD_W = 115;
-const HAND_CARD_H = 161;
+// Fan geometry, all relative to the hand card's own size so the fan looks
+// the same at every board scale.
+/** Widest gap between neighboring card centers, as a fraction of card width. */
+const MAX_SPACING = 0.68;
+/** Most rotation per step out from the middle (deg), and the total it's capped at. */
+const MAX_ANGLE_STEP = 5;
+const MAX_TOTAL_ANGLE = 26;
+/** How far the outer cards drop below the middle ones (px per step², as a fraction of card height). */
+const ARC_DROP = 0.016;
+/** Top of the middle card, below the hand band's top edge (px at s = 1). */
+const REST_TOP = 8;
+/** Neighbors slide away from the hovered card by this much of a card width, fading with distance. */
+const NEIGHBOR_PUSH = [0, 0.42, 0.22, 0.1];
+/** Deck → hand flight: duration, and the stagger between cards drawn together. */
+const DRAW_MS = 680;
+const DRAW_STAGGER_MS = 110;
+/**
+ * A face-up draw (your own) is shown off on the way: the card flips over as
+ * it lifts off the deck to the middle of your side of the field, shown a
+ * little enlarged, holds there a moment, then drops into its slot. Timeline
+ * as fractions of SHOWCASE_MS — flip edge-on at FLIP_AT, arrive at
+ * ARRIVE_AT, leave at LEAVE_AT. Cards drawn together line up side by side.
+ */
+const SHOWCASE_MS = 1500;
+const SHOWCASE_STAGGER_MS = 150;
+const SHOWCASE_SCALE = 1.45;
+const FLIP_AT = 0.16;
+const ARRIVE_AT = 0.34;
+const LEAVE_AT = 0.64;
 
-// Target horizontal distance between adjacent card centers, as a fraction
-// of the card's own width — i.e. how much of each card stays visible
-// beside its right-hand neighbor. Actual spacing is capped by the
-// container width (see below), so a big hand still compresses to fit.
-const VISIBLE_FRACTION = 0.78;
+/**
+ * The showcase flight. A fixed-position copy of the drawn card travels in
+ * screen space (above everything, unaffected by the fan's rotation) while
+ * the real card waits hidden in its slot. Two legs: deck → flip → shown off
+ * → hold, then — measuring the slot only now, since the fan re-spaces
+ * itself around a new card — down into the slot at the slot's own tilt.
+ */
+function flyShowcase(o: {
+  inner: HTMLElement;
+  slot: HTMLElement;
+  from: { x: number; y: number; scale: number };
+  show: { x: number; y: number };
+  bs: number;
+  delay: number;
+  onFlip: () => void;
+}) {
+  const { inner, slot, from, show, bs, delay } = o;
+  const w = inner.offsetWidth;
+  const h = inner.offsetHeight;
+  const ghost = inner.cloneNode(true) as HTMLElement;
+  ghost.className = 'hand-draw-flight';
+  Object.assign(ghost.style, {
+    position: 'fixed',
+    left: `${from.x - w / 2}px`,
+    top: `${from.y - h / 2}px`,
+    width: `${w}px`,
+    height: `${h}px`,
+    margin: '0',
+    zIndex: '5000',
+    pointerEvents: 'none',
+  });
+  document.body.appendChild(ghost);
+  inner.style.visibility = 'hidden';
 
+  const t = (x: number, y: number, sc: number, ry: number, rz = 0) =>
+    `perspective(1100px) translate(${x}px, ${y}px) rotate(${rz}deg) scale(${sc}) rotateY(${ry}deg)`;
+  const sx = show.x - from.x;
+  const sy = show.y - from.y;
+  const mx = sx * 0.5;
+  const my = sy * 0.5 - 30 * bs;
+  const midScale = (from.scale + SHOWCASE_SCALE) / 2;
+  const lift = 6 * bs;
+  const leg1 = SHOWCASE_MS * LEAVE_AT;
+  const leg2 = SHOWCASE_MS - leg1;
+  const at = (x: number) => x / LEAVE_AT;
+  ghost.animate(
+    [
+      { transform: t(0, 0, from.scale, 0), offset: 0, easing: 'cubic-bezier(0.4, 0, 0.9, 0.6)' },
+      { transform: t(mx, my, midScale, 90), offset: at(FLIP_AT) },
+      { transform: t(mx, my, midScale, -90), offset: at(FLIP_AT) + 0.0001, easing: 'cubic-bezier(0.15, 0.5, 0.3, 1)' },
+      { transform: t(sx, sy, SHOWCASE_SCALE, 0), offset: at(ARRIVE_AT), easing: 'ease-in-out' },
+      { transform: t(sx, sy - lift, SHOWCASE_SCALE * 1.02, 0), offset: 1 },
+    ],
+    { duration: leg1, delay, fill: 'both' },
+  );
+  // At the edge-on point: flip the real card's state, then take the face
+  // (now rendered, though hidden, in the slot) for the copy.
+  window.setTimeout(() => {
+    o.onFlip();
+    window.setTimeout(() => ghost.replaceChildren(...Array.from((inner.cloneNode(true) as HTMLElement).childNodes)), 20);
+  }, delay + SHOWCASE_MS * FLIP_AT);
+
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    ghost.remove();
+    inner.style.visibility = '';
+  };
+  window.setTimeout(() => {
+    // Where the slot is now, and how it's tilted.
+    const r = inner.getBoundingClientRect();
+    const tx = r.left + r.width / 2 - from.x;
+    const ty = r.top + r.height / 2 - from.y;
+    const tilt = Number(slot.dataset.rot ?? 0);
+    const drop = ghost.animate(
+      [
+        { transform: t(sx, sy - lift, SHOWCASE_SCALE * 1.02, 0), offset: 0, easing: 'cubic-bezier(0.5, 0, 0.25, 1)' },
+        { transform: t(tx, ty, 1, 0, tilt), offset: 1 },
+      ],
+      { duration: leg2, fill: 'both' },
+    );
+    drop.onfinish = finish;
+    drop.oncancel = finish;
+    // Animation events wait for a rendered frame; a timer doesn't.
+    window.setTimeout(finish, leg2 + 150);
+  }, delay + leg1);
+}
+
+// The hand sits in a short band along the board's edge with most of each
+// card tucked past it — enough shows to recognize every card at a glance,
+// and the field gets the vertical room. Hovering a card lifts it fully into
+// view, straightens it, and enlarges it to a readable size; its neighbors
+// slide aside. Hover is decided from the pointer's horizontal position over
+// the band (nearest card center), not from whichever tilted card happens to
+// be painted on top — rotated, overlapping hit boxes are what made the old
+// fan unreliable to hover and click.
 export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
   const dispatch = useGameStore((s) => s.dispatch);
+  const layout = useBoardLayout();
   const over = cards.length > MAX_HAND;
 
   const toggleTap = (card: CardInstance) => (e: React.MouseEvent) => {
@@ -36,58 +214,227 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
     dispatch({ type: 'TAP_CARD', player: viewer, cardId: card.id, exhausted: !card.exhausted });
   };
 
-  const containerRef = useRef<HTMLDivElement>(null);
+  const fanRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
   useEffect(() => {
-    const el = containerRef.current;
+    const el = fanRef.current;
     if (!el) return;
     const observer = new ResizeObserver(([entry]) => setContainerWidth(entry.contentRect.width));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
+  // Only the viewer's own face-up hand pops cards out — the opponent's
+  // hand is face-down (nothing to read) and sits upside down along the top.
+  const interactive = !isOpponent && faceUp;
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  useDndMonitor({
+    onDragStart: () => setHoveredId(null),
+  });
+
+  // Draw animation: a card that was in this player's deck on the previous
+  // render and is in the hand now flies from the deck pile to its slot. A
+  // card you can see flips face-up as it leaves the deck, is shown off in
+  // the middle of your side of the field (see SHOWCASE_MS), then drops into
+  // the fan; a hidden one (the opponent's) just arcs over face-down. Cards
+  // that reach the hand any other way keep the plain rise-in (.hand-card-draw).
+  // `flyingFaceDown` holds the cards still showing their back mid-flight.
+  const playerCards = useGameStore((st) => st.state?.cards);
+  const prevZonesRef = useRef<Map<string, string> | null>(null);
+  const [flyingFaceDown, setFlyingFaceDown] = useState<Set<string>>(() => new Set());
+  const [fromDeck, setFromDeck] = useState<Set<string>>(() => new Set());
+
+  const { s } = layout;
+  const cardW = BOARD_CARD_W.hand * s;
+  const cardH = cardW * CARD_RATIO;
+  const cardScale = boardCardScale('hand', s);
+  const bandH = layout.handVisibleH;
+
   const count = cards.length;
-  // Spread cards out to fill the available width (like a real hand of
-  // cards fanned across the table) rather than a fixed pixel step that
-  // ignores how much room is actually there — only compressing overlap
-  // when the hand is too full or the window too narrow to fit everyone at
-  // the target spacing.
-  const idealWidth = HAND_CARD_W + Math.max(count - 1, 0) * HAND_CARD_W * VISIBLE_FRACTION;
-  const spread = containerWidth > 0 ? Math.min(idealWidth, containerWidth) : idealWidth;
+  const mid = (count - 1) / 2;
+  const width = containerWidth || cardW * 6;
+  const spacing = count > 1 ? Math.min(cardW * MAX_SPACING, Math.max(cardW * 0.18, (width - cardW * 1.3) / (count - 1))) : 0;
+  const angleStep = count > 1 ? Math.min(MAX_ANGLE_STEP, MAX_TOTAL_ANGLE / (count - 1)) : 0;
+
+  // The popped-out card fills most of the half's height (capped so it never
+  // dwarfs the board on a very tall window), anchored to the band's bottom.
+  const hoverH = handHoverHeight(layout);
+  const hoverScale = Math.max(1, hoverH / cardH);
+  const hoverW = cardW * hoverScale;
+
+  const hoveredIndex = hoveredId ? cards.findIndex((c) => c.id === hoveredId) : -1;
+
+  useLayoutEffect(() => {
+    const prev = prevZonesRef.current;
+    const next = new Map<string, string>();
+    if (playerCards) Object.values(playerCards).forEach((c) => c.owner === player && next.set(c.id, c.zone));
+    prevZonesRef.current = next;
+    // First render: the hand is just being shown, not drawn into.
+    if (!prev || !fanRef.current) return;
+    const drawn = cards.filter((c) => prev.get(c.id) === 'deck');
+    if (drawn.length === 0) return;
+    const deckEl = fanRef.current.closest('.player-area')?.querySelector('.pile-zone-deck .pile-stack');
+    if (!deckEl) return;
+    const from = deckEl.getBoundingClientRect();
+    const fromX = from.left + from.width / 2;
+    const fromY = from.top + from.height / 2;
+    const showsFace = faceUp;
+    // Where drawn cards are shown off: the middle of this player's field
+    // (the main column), side by side when several arrive together.
+    const stage = fanRef.current.closest('.player-area')?.querySelector('.main-column')?.getBoundingClientRect();
+    const showW = cardW * SHOWCASE_SCALE;
+    const showGap = stage ? Math.min(showW * 1.08, (stage.width * 0.92) / drawn.length) : 0;
+    drawn.forEach((card, n) => {
+      const slot = fanRef.current?.querySelector<HTMLElement>(`[data-hand-slot="${card.id}"]`);
+      const inner = slot?.querySelector<HTMLElement>('.hand-card-draw');
+      if (!slot || !inner) return;
+      // Measure the slot, not `inner`: on this first frame `inner` is still
+      // on the generic rise-in's opening keyframe (shifted down), which would
+      // throw the start point off the deck.
+      const to = slot.getBoundingClientRect();
+      const dxScreen = fromX - (to.left + to.width / 2);
+      const dyScreen = fromY - (to.top + to.height / 2);
+      // The flight is applied inside the slot, which is rotated by its fan
+      // angle (plus 180° for the opponent's upside-down hand) — rotate the
+      // screen-space offset into that frame so the card starts exactly on
+      // the deck.
+      const angle = (((isOpponent ? 180 : 0) + Number(slot.dataset.rot ?? 0)) * Math.PI) / 180;
+      const dx = dxScreen * Math.cos(angle) + dyScreen * Math.sin(angle);
+      const dy = -dxScreen * Math.sin(angle) + dyScreen * Math.cos(angle);
+      const startScale = BOARD_CARD_W.pile / BOARD_CARD_W.hand;
+      if (showsFace && stage) {
+        flyShowcase({
+          inner,
+          slot,
+          from: { x: fromX, y: fromY, scale: startScale },
+          show: { x: stage.left + stage.width / 2 + (n - (drawn.length - 1) / 2) * showGap, y: stage.top + stage.height / 2 },
+          bs: layout.s,
+          delay: n * SHOWCASE_STAGGER_MS,
+          // Swap the back for the face at the edge-on point of the flip.
+          onFlip: () =>
+            setFlyingFaceDown((cur) => {
+              const nextSet = new Set(cur);
+              nextSet.delete(card.id);
+              return nextSet;
+            }),
+        });
+        return;
+      }
+      const arc = 40 * layout.s;
+      inner.animate(
+        [
+          { transform: `perspective(900px) translate(${dx}px, ${dy}px) scale(${startScale}) rotateY(0deg)`, offset: 0 },
+          { transform: `perspective(900px) translate(${dx * 0.45}px, ${dy * 0.45 - arc}px) scale(1.12) rotateY(${showsFace ? 90 : 0}deg)`, offset: 0.5 },
+          { transform: `perspective(900px) translate(${dx * 0.45}px, ${dy * 0.45 - arc}px) scale(1.12) rotateY(${showsFace ? -90 : 0}deg)`, offset: 0.5001 },
+          { transform: 'perspective(900px) translate(0px, 0px) scale(1) rotateY(0deg)', offset: 1 },
+        ],
+        { duration: DRAW_MS, delay: n * DRAW_STAGGER_MS, easing: 'cubic-bezier(0.3, 0.7, 0.25, 1)', fill: 'backwards' },
+      );
+      if (showsFace) {
+        // Swap the back for the face at the edge-on midpoint of the flip.
+        window.setTimeout(() => {
+          setFlyingFaceDown((cur) => {
+            const nextSet = new Set(cur);
+            nextSet.delete(card.id);
+            return nextSet;
+          });
+        }, n * DRAW_STAGGER_MS + DRAW_MS * 0.5);
+      }
+    });
+    const ids = drawn.map((c) => c.id);
+    if (showsFace) setFlyingFaceDown((cur) => new Set([...cur, ...ids]));
+    const inHand = new Set(cards.map((c) => c.id));
+    setFromDeck((cur) => new Set([...[...cur].filter((id) => inHand.has(id)), ...ids]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playerCards]);
+
+  // Kept opening-hand cards coming back from the mulligan window.
+  useLayoutEffect(() => {
+    if (handArrivals.size === 0 || !fanRef.current) return;
+    let n = 0;
+    cards.forEach((card) => {
+      const from = handArrivals.get(card.id);
+      if (!from) return;
+      handArrivals.delete(card.id);
+      const slot = fanRef.current?.querySelector<HTMLElement>(`[data-hand-slot="${card.id}"]`);
+      const inner = slot?.querySelector<HTMLElement>('.hand-card-draw');
+      if (slot && inner) flyFromRect(inner, slot, from, n++ * ARRIVE_STAGGER_MS);
+    });
+  }, [cards]);
+
+  const centerX = (i: number) => width / 2 + (i - mid) * spacing;
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!interactive || count === 0) return;
+    if ((e.currentTarget as Element).closest('.dragging-active')) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    // Above the band the pointer is over the lifted card itself — keep it,
+    // rather than re-picking by x and flicking to a neighbor.
+    if (e.clientY < rect.top && hoveredId) return;
+    const x = e.clientX - rect.left;
+    let best = 0;
+    for (let i = 1; i < count; i += 1) {
+      if (Math.abs(centerX(i) - x) < Math.abs(centerX(best) - x)) best = i;
+    }
+    const id = cards[best].id;
+    if (id !== hoveredId) setHoveredId(id);
+  };
 
   return (
-    <DroppableZone id={zoneDropId(player, 'hand')} className={`hand-zone${over ? ' hand-over' : ''}`}>
-      <div ref={containerRef} className="hand-row-measure">
-        <div className="hand-fan" style={{ width: Math.max(spread, HAND_CARD_W) }}>
+    <DroppableZone
+      id={zoneDropId(player, 'hand')}
+      className={`hand-zone${over ? ' hand-over' : ''}${isOpponent ? ' hand-zone-opponent' : ''}`}
+    >
+      <div
+        ref={fanRef}
+        className="hand-fan"
+        style={{ height: bandH }}
+        onPointerMove={onPointerMove}
+        onPointerLeave={() => setHoveredId(null)}
+      >
         {cards.map((card, i) => {
-          const t = count <= 1 ? 0.5 : i / (count - 1);
-          const leftPct = 5 + t * 90;
+          const off = i - mid;
+          const isHovered = i === hoveredIndex;
+          let x = centerX(i) - cardW / 2;
+          let y = REST_TOP * s + off * off * ARC_DROP * cardH;
+          let rot = off * angleStep;
+          let scale = 1;
+          if (hoveredIndex >= 0 && !isHovered) {
+            const dist = Math.abs(i - hoveredIndex);
+            const push = NEIGHBOR_PUSH[Math.min(dist, NEIGHBOR_PUSH.length - 1)] ?? 0;
+            x += Math.sign(i - hoveredIndex) * cardW * push;
+          }
+          if (isHovered) {
+            // Straighten, then lift so the (bottom-anchored) enlarged card
+            // sits just above the band's bottom edge, nudged inward if it
+            // would run off either side of the board.
+            rot = 0;
+            scale = hoverScale;
+            y = bandH - 4 * s - cardH;
+            const slack = 40 * s;
+            const cx = Math.min(Math.max(x + cardW / 2, hoverW / 2 - slack), width - hoverW / 2 + slack);
+            x = cx - cardW / 2;
+          }
           const isRevealed = card.revealedTo.includes(viewer);
           return (
             <div
               key={card.id}
-              className="hand-card-slot"
+              data-hand-slot={card.id}
+              data-rot={rot}
+              className={`hand-card-slot${isHovered ? ' is-hovered' : ''}`}
               style={{
-                position: 'absolute',
-                left: `${leftPct}%`,
-                top: 0,
-                marginLeft: -(HAND_CARD_W / 2),
-                zIndex: i,
+                width: cardW,
+                height: cardH,
+                zIndex: isHovered ? 1000 : i + 1,
+                transform: `translate(${x}px, ${y}px) rotate(${rot}deg) scale(${scale})`,
               }}
             >
-              {/* The slot's own box (native :hover trigger + drag/click hit
-                  target) never resizes or rotates — it's a plain upright
-                  rectangle, so overlap with neighbors is always a flat
-                  vertical edge. hand-card-zoom scales the card up from its
-                  own bottom edge on hover, so growth is purely upward and
-                  can't push the card past the bottom of the play area. */}
-              <div className="hand-card-zoom">
+              <div className={`hand-card-draw${fromDeck.has(card.id) ? ' hand-card-from-deck' : ''}`}>
                 <DraggableCard
                   card={card}
                   size="md"
-                  style={{ width: HAND_CARD_W, height: HAND_CARD_H }}
-                  faceDown={!faceUp && !isRevealed}
-                  flipped180={isOpponent}
+                  scale={cardScale}
+                  faceDown={(!faceUp && !isRevealed) || flyingFaceDown.has(card.id)}
                   className="hand-card"
                   viewer={viewer}
                   onClick={toggleTap(card)}
@@ -96,9 +443,8 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
             </div>
           );
         })}
-        </div>
-        {over && <div className="hand-warning">Hand size {count} / {MAX_HAND}</div>}
       </div>
+      {over && <div className="hand-warning">Hand size {count} / {MAX_HAND}</div>}
     </DroppableZone>
   );
 }

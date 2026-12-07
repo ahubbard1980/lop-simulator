@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PlayerId } from '../engine/types';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
@@ -25,6 +25,7 @@ export function PlayerArea({ player, isOpponent, pendingPaymentLeylineIds }: Pla
 
   const byZone = (zone: string) => cards.filter((c) => c.zone === zone);
   const lordCard = byZone('nexusLord')[0];
+  const mulliganPending = state.players[player]?.mulligan === 'pending';
 
   // mode:'hotseat' means two real players (currently only online matches
   // build this — see engine/initialState.ts buildInitialStateFromCardLists)
@@ -43,10 +44,17 @@ export function PlayerArea({ player, isOpponent, pendingPaymentLeylineIds }: Pla
 
   return (
     <div className={`player-area${isOpponent ? ' player-area-opponent' : ''}${highlightClass}`}>
+      {/* Deck on its own row nearest the divider, Dustrealm and Banished
+          side by side behind it — three full-size piles don't fit stacked
+          in one half's height. */}
       <div className="pile-column">
-        <PileZone player={player} zone="deck" cards={byZone('deck')} viewer={activeViewer} label="Deck" isOpponent={isOpponent} />
-        <PileZone player={player} zone="dustrealm" cards={byZone('dustrealm')} viewer={activeViewer} label="Dustrealm" isOpponent={isOpponent} />
-        <PileZone player={player} zone="banished" cards={byZone('banished')} viewer={activeViewer} label="Banished" isOpponent={isOpponent} />
+        <div className="pile-row pile-row-deck">
+          <PileZone player={player} zone="deck" cards={byZone('deck')} viewer={activeViewer} label="Deck" isOpponent={isOpponent} />
+        </div>
+        <div className="pile-row">
+          <PileZone player={player} zone="dustrealm" cards={byZone('dustrealm')} viewer={activeViewer} label="Dustrealm" isOpponent={isOpponent} />
+          <PileZone player={player} zone="banished" cards={byZone('banished')} viewer={activeViewer} label="Banished" isOpponent={isOpponent} />
+        </div>
       </div>
 
       <div className="main-column">
@@ -63,13 +71,34 @@ export function PlayerArea({ player, isOpponent, pendingPaymentLeylineIds }: Pla
           />
         </div>
         <div className="hand-row">
-          <Hand player={player} cards={byZone('hand')} faceUp={faceUp} viewer={activeViewer} isOpponent={isOpponent} />
+          {/* While this player is choosing their opening hand, those cards are
+              in the mulligan window (MulliganWindow.tsx), not on the board. */}
+          <Hand player={player} cards={mulliganPending ? [] : byZone('hand')} faceUp={faceUp} viewer={activeViewer} isOpponent={isOpponent} />
         </div>
       </div>
 
       <div className="lord-column">
         <NexusLordPanel player={player} card={lordCard} viewer={activeViewer} />
       </div>
+      <HealthPulse health={state.players[player]?.health} />
     </div>
   );
+}
+
+/** A red (wounded) or green (healed) glow pulses in from this half's edges whenever its player's Health changes. */
+function HealthPulse({ health }: { health: number | undefined }) {
+  const prevRef = useRef(health);
+  const [pulse, setPulse] = useState<{ id: number; dir: 'up' | 'down' } | null>(null);
+  useEffect(() => {
+    const prev = prevRef.current;
+    prevRef.current = health;
+    if (prev === undefined || health === undefined || prev === health) return;
+    setPulse({ id: Date.now(), dir: health > prev ? 'up' : 'down' });
+  }, [health]);
+  useEffect(() => {
+    if (!pulse) return;
+    const t = window.setTimeout(() => setPulse((cur) => (cur?.id === pulse.id ? null : cur)), 950);
+    return () => window.clearTimeout(t);
+  }, [pulse]);
+  return pulse ? <div key={pulse.id} className={`health-pulse health-pulse-${pulse.dir}`} aria-hidden="true" /> : null;
 }

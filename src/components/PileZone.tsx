@@ -1,9 +1,13 @@
+import { useRef } from 'react';
 import type { CardInstance, PlayerId } from '../engine/types';
 import { DroppableZone } from './DroppableZone';
 import { zoneDropId } from './dnd';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 import { DraggableCard } from './DraggableCard';
+import { BOARD_CARD_W, CARD_RATIO, boardCardScale, useBoardLayout } from './boardScale';
+import { usePileArrivals } from './landFlight';
+import { pileArrivalFx } from './pileFx';
 
 interface PileZoneProps {
   player: PlayerId;
@@ -30,6 +34,13 @@ export function PileZone({ player, zone, cards, viewer, label, isOpponent }: Pil
   const sorted = cards.slice().sort((a, b) => a.zoneIndex - b.zoneIndex);
   const top = sorted[0];
   const faceDownPile = zone === 'deck';
+  const { s } = useBoardLayout();
+  const cardScale = boardCardScale('pile', s);
+  const cardW = BOARD_CARD_W.pile * s;
+  // Cards arriving in the Dustrealm or Banished fly in and land with their
+  // realm's effect (pileFx.ts); the deck's own arrivals stay as they are.
+  const stackRef = useRef<HTMLDivElement>(null);
+  usePileArrivals(stackRef, sorted, top?.id, pileArrivalFx(zone));
 
   const handleClick = () => {
     if (zone === 'deck') {
@@ -83,18 +94,20 @@ export function PileZone({ player, zone, cards, viewer, label, isOpponent }: Pil
   };
 
   return (
-    <DroppableZone id={zoneDropId(player, zone)} className="pile-zone">
+    <DroppableZone id={zoneDropId(player, zone)} className={`pile-zone pile-zone-${zone}`}>
       <div className="pile-label">{label}</div>
-      <div className="pile-stack" onClick={handleClick} onContextMenu={handleContextMenu}>
+      <div ref={stackRef} className={`pile-stack${cards.length > 1 ? ' pile-stack-deep' : ''}`} onClick={handleClick} onContextMenu={handleContextMenu}>
         {top ? (
           // No onClick/onContextMenu here — the outer .pile-stack div above
           // already has both, and a click on this card bubbles up to it.
           // Attaching the same handlers here too used to double-fire them
           // (once on the card, once again on bubble), which drew 2 cards
           // per click instead of 1.
-          <DraggableCard card={top} size="md" faceDown={faceDownPile} flipped180={isOpponent} showCounters={false} />
+          <DraggableCard card={top} size="md" scale={cardScale} faceDown={faceDownPile} flipped180={isOpponent} showCounters={false} />
         ) : (
-          <div className="pile-empty">empty</div>
+          <div className="pile-empty" style={{ width: cardW, height: cardW * CARD_RATIO }}>
+            empty
+          </div>
         )}
         <div className="pile-count-badge">{cards.length}</div>
       </div>

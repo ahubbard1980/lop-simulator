@@ -13,7 +13,7 @@ const CURSOR_OFFSET = 20;
 // new preview on every card it passed over. Hand cards skip the delay since
 // they're the one place you're usually hovering with intent to actually
 // read the card (deciding what to play), not just passing through.
-const HOVER_DELAY_MS = 700;
+const HOVER_DELAY_MS = 490;
 
 // A floating popup instead of a permanently-visible sidebar box — only
 // appears while a card is hovered, following the cursor (offset so the
@@ -25,6 +25,14 @@ const HOVER_DELAY_MS = 700;
 export function PreviewPane() {
   const hoveredCardId = useUIStore((s) => s.hoveredCardId);
   const hoveredCard = useGameStore((s) => (hoveredCardId ? s.state?.cards[hoveredCardId] : undefined));
+  const activeViewer = useUIStore((s) => s.activeViewer);
+  // Hand cards don't use this preview: your own hand pops the hovered card
+  // out to a readable size in place (see Hand.tsx), and an opponent's hand
+  // card is only ever previewed once it's been revealed to you.
+  // Nor does a Nexus Lord: it pops out in place too (LordZoom.tsx).
+  const skipHandCard =
+    hoveredCard?.zone === 'nexusLord' ||
+    (hoveredCard?.zone === 'hand' && (hoveredCard.owner === activeViewer || !hoveredCard.revealedTo.includes(activeViewer)));
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [displayedId, setDisplayedId] = useState<string | null>(null);
 
@@ -35,7 +43,7 @@ export function PreviewPane() {
   }, []);
 
   useEffect(() => {
-    if (!hoveredCardId) {
+    if (!hoveredCardId || skipHandCard) {
       setDisplayedId(null);
       return;
     }
@@ -45,7 +53,7 @@ export function PreviewPane() {
     }
     const timer = setTimeout(() => setDisplayedId(hoveredCardId), HOVER_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [hoveredCardId, hoveredCard?.zone]);
+  }, [hoveredCardId, hoveredCard?.zone, skipHandCard]);
 
   const card = useGameStore((s) => (displayedId ? s.state?.cards[displayedId] : undefined));
 

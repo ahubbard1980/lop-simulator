@@ -1,4 +1,4 @@
-import { forwardRef } from 'react';
+import { forwardRef, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { CardInstance } from '../engine/types';
 import { AFFINITY_COLORS } from '../data/affinities';
@@ -49,15 +49,21 @@ function formatCounter(key: string, value: number): string {
 // looking thin or square on a big card and chunky on a small one. At the
 // reference size each formula reduces to exactly the original constant, so
 // md/lg cards are pixel-identical to before this existed.
+//
+// The exceptions: the bottom border is a flat 2px at any size from 'md' up
+// (1px below) — just a hairline edge, with a black fade over the card's
+// credit strip (.card-front-art::after) carrying the dark into the card
+// instead of a thick band — and the Nexus Lord's line is thinned to 2px at
+// its 'lg' reference size.
 function regularFaceStyle(w: number): CSSProperties {
   const top = Math.max(1, Math.round((w * 6) / 115));
-  const bottom = Math.max(1, Math.round((w * 3) / 115));
+  const bottom = Math.max(1, Math.min(2, Math.round((w * 2) / 115)));
   const radius = Math.max(1, Math.round((w * 5) / 115));
   return { borderTopWidth: top, borderRightWidth: top, borderLeftWidth: top, borderBottomWidth: bottom, borderRadius: radius };
 }
 function nexusLordFaceStyle(w: number): CSSProperties {
-  // 6px (not the original 3px) at the 230px reference size — bumped +3px.
-  const px = Math.max(1, Math.round((w * 6) / 230));
+  // 2px at the 230px reference size: just enough to define the edge.
+  const px = Math.max(1, Math.round((w * 2) / 230));
   const radius = Math.max(1, Math.round((w * 6) / 230));
   return { borderTopWidth: px, borderRightWidth: px, borderLeftWidth: px, borderBottomWidth: px, borderRadius: radius };
 }
@@ -100,6 +106,21 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
   // back — swap the image source instead of routing through .card-back.
   const displayImageUrl = isNexusLord && card.isFlipped && card.backImageUrl ? card.backImageUrl : card.imageUrl;
 
+  // Tap/untap plays a short lift-and-glow on the card face (see
+  // .card-tap-anim in index.css) on top of the eased rotation itself — only
+  // on an actual change, never on mount, so a board full of already-tapped
+  // cards doesn't all flash when it first renders.
+  const [tapAnim, setTapAnim] = useState<'tap' | 'untap' | null>(null);
+  const prevExhausted = useRef(card.exhausted);
+  useEffect(() => {
+    if (prevExhausted.current === card.exhausted) return;
+    prevExhausted.current = card.exhausted;
+    if (forceUpright) return;
+    setTapAnim(card.exhausted ? 'tap' : 'untap');
+    const timer = setTimeout(() => setTapAnim(null), 900);
+    return () => clearTimeout(timer);
+  }, [card.exhausted, forceUpright]);
+
   const baseDeg = forceUpright ? 0 : (flipped180 ? 180 : 0) + (card.exhausted ? 90 : 0);
   const rotation = `rotate(${baseDeg}deg)`;
   const combinedTransform = style?.transform ? `${rotation} ${style.transform}` : rotation;
@@ -113,7 +134,7 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
       // fire out of order or get stuck; asking the browser "what's actually
       // painted at the cursor right now" on every move is unambiguous.
       data-card-id={card.id}
-      className={`card-view${className ? ` ${className}` : ''}${dimmed ? ' card-dimmed' : ''}`}
+      className={`card-view${className ? ` ${className}` : ''}${dimmed ? ' card-dimmed' : ''}${tapAnim ? ` card-tap-anim card-tap-anim-${tapAnim}` : ''}`}
       style={{
         width: w,
         height: h,
@@ -122,7 +143,8 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
       }}
       onClick={onClick}
       onContextMenu={onContextMenu}
-      title={card.name}
+      // No name tooltip on a Nexus Lord: hovering it pops it out (LordZoom.tsx).
+      title={card.zone === 'nexusLord' ? undefined : card.name}
       {...rest}
     >
       {isFaceDown ? (
@@ -139,6 +161,11 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
           style={isNexusLord ? nexusLordFaceStyle(w) : regularFaceStyle(w)}
         >
           <img src={displayImageUrl} alt={card.name} draggable={false} loading="lazy" />
+          {/* The credit strip again, keyed down to its printed text and set
+              symbol, drawn over the bottom fade (see .card-credit-overlay). */}
+          {!isNexusLord && <img className="card-credit-overlay" src={displayImageUrl} alt="" aria-hidden="true" draggable={false} loading="lazy" />}
+          {/* …and the set symbol on top of that, untouched. */}
+          {!isNexusLord && <img className="card-symbol-overlay" src={displayImageUrl} alt="" aria-hidden="true" draggable={false} loading="lazy" />}
         </div>
       ) : (
         <div

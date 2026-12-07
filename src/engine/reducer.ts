@@ -359,6 +359,43 @@ export function reduce(state: GameState, action: Action): GameState {
         pushLog(draft, action.player, `${playerName(draft, action.targetPlayer)} looks at the top ${action.count} card${action.count === 1 ? '' : 's'} of their deck`);
         break;
       }
+      case 'MULLIGAN': {
+        const p = action.player;
+        const ids = action.cardIds.filter((id) => draft.cards[id]?.owner === p && draft.cards[id].zone === 'hand');
+        const deck = cardsInZone(draft, p, 'deck');
+        let bottom = deck.length === 0 ? -1 : Math.max(...deck.map((c) => c.zoneIndex));
+        ids.forEach((id) => {
+          const card = draft.cards[id];
+          card.zone = 'deck';
+          card.faceDown = true;
+          card.revealedTo = [];
+          card.zoneIndex = ++bottom;
+        });
+        // That many fresh cards off the top (the returned ones are now underneath).
+        const toDraw = cardsInZone(draft, p, 'deck').slice(0, ids.length);
+        const handIndexStart = nextZoneIndex(draft, p, 'hand');
+        toDraw.forEach((c, i) => {
+          const card = draft.cards[c.id];
+          card.zone = 'hand';
+          card.zoneIndex = handIndexStart + i;
+          card.faceDown = false;
+        });
+        if (draft.players[p]) draft.players[p].mulligan = 'done';
+        const n = ids.length;
+        pushLog(
+          draft,
+          p,
+          n === 0
+            ? `${playerName(draft, p)} keeps their opening hand`
+            : `${playerName(draft, p)} mulligans ${n} card${n === 1 ? '' : 's'} to the bottom of their deck and draws ${toDraw.length}`,
+        );
+        break;
+      }
+      case 'KEEP_HAND': {
+        if (draft.players[action.player]) draft.players[action.player].mulligan = 'done';
+        pushLog(draft, action.player, `${playerName(draft, action.player)} keeps their opening hand`);
+        break;
+      }
       case 'ROLL_DICE': {
         // Seeded, not Math.random() — a local roll and a networked roll both
         // go through the same dispatch/reducer path (see engine/store.ts),

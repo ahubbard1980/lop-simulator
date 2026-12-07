@@ -15,7 +15,10 @@ import { TokenPickerOverlay } from './TokenPickerOverlay';
 import { CardView, type CardSize } from './CardView';
 import { ArrowLayer } from './ArrowLayer';
 import { InitiativeIndicator } from './InitiativeIndicator';
+import { TurnFx } from './TurnFx';
+import { MulliganStatus, MulliganWindow } from './MulliganWindow';
 import { cardAwareCollisionDetection, parseCardTargetId, parseZoneDropId } from './dnd';
+import { BoardLayoutContext, DEFAULT_BOARD_LAYOUT, boardLayoutCssVars, computeBoardLayout, type BoardLayout } from './boardScale';
 import type { GameState, PlayerId } from '../engine/types';
 import type { ActionInput } from '../engine/actions';
 
@@ -23,6 +26,15 @@ import type { ActionInput } from '../engine/actions';
 // as a drag rather than a plain click — otherwise every click-to-deselect
 // would also flash an empty selection box for one frame.
 const MARQUEE_THRESHOLD = 4;
+
+// Chants don't sit on the board — "playing" one means putting it on the
+// shared Chants stack (see ChantsZone.tsx). Any drop that would land a
+// Chant on the field or Leyline row, whether on the zone or on a card in
+// it, goes to the stack instead.
+const PLAY_ZONES = new Set(['field', 'leylineRow']);
+function isChantBeingPlayed(type: string, toZone: string): boolean {
+  return type === 'Chant' && PLAY_ZONES.has(toZone);
+}
 
 // Shared by both the normal single-card drop (attach allowed) and the
 // group-drag loop below (attach disabled — there's no sensible single
@@ -45,6 +57,8 @@ function moveOneCard(
     if (!target) return;
     if (allowAttach && card.type === 'Enchantment') {
       dispatch({ type: 'ATTACH_CARD', player: activeViewer, cardId, toCardId: cardTarget });
+    } else if (isChantBeingPlayed(card.type, target.zone)) {
+      dispatch({ type: 'MOVE_CARD', player: activeViewer, cardId, toZone: 'chants', toOwner: card.owner });
     } else {
       const toOwner = card.zone === 'chants' ? card.owner : target.owner;
       dispatch({ type: 'MOVE_CARD', player: activeViewer, cardId, toZone: target.zone, toOwner });
@@ -54,7 +68,7 @@ function moveOneCard(
 
   const zoneTarget = parseZoneDropId(overId);
   if (!zoneTarget) return;
-  const toZone = zoneTarget.zone as typeof card.zone;
+  const toZone = (isChantBeingPlayed(card.type, zoneTarget.zone) ? 'chants' : zoneTarget.zone) as typeof card.zone;
   const toOwner = toZone === 'chants' || card.zone === 'chants' ? card.owner : (zoneTarget.player as PlayerId);
   dispatch({ type: 'MOVE_CARD', player: activeViewer, cardId, toZone, toOwner });
 }
@@ -114,14 +128,37 @@ export function Board() {
   // groupCount is only set when the grabbed card is part of a multi-card
   // selection — it drives the "+N" badge on the overlay so a group drag
   // reads differently from a normal single-card one.
-  const [activeDrag, setActiveDrag] = useState<{ cardId: string; size?: CardSize; flipped180?: boolean; groupCount?: number } | null>(null);
+  const [activeDrag, setActiveDrag] = useState<{ cardId: string; size?: CardSize; scale?: number; flipped180?: boolean; groupCount?: number } | null>(null);
+
+  // Board-wide scale (see boardScale.ts): measured from the play surface,
+  // which is everything left of the Chants/sidebar columns, split into two
+  // halves by the 3px divider. Re-measured on resize so the whole board
+  // tracks the window.
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState<BoardLayout>(DEFAULT_BOARD_LAYOUT);
+  useEffect(() => {
+    const el = surfaceRef.current;
+    if (!el) return;
+    const measure = () => {
+      const next = computeBoardLayout(el.clientWidth, (el.clientHeight - 3) / 2);
+      setLayout((prev) => (Math.abs(prev.s - next.s) < 0.002 && Math.abs(prev.halfH - next.halfH) < 1 && Math.abs(prev.halfW - next.halfW) < 1 ? prev : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
-    const data = event.active.data.current as { cardId?: string; size?: CardSize; flipped180?: boolean } | undefined;
+    const data = event.active.data.current as { cardId?: string; size?: CardSize; scale?: number; flipped180?: boolean } | undefined;
     if (!data?.cardId) return;
     const selected = useUIStore.getState().selectedCardIds;
     const groupCount = selected.has(data.cardId) && selected.size > 1 ? selected.size : undefined;
-    setActiveDrag({ cardId: data.cardId, size: data.size, flipped180: data.flipped180, groupCount });
+    setActiveDrag({ cardId: data.cardId, size: data.size, scale: data.scale, flipped180: data.flipped180, groupCount });
   }, []);
   const clearActiveDrag = useCallback(() => setActiveDrag(null), []);
 
@@ -407,8 +444,9 @@ export function Board() {
       }}
       onDragCancel={clearActiveDrag}
     >
-      <div className={`board-root${activeDrag ? ' dragging-active' : ''}`}>
-        <div className="board-play-surface">
+      <BoardLayoutContext.Provider value={layout}>
+      <div className={`board-root${activeDrag ? ' dragging-active' : ''}`} style={boardLayoutCssVars(layout) as React.CSSProperties}>
+        <div ref={surfaceRef} className="board-play-surface">
           <div className="board-half board-half-top">
             <PlayerArea player={topPlayer} isOpponent pendingPaymentLeylineIds={pendingPaymentLeylineIds} />
           </div>
@@ -418,14 +456,24 @@ export function Board() {
           <div className="board-half board-half-bottom">
             <PlayerArea player={bottomPlayer} isOpponent={false} pendingPaymentLeylineIds={pendingPaymentLeylineIds} />
           </div>
+          <TurnFx />
+          <MulliganWindow />
+          <MulliganStatus />
         </div>
         <ChantsZone viewer={activeViewer} />
         <Sidebar />
       </div>
+      </BoardLayoutContext.Provider>
       <DragOverlay dropAnimation={null} modifiers={DRAG_OVERLAY_MODIFIERS}>
         {activeCard ? (
           <div className="drag-overlay-wrap">
-            <CardView card={activeCard} size={activeDrag?.size ?? 'md'} flipped180={activeDrag?.flipped180} className="drag-overlay-card" />
+            <CardView
+              card={activeCard}
+              size={activeDrag?.size ?? 'md'}
+              scale={activeDrag?.scale}
+              flipped180={activeDrag?.flipped180}
+              className="drag-overlay-card"
+            />
             {activeDrag?.groupCount && activeDrag.groupCount > 1 && (
               <span className="drag-overlay-count">{activeDrag.groupCount}</span>
             )}

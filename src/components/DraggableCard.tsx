@@ -10,6 +10,8 @@ import { buildCardMenuItems } from './cardMenu';
 interface DraggableCardProps {
   card: CardInstance;
   size?: CardSize;
+  /** Multiplier on `size` (see CardView) — board zones size their cards from the board scale. */
+  scale?: number;
   faceDown?: boolean;
   style?: React.CSSProperties;
   className?: string;
@@ -26,7 +28,7 @@ interface DraggableCardProps {
   arrowButton?: boolean;
 }
 
-export function DraggableCard({ card, size, faceDown, style, className, onClick, onContextMenu, dropTarget, disabled, flipped180, showCounters, viewer, arrowButton }: DraggableCardProps) {
+export function DraggableCard({ card, size, scale, faceDown, style, className, onClick, onContextMenu, dropTarget, disabled, flipped180, showCounters, viewer, arrowButton }: DraggableCardProps) {
   // Memoized so useDraggable/useDroppable get a referentially stable `data`
   // object across renders that don't actually change it — a fresh object
   // literal every render is what dnd-kit docs warn against, and with dozens
@@ -34,8 +36,8 @@ export function DraggableCard({ card, size, faceDown, style, className, onClick,
   // likely source of a "Cannot update a component while rendering a
   // different component" warning naming DraggableCard/Board.
   const dragData = useMemo(
-    () => ({ cardId: card.id, fromZone: card.zone, fromOwner: card.owner, size, flipped180 }),
-    [card.id, card.zone, card.owner, size, flipped180],
+    () => ({ cardId: card.id, fromZone: card.zone, fromOwner: card.owner, size, scale, flipped180 }),
+    [card.id, card.zone, card.owner, size, scale, flipped180],
   );
   const dropData = useMemo(() => ({ cardId: card.id }), [card.id]);
   const { attributes, listeners, setNodeRef: setDragRef, isDragging } = useDraggable({
@@ -102,6 +104,7 @@ export function DraggableCard({ card, size, faceDown, style, className, onClick,
       ref={setRefs}
       card={card}
       size={size}
+      scale={scale}
       faceDown={faceDown}
       flipped180={flipped180}
       showCounters={showCounters}
