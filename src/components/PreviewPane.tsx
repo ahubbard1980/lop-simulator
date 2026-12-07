@@ -4,7 +4,7 @@ import { useUIStore } from '../engine/uiStore';
 import { CardView, getCardDims } from './CardView';
 
 const PREVIEW_SIZE = 'xl' as const;
-const PREVIEW_SCALE = 1.1;
+const PREVIEW_SCALE = 1.21; // 'xl' × 1.1, then another 10% for readability
 // Distance from the cursor tip to the card's near edge — far enough that
 // the pointer itself doesn't sit on top of the preview it just triggered.
 const CURSOR_OFFSET = 20;
