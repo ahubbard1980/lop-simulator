@@ -7325,15 +7325,51 @@ button {
     stroke-dashoffset: 0;
   }
 }
+/* Each leaf fades in once, then rocks on its stalk on its own clock (set
+   inline). Rotation is about the stalk's join with the stem: (0,0) in the
+   leaf's own coordinates. */
 .vine-leaf {
-  stroke: rgba(210, 235, 170, 0.6);
-  stroke-width: 0.4;
-  animation: vine-leaf-in 0.6s ease-out both;
+  transform-box: view-box;
+  transform-origin: 0 0;
+  animation:
+    vine-leaf-in 0.6s ease-out var(--in, 0.9s) both,
+    vine-leaf-flutter var(--fl, 3.5s) ease-in-out var(--fd, 0s) infinite;
 }
 @keyframes vine-leaf-in {
   from {
     opacity: 0;
   }
+}
+@keyframes vine-leaf-flutter {
+  0%,
+  100% {
+    transform: rotate(-6deg);
+  }
+  40% {
+    transform: rotate(5deg);
+  }
+  65% {
+    transform: rotate(1deg);
+  }
+}
+.vine-petiole {
+  fill: none;
+  stroke: #7d6238;
+  stroke-width: 0.7;
+  stroke-linecap: round;
+}
+.vine-leaf-blade {
+  stroke: rgba(24, 40, 14, 0.5);
+  stroke-width: 0.3;
+}
+.vine-leaf-shade {
+  fill: rgba(14, 26, 6, 0.26);
+}
+.vine-leaf-vein {
+  fill: none;
+  stroke: rgba(230, 245, 190, 0.55);
+  stroke-width: 0.35;
+  stroke-linecap: round;
 }
 .vine-bud {
   fill: #b5d36a;
@@ -7347,22 +7383,56 @@ button {
   background: radial-gradient(circle, #f4e6bf 0%, #c49a5e 55%, transparent 75%);
   box-shadow: 0 0 3px rgba(200, 160, 100, 0.45);
 }
+/* A falling leaf: the span drifts (aura-drift); the leaf drawn in its
+   ::before tumbles as it goes, rocking side to side and turning over to
+   show its darker underside. The shape is the vine leaf's, with its stalk. */
 .primal-leaf {
-  width: calc(6px * var(--sz, 1) * var(--bs, 1));
+  width: calc(7.5px * var(--sz, 1) * var(--bs, 1));
   height: calc(3.4px * var(--sz, 1) * var(--bs, 1));
-  border-radius: 0 100% 0 100%;
+  --leaf-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 6' preserveAspectRatio='none'%3E%3Cpath d='M0 2.7H2.2V3.3H0Z M1.8 3 C3.2 -0.6, 8.4 -1.8, 14 3 C8.6 7.6, 3.4 6.6, 1.8 3Z'/%3E%3C/svg%3E");
+}
+.primal-leaf::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to bottom, transparent 46%, rgba(235, 245, 200, 0.5) 46% 54%, transparent 54%),
+    linear-gradient(to bottom, transparent 50%, rgba(14, 26, 6, 0.28) 50%),
+    linear-gradient(100deg, var(--leaf-a), var(--leaf-b));
+  -webkit-mask: var(--leaf-shape) center / 100% 100% no-repeat;
+  mask: var(--leaf-shape) center / 100% 100% no-repeat;
+  animation: primal-leaf-tumble calc(1.6s + var(--sz, 1) * 1.1s) ease-in-out calc(var(--sz, 1) * -2.3s) infinite;
+}
+@keyframes primal-leaf-tumble {
+  0%,
+  100% {
+    transform: translateX(-30%) rotate(-16deg) scaleY(1);
+  }
+  25% {
+    transform: translateX(0) rotate(6deg) scaleY(0.3);
+  }
+  50% {
+    transform: translateX(30%) rotate(20deg) scaleY(-0.85);
+  }
+  75% {
+    transform: translateX(0) rotate(2deg) scaleY(-0.2);
+  }
 }
 .primal-leaf-green {
-  background: linear-gradient(135deg, #7fdc8a, #2f8a4a);
+  --leaf-a: #7fdc8a;
+  --leaf-b: #2f8a4a;
 }
 .primal-leaf-moss {
-  background: linear-gradient(135deg, #a9c86a, #55702c);
+  --leaf-a: #a9c86a;
+  --leaf-b: #55702c;
 }
 .primal-leaf-brown {
-  background: linear-gradient(135deg, #c39a62, #6e5030);
+  --leaf-a: #c39a62;
+  --leaf-b: #6e5030;
 }
 .primal-leaf-bark {
-  background: linear-gradient(135deg, #9a7a4c, #5a4024);
+  --leaf-a: #9a7a4c;
+  --leaf-b: #5a4024;
 }
 
 /* ---------- Corruption: smouldering smoke rising off the frame ---------- */
@@ -8089,35 +8159,56 @@ button {
 }
 
 /* ---------- Divinity: radiant ---------- */
-/* Short rays fanning out just past the border, faded to nothing by the
-   edge of the band; the gradient's angle turns (slowly), not the box, so
-   the fade stays square to the card. */
-.divinity-rays {
-  inset: calc(var(--reach) * -1.2);
-  border-radius: calc(var(--reach) * 1.2);
-  background: repeating-conic-gradient(from var(--aura-a), rgba(255, 220, 130, 0.4) 0deg 3deg, transparent 3deg 11deg);
-  -webkit-mask:
-    linear-gradient(to right, transparent, #000 calc(var(--reach) * 1.1), #000 calc(100% - var(--reach) * 1.1), transparent),
-    linear-gradient(to bottom, transparent, #000 calc(var(--reach) * 1.1), #000 calc(100% - var(--reach) * 1.1), transparent);
-  -webkit-mask-composite: source-in;
-  mask:
-    linear-gradient(to right, transparent, #000 calc(var(--reach) * 1.1), #000 calc(100% - var(--reach) * 1.1), transparent),
-    linear-gradient(to bottom, transparent, #000 calc(var(--reach) * 1.1), #000 calc(100% - var(--reach) * 1.1), transparent);
-  mask-composite: intersect;
-  animation:
-    aura-spin 160s linear infinite,
-    divinity-rays-breathe 13s ease-in-out infinite;
+/* Shafts of light from behind the card (SunRays in LordAura.tsx). Each is
+   anchored by its base on the card's edge (left/top), turned to point out
+   from the card's centre (--ang), and starts half a --reach under the card
+   so the light seems to come from behind it. A soft, tapering glow — bright
+   and nearly white at the base, gold, then nothing at the tip — so no edge
+   is ever hard. Each breathes on its own clock: lengthens and brightens,
+   sways a little, recedes. */
+.divinity-ray {
+  width: calc(var(--reach) * var(--w));
+  height: calc(var(--reach) * (var(--len) + 0.5));
+  translate: -50% -100%;
+  rotate: var(--ang);
+  transform-origin: 50% 100%;
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation-name: divinity-ray-breathe;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
 }
-@keyframes divinity-rays-breathe {
+.divinity-ray-beam {
+  background: radial-gradient(
+    ellipse 50% 100% at 50% 100%,
+    rgba(255, 240, 192, 0.95) 0%,
+    rgba(255, 210, 110, 0.62) 38%,
+    rgba(240, 175, 60, 0.24) 70%,
+    transparent 100%
+  );
+}
+.divinity-ray-shaft {
+  background: radial-gradient(
+    ellipse 50% 100% at 50% 100%,
+    rgba(255, 253, 240, 1) 0%,
+    rgba(255, 230, 160, 0.9) 32%,
+    rgba(255, 200, 90, 0.38) 66%,
+    transparent 100%
+  );
+}
+@keyframes divinity-ray-breathe {
   0%,
   100% {
-    opacity: 0.5;
+    opacity: calc(var(--peak) * 0.35);
+    transform: translateY(calc(var(--reach) * 0.5)) rotate(calc(var(--sway) * -1)) scaleY(0.6);
   }
-  40% {
-    opacity: 0.85;
+  45% {
+    opacity: var(--peak);
+    transform: translateY(calc(var(--reach) * 0.5)) rotate(var(--sway)) scaleY(1);
   }
   70% {
-    opacity: 0.65;
+    opacity: calc(var(--peak) * 0.7);
+    transform: translateY(calc(var(--reach) * 0.5)) rotate(calc(var(--sway) * 0.4)) scaleY(0.82);
   }
 }
 .divinity-halo {

@@ -4,8 +4,8 @@ import { ascendKind, type AscendKind } from './ascendPalette';
 
 // Living borders for the Nexus Lord card, one character per affinity:
 //   Primal      — alive: uneven vines of brown stems and green and brown
-//                 leaves sway at the corners, sap flows round the rim, spores
-//                 and leaves drift off.
+//                 leaves sway at the corners, each leaf rocking on its stalk;
+//                 sap flows round the rim, spores rise and leaves tumble off.
 //   Corruption  — smouldering smoke: a smoky haze clings to the frame and
 //                 wisps rise straight up the card's sides; under it, small
 //                 cracks of red-hot fire flare and fade, glimpsed through the
@@ -18,8 +18,9 @@ import { ascendKind, type AscendKind } from './ascendPalette';
 //                 trace, jogging at right angles as if searching, and every so often locks into place at a corner,
 //                 where the frame's geometry flashes pale blue before it
 //                 moves on.
-//   Divinity    — radiant: short gold rays turn slowly close around the card,
-//                 a gold shimmer travels the rim, gold sparkles and dust rise.
+//   Divinity    — radiant: soft shafts of holy light spill from behind the
+//                 card, each brightening and receding on its own; a gold
+//                 shimmer travels the rim, gold sparkles and dust rise.
 //   Prismatic   — a turning rainbow rim.
 //
 // Loops are long and staggered (each particle gets its own period, layers
@@ -265,8 +266,8 @@ function AuraBack({ kind }: { kind: AuraKind }) {
     case 'divinity':
       return (
         <>
-          <div className="divinity-rays" />
           <div className="aura-glow divinity-halo" />
+          <SunRays />
         </>
       );
     case 'prismatic':
@@ -373,6 +374,81 @@ function Drifters({ count, className, rise, variants }: { count: number; classNa
   );
 }
 
+// ---------- Divinity ----------
+
+/** Shafts of light round the card: broad soft beams, and thin bright ones between them. */
+const SUN_BEAMS = 16;
+const SUN_SHAFTS = 30;
+/** The card's perimeter in the 100×140 card space. */
+const PERIMETER = 2 * (100 + 140);
+
+/** The point `t` (0–1) of the way round the card's edge, clockwise from the top-left, in card space. */
+function perimeterPoint(t: number): [number, number] {
+  let d = (((t % 1) + 1) % 1) * PERIMETER;
+  if (d < 100) return [d, 0];
+  d -= 100;
+  if (d < 140) return [100, d];
+  d -= 140;
+  if (d < 100) return [100 - d, 140];
+  return [0, 140 - (d - 100)];
+}
+
+/**
+ * Holy light spilling from behind the card: shafts that start under its
+ * edge and fan out from its centre — square off the middle of each side,
+ * diagonal at the corners, like a sunburst seen past it. Spaced round the
+ * edge with some jitter, each with its own width, length and strength, and
+ * each slowly lengthening, brightening, swaying and receding on its own
+ * clock, so the light never looks stamped or in step.
+ */
+function SunRays() {
+  const make = (count: number, kind: 'beam' | 'shaft', offset: number) => (i: number) => {
+    const t = (i + offset + rand(-0.3, 0.3)) / count;
+    const [x, y] = perimeterPoint(t);
+    // Out from the card's centre (card space is to scale: 100 wide, 140 tall).
+    const angle = (Math.atan2(y - 70, x - 50) * 180) / Math.PI + 90;
+    const beam = kind === 'beam';
+    const dur = beam ? rand(7, 13) : rand(4.5, 9);
+    return {
+      kind,
+      left: x,
+      top: (y / 140) * 100,
+      angle,
+      w: beam ? rand(1.1, 1.9) : rand(0.28, 0.5),
+      len: beam ? rand(1.45, 2.05) : rand(1.2, 1.85),
+      peak: beam ? rand(0.52, 0.74) : rand(0.68, 0.86),
+      sway: rand(-2.5, 2.5),
+      dur,
+      delay: -rand(0, dur),
+    };
+  };
+  const beams = useParticles(SUN_BEAMS, make(SUN_BEAMS, 'beam', 0));
+  const shafts = useParticles(SUN_SHAFTS, make(SUN_SHAFTS, 'shaft', 0.5));
+  return (
+    <>
+      {[...beams, ...shafts].map((r, i) => (
+        <span
+          key={i}
+          className={`divinity-ray divinity-ray-${r.kind}`}
+          style={
+            {
+              left: `${r.left}%`,
+              top: `${r.top}%`,
+              animationDuration: `${r.dur.toFixed(2)}s`,
+              animationDelay: `${r.delay.toFixed(2)}s`,
+              '--ang': `${r.angle.toFixed(1)}deg`,
+              '--w': r.w.toFixed(2),
+              '--len': r.len.toFixed(2),
+              '--peak': r.peak.toFixed(2),
+              '--sway': `${r.sway.toFixed(2)}deg`,
+            } as Vars
+          }
+        />
+      ))}
+    </>
+  );
+}
+
 // ---------- Primal ----------
 
 // Two takes on each stem (left edge / top edge, for the top-left corner);
@@ -386,6 +462,11 @@ const STEMS_ACROSS = [
   'M10 10 C 20 9, 28 11, 36 9 C 44 7, 47 3, 42 4 C 38 5, 39 8, 42 7',
 ];
 const LEAF_FILLS = ['#3fa65e', '#4f9a3c', '#6b8f3a', '#7a5a32', '#93703f'];
+// A leaf on its stalk, pointing along +x from where it joins the stem (0,0):
+// round at the base, widest a third of the way out, drawn to a point. The
+// shade is its lower half, from the midrib down, a touch darker.
+const LEAF_BLADE = 'M1.6 0 C 3 -3.6, 7.8 -4.2, 12 0 C 8 3.7, 3.3 3.4, 1.6 0 Z';
+const LEAF_SHADE = 'M1.6 0 Q 7 -0.45, 12 0 C 8 3.7, 3.3 3.4, 1.6 0 Z';
 
 /**
  * A tendril hugging one corner's two edges, curling outward. Every corner is
@@ -402,8 +483,10 @@ function Vine({ corner }: { corner: Corner }) {
         x: down ? rand(8.5, 10.5) : along,
         y: down ? along : rand(8.5, 10.5),
         r: (down ? 180 : -90) + rand(-45, 45),
-        s: rand(0.5, 0.9),
+        s: rand(0.45, 0.78),
         fill: pick(LEAF_FILLS),
+        flutter: rand(2.6, 4.6),
+        phase: Math.random(),
       };
     });
     return {
@@ -421,13 +504,17 @@ function Vine({ corner }: { corner: Corner }) {
         <path className="vine-stem" d={v.down} />
         <path className="vine-stem" d={v.across} />
         {v.leaves.map((l, i) => (
-          <path
-            key={i}
-            className="vine-leaf"
-            style={{ animationDelay: `${0.9 + i * 0.15}s`, fill: l.fill }}
-            transform={`translate(${l.x.toFixed(1)} ${l.y.toFixed(1)}) rotate(${l.r.toFixed(0)}) scale(${l.s.toFixed(2)})`}
-            d="M0 0 C 3 -3.5, 8 -3, 10 0 C 8 3, 3 3.5, 0 0 Z"
-          />
+          <g key={i} transform={`translate(${l.x.toFixed(1)} ${l.y.toFixed(1)}) rotate(${l.r.toFixed(0)}) scale(${l.s.toFixed(2)})`}>
+            <g
+              className="vine-leaf"
+              style={{ '--in': `${0.9 + i * 0.15}s`, '--fl': `${l.flutter.toFixed(2)}s`, '--fd': `${(-l.flutter * l.phase).toFixed(2)}s` } as Vars}
+            >
+              <path className="vine-petiole" d="M0 0 L 2 0" />
+              <path className="vine-leaf-blade" style={{ fill: l.fill }} d={LEAF_BLADE} />
+              <path className="vine-leaf-shade" d={LEAF_SHADE} />
+              <path className="vine-leaf-vein" d="M2.2 0 Q 7 -0.45, 11.4 0" />
+            </g>
+          </g>
         ))}
         <circle className="vine-bud" cx="10" cy="10" r="2.2" />
       </svg>
