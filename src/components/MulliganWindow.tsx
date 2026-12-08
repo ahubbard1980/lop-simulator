@@ -8,6 +8,7 @@ import { ZoneCorners } from './ZoneCorners';
 import { BOARD_CARD_W, MD_W, useBoardLayout } from './boardScale';
 import { handArrivals } from './handArrivals';
 import { useNetCatchingUp } from './revealState';
+import { mulliganHeld } from '../engine/match';
 
 // Online, a client that has just attached (a refresh, a rejoin, a restart)
 // starts from the game's opening state and catches up on what's been played
@@ -54,7 +55,9 @@ export function MulliganWindow() {
   const viewer = useUIStore((s) => s.activeViewer);
   const catchingUp = useNetCatchingUp();
   const statePending = useGameStore((s) => s.state?.players[viewer]?.mulligan === 'pending');
-  const pending = statePending && !catchingUp;
+  // In a match, the mulligan comes after the Initiative has been chosen.
+  const choosing = useGameStore((s) => mulliganHeld(s.state?.match));
+  const pending = statePending && !catchingUp && !choosing;
   const allCards = useGameStore((s) => s.state?.cards);
   const dispatch = useGameStore((s) => s.dispatch);
   const { s } = useBoardLayout();
@@ -270,13 +273,14 @@ export function MulliganStatus() {
     [players],
   );
   const catchingUp = useNetCatchingUp();
-  const pending = catchingUp ? [] : entries.filter((p) => p.mulligan === 'pending');
+  const choosing = useGameStore((s) => mulliganHeld(s.state?.match));
+  const pending = catchingUp || choosing ? [] : entries.filter((p) => p.mulligan === 'pending');
   const anyPending = pending.length > 0;
   const [finale, setFinale] = useState(false);
   const wasPending = useRef(anyPending);
   useEffect(() => {
     // Catching up isn't anyone finishing — no "game on" for it.
-    if (catchingUp) {
+    if (catchingUp || choosing) {
       wasPending.current = false;
       setFinale(false);
       return;
@@ -288,7 +292,7 @@ export function MulliganStatus() {
       return () => window.clearTimeout(t);
     }
     wasPending.current = anyPending;
-  }, [anyPending, catchingUp]);
+  }, [anyPending, catchingUp, choosing]);
 
   if (!anyPending && !finale) return null;
 

@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 import { useNetCatchingUp } from './revealState';
+import { onDiceThrown, type DiceThrow as Throw } from './diceThrow';
 
 // A d6 thrown onto the board whenever anyone rolls (ButtonBar's "Roll a d6"
 // → ROLL_DICE). It comes in from the roller's own edge of the table,
@@ -63,6 +64,7 @@ export function DiceFx() {
   const seen = useRef<Set<string> | null>(null);
   const timers = useRef<number[]>([]);
   const [dice, setDice] = useState<DieRoll[]>([]);
+  const spawnRef = useRef<(fresh: Throw[]) => void>(() => {});
 
   useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
 
@@ -73,7 +75,7 @@ export function DiceFx() {
     }
     const firstSight = seen.current === null;
     const known = (seen.current ??= new Set());
-    const fresh: { id: string; value: number; player: string }[] = [];
+    const fresh: Throw[] = [];
     for (const entry of log) {
       if (entry.kind !== 'action' || !entry.player || known.has(entry.id)) continue;
       const match = ROLL_LINE.exec(entry.message);
@@ -82,7 +84,17 @@ export function DiceFx() {
       if (!firstSight) fresh.push({ id: entry.id, value: Number(match[1]), player: entry.player });
     }
     if (!fresh.length || catchingUp) return;
+    spawnRef.current(fresh);
+    // Only new log lines start a throw — switching the viewing seat doesn't.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [log]);
 
+  useEffect(() => {
+    return onDiceThrown((rolls) => spawnRef.current(rolls));
+  }, []);
+
+  // Re-pointed every render so a throw sees the current seat and board.
+  spawnRef.current = (fresh: Throw[]) => {
     const surface = rootRef.current;
     const w = surface?.clientWidth ?? 800;
     const h = surface?.clientHeight ?? 600;
@@ -90,14 +102,16 @@ export function DiceFx() {
     const reduced = prefersReducedMotion();
 
     setDice((current) => {
-      let slot = current.length;
+      // Dice landing in the same half fan out beside each other.
+      const slots = { mine: current.filter((d) => d.mine).length, theirs: current.filter((d) => !d.mine).length };
       const spawned = fresh.slice(-MAX_DICE).map((roll): DieRoll => {
         const mine = roll.player === activeViewer;
+        const slot = mine ? slots.mine++ : slots.theirs++;
         // Lands a little into the roller's own half; extra dice in flight
         // at once fan out beside the first instead of stacking on it.
         const landX = 0.46 * w;
         const landY = (mine ? 0.62 : 0.38) * h;
-        const fan = [0, 1.55, -1.55][slot++ % MAX_DICE];
+        const fan = [0, 1.55, -1.55][slot % MAX_DICE];
         const [rx, ry] = FACE_TURN[roll.value];
         const rz = rand(-14, 14);
         return {
@@ -129,9 +143,7 @@ export function DiceFx() {
         window.setTimeout(() => setDice((current) => current.filter((d) => d.id !== roll.id)), reduced ? 2200 : DICE_FX_MS),
       );
     }
-    // Only new log lines start a throw — switching the viewing seat doesn't.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [log]);
+  };
 
   return (
     <div ref={rootRef} className="dicefx" aria-hidden="true">

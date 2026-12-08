@@ -5,4 +5,4 @@
 // rule), or whenever the shape of what's relayed changes. Clients announce
 // it to each other (src/net/matchSync.ts) and warn when they differ, instead
 // of drifting apart silently.
-export const ENGINE_PROTOCOL = 5;
+export const ENGINE_PROTOCOL = 6;

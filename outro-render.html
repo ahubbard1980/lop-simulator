@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Outro renderer (dev)</title>
+    <style>
+      body { margin: 0; background: #111; color: #ccc; font: 14px system-ui, sans-serif; }
+      #status { padding: 8px 12px; }
+      #view { display: block; width: 960px; height: 540px; }
+      button { margin: 8px 12px; }
+    </style>
+  </head>
+  <body>
+    <!-- Dev only: renders the end-of-match Leyline video into public/outro/ (src/dev/outroRender.ts). -->
+    <div id="status"></div>
+    <button onclick="window.__outroStart()">Render &amp; save</button>
+    <canvas id="view" width="960" height="540"></canvas>
+    <script type="module" src="/src/dev/outroRender.ts"></script>
+  </body>
+</html>

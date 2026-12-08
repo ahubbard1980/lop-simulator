@@ -1,5 +1,5 @@
 import type { Affinity } from '../data/affinities';
-import type { Deck } from './types';
+import { allEntries, sideboardOf, type Deck } from './types';
 import { SPLASH_FREE_AFFINITY, getUniversalCardIndex, isBasicLeyline, printedKey } from './cardPool';
 
 // Total deck size is fixed at 50, but the mix between spells and Leylines
@@ -10,6 +10,12 @@ import { SPLASH_FREE_AFFINITY, getUniversalCardIndex, isBasicLeyline, printedKey
 // to player-built decks here.
 export const DECK_TARGET = 50;
 export const MAX_COPIES = 3;
+/**
+ * A deck may keep up to this many cards in its sideboard. The copy limit and
+ * the one-splash rule count the main deck and sideboard together, so a
+ * card can't sit 3 in the deck and 3 more beside it.
+ */
+export const SIDEBOARD_MAX = 10;
 
 export interface DeckValidation {
   valid: boolean;
@@ -17,6 +23,7 @@ export interface DeckValidation {
   spellCount: number;
   leylineCount: number;
   totalCount: number;
+  sideboardCount: number;
 }
 
 export function validateDeck(deck: Deck): DeckValidation {
@@ -36,10 +43,14 @@ export function validateDeck(deck: Deck): DeckValidation {
   // Copy limits apply per printed card, across all of its arts.
   const copiesByPrinted = new Map<string, { name: string; count: number }>();
 
-  for (const entry of deck.entries) {
+  for (const entry of allEntries(deck)) {
     const card = index.get(entry.key);
     if (!card) {
       errors.push(`"${entry.key}" isn't a printed card.`);
+      continue;
+    }
+    if (card.type === 'NexusLord') {
+      errors.push(`${card.name} is a Nexus Lord — it can't go in the deck or sideboard.`);
       continue;
     }
     if (!isBasicLeyline(card)) {
@@ -48,16 +59,19 @@ export function validateDeck(deck: Deck): DeckValidation {
       tally.count += entry.count;
       copiesByPrinted.set(printed, tally);
     }
-    if (card.type === 'Leyline') {
-      leylineCount += entry.count;
-    } else {
-      spellCount += entry.count;
-      spellAffinities.add(card.affinity);
-    }
+    if (card.type !== 'Leyline') spellAffinities.add(card.affinity);
   }
+  // Only the main deck counts toward its size.
+  for (const entry of deck.entries) {
+    const card = index.get(entry.key);
+    if (!card || card.type === 'NexusLord') continue;
+    if (card.type === 'Leyline') leylineCount += entry.count;
+    else spellCount += entry.count;
+  }
+  const sideboardCount = sideboardOf(deck).reduce((n, e) => n + e.count, 0);
 
   copiesByPrinted.forEach(({ name, count }) => {
-    if (count > MAX_COPIES) errors.push(`${name}: only ${MAX_COPIES} copies allowed (has ${count}).`);
+    if (count > MAX_COPIES) errors.push(`${name}: only ${MAX_COPIES} copies allowed across deck and sideboard (has ${count}).`);
   });
 
   if (deck.affinity) spellAffinities.delete(deck.affinity);
@@ -69,6 +83,7 @@ export function validateDeck(deck: Deck): DeckValidation {
 
   const totalCount = spellCount + leylineCount;
   if (totalCount !== DECK_TARGET) errors.push(`Deck needs exactly ${DECK_TARGET} cards (has ${totalCount}).`);
+  if (sideboardCount > SIDEBOARD_MAX) errors.push(`Sideboard can hold at most ${SIDEBOARD_MAX} cards (has ${sideboardCount}).`);
 
   return {
     valid: errors.length === 0,
@@ -76,5 +91,6 @@ export function validateDeck(deck: Deck): DeckValidation {
     spellCount,
     leylineCount,
     totalCount,
+    sideboardCount,
   };
 }

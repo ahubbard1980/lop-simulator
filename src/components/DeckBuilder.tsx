@@ -1,14 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CardTemplate } from '../data/placeholderCards';
-import { emptyDeck } from '../deck/types';
-import type { Deck } from '../deck/types';
-import { validateDeck, MAX_COPIES } from '../deck/validate';
+import { allEntries, emptyDeck, sideboardOf } from '../deck/types';
+import type { Deck, DeckEntry, DeckPart } from '../deck/types';
+import { validateDeck, MAX_COPIES, SIDEBOARD_MAX } from '../deck/validate';
 import { cardKey, getSplashAffinity, getUniversalCardIndex, isBasicLeyline, printedKey } from '../deck/cardPool';
 import { listSavedDecks, saveDeck, deleteDeck, parseDeckText, downloadDeck } from '../deck/storage';
 import { listCloudDecks, saveCloudDeck, deleteCloudDeck } from '../net/cloudDecks';
 import { useAuthStore } from '../net/authStore';
 import { DeckCardBrowser, type BrowseTab } from './DeckCardBrowser';
 import { DeckList } from './DeckList';
+
+const OTHER_PART: Record<DeckPart, DeckPart> = { main: 'side', side: 'main' };
+
+function listOf(deck: Deck, part: DeckPart): DeckEntry[] {
+  return part === 'main' ? deck.entries : sideboardOf(deck);
+}
+
+function withList(deck: Deck, part: DeckPart, list: DeckEntry[]): Deck {
+  return part === 'main' ? { ...deck, entries: list } : { ...deck, sideboard: list };
+}
+
+/** One more (or one fewer) of `key` in a list. */
+function bump(list: DeckEntry[], key: string, delta: 1 | -1): DeckEntry[] {
+  if (delta > 0) {
+    return list.some((e) => e.key === key) ? list.map((e) => (e.key === key ? { ...e, count: e.count + 1 } : e)) : [...list, { key, count: 1 }];
+  }
+  return list.flatMap((e) => (e.key === key ? (e.count > 1 ? [{ ...e, count: e.count - 1 }] : []) : [e]));
+}
+
+const countOf = (list: DeckEntry[]) => list.reduce((n, e) => n + e.count, 0);
 
 export function DeckBuilder() {
   const [deck, setDeck] = useState<Deck>(emptyDeck());
@@ -27,7 +47,12 @@ export function DeckBuilder() {
   const index = useMemo(() => getUniversalCardIndex(), []);
   const splashAffinity = useMemo(() => getSplashAffinity(deck, index), [deck, index]);
 
-  const copyCounts = useMemo(() => new Map(deck.entries.map((e) => [e.key, e.count])), [deck.entries]);
+  // Copies in the deck and sideboard together — the copy limit covers both.
+  const copyCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    allEntries(deck).forEach((e) => m.set(e.key, (m.get(e.key) ?? 0) + e.count));
+    return m;
+  }, [deck]);
   const validation = useMemo(() => validateDeck(deck), [deck]);
 
   const flash = (text: string) => {
@@ -35,41 +60,59 @@ export function DeckBuilder() {
     window.setTimeout(() => setMessage((m) => (m === text ? null : m)), 2500);
   };
 
-  const addCard = (tmpl: CardTemplate) => {
+  /** Adds one copy to the main deck or the sideboard. */
+  const addCard = (tmpl: CardTemplate, part: DeckPart = 'main') => {
     const key = cardKey(tmpl);
+    if (part === 'side' && countOf(sideboardOf(deck)) >= SIDEBOARD_MAX) {
+      flash(`The sideboard is full (${SIDEBOARD_MAX} cards).`);
+      return;
+    }
     setDeck((d) => {
-      const existing = d.entries.find((e) => e.key === key);
-      // The copy cap covers every art of the card together.
+      // The copy cap covers every art of the card, deck and sideboard together.
       if (!isBasicLeyline(tmpl)) {
         const printed = printedKey(tmpl);
-        const owned = d.entries.reduce((n, e) => {
+        const owned = allEntries(d).reduce((n, e) => {
           const card = index.get(e.key);
           return card && printedKey(card) === printed ? n + e.count : n;
         }, 0);
         if (owned >= MAX_COPIES) return d;
       }
-      if (existing) {
-        return { ...d, entries: d.entries.map((e) => (e.key === key ? { ...e, count: e.count + 1 } : e)) };
-      }
-      return { ...d, entries: [...d.entries, { key, count: 1 }] };
+      if (part === 'side' && countOf(sideboardOf(d)) >= SIDEBOARD_MAX) return d;
+      return withList(d, part, bump(listOf(d, part), key, 1));
     });
   };
 
-  const removeCard = (key: string) => {
-    setDeck((d) => ({
-      ...d,
-      entries: d.entries.flatMap((e) => (e.key === key ? (e.count > 1 ? [{ ...e, count: e.count - 1 }] : []) : [e])),
-    }));
+  /** Takes one copy out of `part` — or, given none, out of the main deck if it's there, else the sideboard. */
+  const removeCard = (key: string, part?: DeckPart) => {
+    setDeck((d) => {
+      const from = part ?? (listOf(d, 'main').some((e) => e.key === key) ? 'main' : 'side');
+      return withList(d, from, bump(listOf(d, from), key, -1));
+    });
   };
 
-  const addCardByKey = (key: string) => {
+  /** Moves one copy between the main deck and the sideboard. */
+  const moveCard = (key: string, from: DeckPart) => {
+    const to = OTHER_PART[from];
+    if (to === 'side' && countOf(sideboardOf(deck)) >= SIDEBOARD_MAX) {
+      flash(`The sideboard is full (${SIDEBOARD_MAX} cards).`);
+      return;
+    }
+    setDeck((d) => {
+      if (!listOf(d, from).some((e) => e.key === key)) return d;
+      if (to === 'side' && countOf(sideboardOf(d)) >= SIDEBOARD_MAX) return d;
+      const taken = withList(d, from, bump(listOf(d, from), key, -1));
+      return withList(taken, to, bump(listOf(taken, to), key, 1));
+    });
+  };
+
+  const addCardByKey = (key: string, part: DeckPart) => {
     const tmpl = index.get(key);
-    if (tmpl) addCard(tmpl);
+    if (tmpl) addCard(tmpl, part);
   };
 
   const setNexusLord = (tmpl: CardTemplate) => {
     const newAffinity = tmpl.affinity;
-    if (deck.affinity && deck.affinity !== newAffinity && deck.entries.length > 0) {
+    if (deck.affinity && deck.affinity !== newAffinity && allEntries(deck).length > 0) {
       const ok = window.confirm(
         `Switching to a ${newAffinity} Nexus Lord clears this deck's cards (they're built around ${deck.affinity}). Continue?`,
       );
@@ -80,6 +123,7 @@ export function DeckBuilder() {
       nexusLordName: tmpl.name,
       affinity: newAffinity,
       entries: d.affinity === newAffinity ? d.entries : [],
+      sideboard: d.affinity === newAffinity ? sideboardOf(d) : [],
     }));
     setCategory('creatures');
   };
@@ -88,7 +132,7 @@ export function DeckBuilder() {
   const renameDeck = (name: string) => setDeck((d) => ({ ...d, name }));
 
   const startOver = () => {
-    if (deck.entries.length > 0 || deck.nexusLordName) {
+    if (allEntries(deck).length > 0 || deck.nexusLordName) {
       if (!window.confirm('Start a new deck? Unsaved changes will be lost.')) return;
     }
     setDeck(emptyDeck());
@@ -286,6 +330,7 @@ export function DeckBuilder() {
           onRenameDeck={renameDeck}
           onAdd={addCardByKey}
           onRemove={removeCard}
+          onMove={moveCard}
           onClearLord={clearLord}
         />
       </div>

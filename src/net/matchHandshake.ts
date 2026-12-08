@@ -2,6 +2,7 @@ import type { GameState, PlayerId } from '../engine/types';
 import { getUniversalCardIndex } from '../deck/cardPool';
 import { expandDeckToTemplates } from '../deck/instantiate';
 import { buildInitialStateFromCardLists } from '../engine/initialState';
+import { startMatch } from '../engine/match';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 import { stateChecksum } from '../engine/checksum';
@@ -18,14 +19,18 @@ function buildFreshState(room: RoomRow, index: ReturnType<typeof getUniversalCar
   if (!room.p1_deck || !room.p2_deck) throw new Error('Room is missing deck data.');
   const p1 = expandDeckToTemplates(room.p1_deck, index);
   const p2 = expandDeckToTemplates(room.p2_deck, index);
-  return buildInitialStateFromCardLists({
-    p1Name: room.p1_name ?? 'Player 1',
-    p2Name: room.p2_name ?? 'Player 2',
-    p1LordTemplate: p1.lordTemplate,
-    p1Cards: p1.cards,
-    p2LordTemplate: p2.lordTemplate,
-    p2Cards: p2.cards,
-  });
+  // Game 1 of a fresh best-of-three, from the decks the players joined with.
+  return startMatch(
+    buildInitialStateFromCardLists({
+      p1Name: room.p1_name ?? 'Player 1',
+      p2Name: room.p2_name ?? 'Player 2',
+      p1LordTemplate: p1.lordTemplate,
+      p1Cards: p1.cards,
+      p2LordTemplate: p2.lordTemplate,
+      p2Cards: p2.cards,
+    }),
+    { p1: room.p1_deck, p2: room.p2_deck },
+  );
 }
 
 const toConfirmed = (rows: RoomActionRow[]) => rows.map((r) => ({ seq: r.id, action: r.action }));

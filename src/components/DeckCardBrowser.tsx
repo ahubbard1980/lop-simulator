@@ -9,6 +9,7 @@ import { CardView } from './CardView';
 import { ZoneCorners } from './ZoneCorners';
 import { NexusLordFlipCard } from './NexusLordFlipCard';
 import { templateToPreviewCard } from '../deck/preview';
+import type { DeckPart } from '../deck/types';
 import {
   CATEGORY_LABELS,
   allowedSpellAffinities,
@@ -84,8 +85,9 @@ interface DeckCardBrowserProps {
   onCategoryChange: (c: BrowseTab) => void;
   search: string;
   copyCounts: Map<string, number>;
-  onAddCard: (tmpl: CardTemplate) => void;
-  onRemoveCard: (key: string) => void;
+  /** Left-click adds to the main deck, right-click to the sideboard. */
+  onAddCard: (tmpl: CardTemplate, part: DeckPart) => void;
+  onRemoveCard: (key: string, part: DeckPart) => void;
   onSetNexusLord: (tmpl: CardTemplate) => void;
 }
 
@@ -102,7 +104,9 @@ export function DeckCardBrowser({
 }: DeckCardBrowserProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   // printedKey of the card whose art picker is open, if any.
-  const [artPickerFor, setArtPickerFor] = useState<string | null>(null);
+  // The card whose arts are being picked from, and which list they go to.
+  const [picker, setPicker] = useState<{ printed: string; part: DeckPart } | null>(null);
+  const artPickerFor = picker?.printed ?? null;
   const [rarityFilter, setRarityFilter] = useState<Set<Rarity>>(new Set());
   const [setFilter, setSetFilter] = useState<Set<string>>(new Set());
   const [affinityFilter, setAffinityFilter] = useState<Set<Affinity>>(new Set());
@@ -189,7 +193,7 @@ export function DeckCardBrowser({
   useEffect(() => {
     if (!artPickerFor) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setArtPickerFor(null);
+      if (e.key === 'Escape') setPicker(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -314,8 +318,13 @@ export function DeckCardBrowser({
                       scale={1.4}
                       className={`deck-browser-card${atCap ? ' deck-browser-card-capped' : ''}`}
                       onClick={() => {
-                        if (artCount > 1) setArtPickerFor(printed);
-                        else if (!atCap) onAddCard(tmpl);
+                        if (artCount > 1) setPicker({ printed, part: 'main' });
+                        else if (!atCap) onAddCard(tmpl, 'main');
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        if (artCount > 1) setPicker({ printed, part: 'side' });
+                        else if (!atCap) onAddCard(tmpl, 'side');
                       }}
                     />
                     {count > 0 && <span className="deck-browser-card-count">×{count}</span>}
@@ -329,11 +338,13 @@ export function DeckCardBrowser({
       </div>
 
       {artPickerFor && pickerArts.length > 0 && (
-        <div className="zone-overlay-backdrop" onClick={() => setArtPickerFor(null)}>
+        <div className="zone-overlay-backdrop" onClick={() => setPicker(null)}>
           <div className="zone-overlay deck-art-picker" onClick={(e) => e.stopPropagation()}>
             <div className="zone-overlay-header">
-              <span>{pickerArts[0].name} — choose an art</span>
-              <button onClick={() => setArtPickerFor(null)}>Done</button>
+              <span>
+                {pickerArts[0].name} — choose an art for the {picker?.part === 'side' ? 'sideboard' : 'main deck'}
+              </span>
+              <button onClick={() => setPicker(null)}>Done</button>
             </div>
             <div className="deck-art-picker-grid">
               {pickerArts.map((art, i) => {
@@ -348,17 +359,17 @@ export function DeckCardBrowser({
                         size="lg"
                         scale={1.4}
                         className={`deck-browser-card${capped ? ' deck-browser-card-capped' : ''}`}
-                        onClick={() => (capped ? undefined : onAddCard(art))}
+                        onClick={() => (capped ? undefined : onAddCard(art, picker?.part ?? 'main'))}
                       />
                       {artCopies > 0 && <span className="deck-browser-card-count">×{artCopies}</span>}
                     </div>
                     <div className="deck-art-picker-controls">
                       <span className="deck-art-picker-label">Art {i + 1}</span>
-                      <button onClick={() => onRemoveCard(artKey)} disabled={artCopies === 0} aria-label={`Remove one Art ${i + 1}`}>
+                      <button onClick={() => onRemoveCard(artKey, picker?.part ?? 'main')} disabled={artCopies === 0} aria-label={`Remove one Art ${i + 1}`}>
                         −
                       </button>
                       <span className="deck-art-picker-count">{artCopies}</span>
-                      <button onClick={() => onAddCard(art)} disabled={capped} aria-label={`Add one Art ${i + 1}`}>
+                      <button onClick={() => onAddCard(art, picker?.part ?? 'main')} disabled={capped} aria-label={`Add one Art ${i + 1}`}>
                         +
                       </button>
                     </div>

@@ -1,5 +1,5 @@
 import type { Affinity } from '../data/affinities';
-import type { Deck, DeckEntry } from './types';
+import { sideboardOf, type Deck, type DeckEntry } from './types';
 
 const STORAGE_KEY = 'lop-decks';
 
@@ -78,13 +78,27 @@ export function deleteDeck(name: string, ownerId: string | null) {
 //   1 Basic Leyline of Divinity (Divinity)
 //   8 Leyline of Arcane (Arcane) [art-0c41b888]
 //
+//   Sideboard:
+//   2 Holy Fire (Divinity)
+//
 // The trailing [art-…] tag only appears on an alternate-art printing (see
 // CardTemplate.artId); a line without one means the card's first printing.
+// Card lines after "Sideboard:" go in the sideboard; a file without that
+// line (every file from before sideboards) is all main deck.
 
 const ENTRY_LINE = /^(\d+)\s+(.+?)\s*\(([^()]+)\)\s*(?:\[(art-[^\]]+)\])?\s*$/;
 const NEXUS_LORD_LINE = /^Nexus Lord:\s*(.+?)\s*\(([^()]+)\)\s*$/i;
 const NEXUS_LORD_NONE_LINE = /^Nexus Lord:\s*\(none\)\s*$/i;
 const DECK_NAME_LINE = /^Deck:\s*(.+)$/i;
+const SIDEBOARD_LINE = /^Sideboard:?\s*$/i;
+
+function entryLine(entry: DeckEntry): string | null {
+  const sep = entry.key.indexOf('::');
+  if (sep === -1) return null;
+  const affinity = entry.key.slice(0, sep);
+  const [name, artId] = entry.key.slice(sep + 2).split('::');
+  return `${entry.count} ${name} (${affinity})${artId ? ` [${artId}]` : ''}`;
+}
 
 export function deckToText(deck: Deck): string {
   const lines: string[] = [`Deck: ${deck.name}`];
@@ -92,12 +106,17 @@ export function deckToText(deck: Deck): string {
     deck.nexusLordName && deck.affinity ? `Nexus Lord: ${deck.nexusLordName} (${deck.affinity})` : 'Nexus Lord: (none)',
   );
   lines.push('');
-  for (const entry of deck.entries) {
-    const sep = entry.key.indexOf('::');
-    if (sep === -1) continue;
-    const affinity = entry.key.slice(0, sep);
-    const [name, artId] = entry.key.slice(sep + 2).split('::');
-    lines.push(`${entry.count} ${name} (${affinity})${artId ? ` [${artId}]` : ''}`);
+  deck.entries.forEach((entry) => {
+    const line = entryLine(entry);
+    if (line) lines.push(line);
+  });
+  const sideboard = sideboardOf(deck);
+  if (sideboard.length > 0) {
+    lines.push('', 'Sideboard:');
+    sideboard.forEach((entry) => {
+      const line = entryLine(entry);
+      if (line) lines.push(line);
+    });
   }
   return lines.join('\n') + '\n';
 }
@@ -107,6 +126,8 @@ export function parseDeckText(text: string): Deck {
   let nexusLordName: string | null = null;
   let affinity: Affinity | null = null;
   const entries: DeckEntry[] = [];
+  const sideboard: DeckEntry[] = [];
+  let target = entries;
   let sawDeckHeader = false;
 
   for (const rawLine of text.split(/\r?\n/)) {
@@ -117,6 +138,10 @@ export function parseDeckText(text: string): Deck {
     if (deckMatch) {
       name = deckMatch[1].trim();
       sawDeckHeader = true;
+      continue;
+    }
+    if (SIDEBOARD_LINE.test(line)) {
+      target = sideboard;
       continue;
     }
     if (NEXUS_LORD_NONE_LINE.test(line)) {
@@ -136,7 +161,7 @@ export function parseDeckText(text: string): Deck {
       const cardName = entryMatch[2].trim();
       const cardAffinity = entryMatch[3].trim();
       const artId = entryMatch[4];
-      entries.push({ key: `${cardAffinity}::${cardName}${artId ? `::${artId}` : ''}`, count });
+      target.push({ key: `${cardAffinity}::${cardName}${artId ? `::${artId}` : ''}`, count });
     }
   }
 
@@ -144,7 +169,7 @@ export function parseDeckText(text: string): Deck {
     throw new Error('That file doesn\'t look like a Leylines of Power decklist.');
   }
 
-  return { name, affinity, nexusLordName, entries };
+  return { name, affinity, nexusLordName, entries, sideboard };
 }
 
 export function downloadDeck(deck: Deck) {

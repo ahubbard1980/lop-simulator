@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
-import { UndoIcon, RedoIcon, RestartIcon, DiceIcon, SettingsIcon, LeaveIcon, ArrowClearIcon } from './icons';
+import { UndoIcon, RedoIcon, RestartIcon, DiceIcon, SettingsIcon, LeaveIcon, ArrowClearIcon, FlagIcon } from './icons';
+import { WINS_NEEDED, gameDecided, otherPlayer, winsOf } from '../engine/match';
 
 interface ButtonBarProps {
   onLeave: () => void;
@@ -54,6 +55,24 @@ export function ButtonBar({ onLeave, netMode }: ButtonBarProps) {
   const activeViewer = useUIStore((s) => s.activeViewer);
   const setSettingsOpen = useUIStore((s) => s.setSettingsOpen);
   const [caption, setCaption] = useState<string | null>(null);
+  const match = useGameStore((s) => s.state?.match);
+  const opponentName = useGameStore((s) => s.state?.players[otherPlayer(activeViewer)]?.name ?? 'Your opponent');
+  const canConcede = !!match && !gameDecided(match);
+  const [confirmConcede, setConfirmConcede] = useState(false);
+  useEffect(() => {
+    if (!confirmConcede) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmConcede(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmConcede]);
+  const concede = () => {
+    setConfirmConcede(false);
+    dispatch({ type: 'CONCEDE', player: activeViewer });
+  };
+  // Conceding this game would hand the other player the match.
+  const matchPoint = !!match && winsOf(match, otherPlayer(activeViewer)) + 1 >= WINS_NEEDED;
   // Bumped on each roll so the die's tumble restarts even on quick re-rolls.
   const [rolls, setRolls] = useState(0);
 
@@ -84,6 +103,22 @@ export function ButtonBar({ onLeave, netMode }: ButtonBarProps) {
 
   return (
     <div className="button-bar-wrap">
+      {confirmConcede && canConcede && match && (
+        <div className="concede-confirm" role="alertdialog" aria-label={`Concede game ${match.game}?`}>
+          <span className="concede-confirm-title">Concede game {match.game}?</span>
+          <span className="concede-confirm-text">
+            {opponentName} wins this game{matchPoint ? ' — and the match' : ''}.
+          </span>
+          <div className="concede-confirm-actions">
+            <button type="button" className="concede-confirm-yes" onClick={concede} autoFocus>
+              Yes, concede
+            </button>
+            <button type="button" className="concede-confirm-no" onClick={() => setConfirmConcede(false)}>
+              Keep playing
+            </button>
+          </div>
+        </div>
+      )}
       <div className={`button-bar-caption${caption ? ' is-shown' : ''}`} aria-hidden="true">
         {caption ?? ' '}
       </div>
@@ -117,6 +152,11 @@ export function ButtonBar({ onLeave, netMode }: ButtonBarProps) {
           <Tile role="gray" label="Settings" onClick={() => setSettingsOpen(true)} onHover={setCaption}>
             <SettingsIcon />
           </Tile>
+          {canConcede && (
+            <Tile role="red" label="Concede this game" onClick={() => setConfirmConcede((v) => !v)} onHover={setCaption} className={confirmConcede ? 'is-pressed' : undefined}>
+              <FlagIcon />
+            </Tile>
+          )}
           <Tile role="red" label="Leave / reset game" onClick={handleLeave} onHover={setCaption}>
             <LeaveIcon />
           </Tile>

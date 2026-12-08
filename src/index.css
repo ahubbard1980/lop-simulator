@@ -237,18 +237,65 @@ button {
 }
 /* The full printed card (not a cropped fill) floats centered in the frame
    with room to breathe — `contain`, not `cover`, plus an inset so it
-   doesn't touch the edges — with a faint ambient gold aura behind it for
-   depth, and a holographic foil sheen over it (see .setup-hero-foil/-glare
-   below) so the art reads as a lit, physical object rather than a static
-   thumbnail. Layered by explicit z-index (rather than relying on DOM
-   order) so the ::after fade and caption always land on top regardless of
-   how the foil/glare animations are reordered later. */
+   doesn't touch the edges — over a deep glow in its affinity's colours
+   (.setup-hero-glow). Layered by explicit z-index so the ::after fade and
+   caption always land on top. */
+
+/* The glow's two tones: a bright core and a deep, saturated surround. Registered
+   as colours so switching Lords blends smoothly from one affinity to the next. */
+@property --hero-hue {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e8c977;
+}
+@property --hero-deep {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #8a6420;
+}
+.setup-hero[data-affinity='divinity'] { --hero-hue: #ffd66b; --hero-deep: #a8761c; }
+.setup-hero[data-affinity='arcane'] { --hero-hue: #8fcaff; --hero-deep: #2a5aa6; }
+.setup-hero[data-affinity='chaos'] { --hero-hue: #e07aff; --hero-deep: #7a249e; }
+.setup-hero[data-affinity='corruption'] { --hero-hue: #ff6a2a; --hero-deep: #8c1a0a; }
+.setup-hero[data-affinity='primal'] { --hero-hue: #8fdc72; --hero-deep: #2c6a26; }
+.setup-hero[data-affinity='prismatic'] { --hero-hue: #ffb3f0; --hero-deep: #6a4ab0; }
 .setup-hero-glow {
   position: absolute;
   inset: 0;
   z-index: 0;
-  background: radial-gradient(ellipse 55% 45% at 50% 46%, rgba(232, 201, 119, 0.22), transparent 70%);
   pointer-events: none;
+  transition: --hero-hue 0.7s ease, --hero-deep 0.7s ease;
+  /* Core bloom hugging the card, a wide halo, and a faint wash to the edges —
+     blended in oklab, which keeps the falloff smooth and the colour rich
+     instead of going grey or banding on the way out. */
+  background:
+    radial-gradient(ellipse 34% 30% at 50% 46%, color-mix(in srgb, var(--hero-hue) 55%, transparent), transparent 72%),
+    radial-gradient(ellipse 62% 52% at 50% 47%, color-mix(in srgb, var(--hero-deep) 62%, transparent), transparent 74%),
+    radial-gradient(ellipse 110% 85% at 50% 50%, color-mix(in srgb, var(--hero-deep) 22%, transparent), transparent 82%);
+  background:
+    radial-gradient(ellipse 34% 30% at 50% 46% in oklab, color-mix(in oklab, var(--hero-hue) 55%, transparent), transparent 72%),
+    radial-gradient(ellipse 62% 52% at 50% 47% in oklab, color-mix(in oklab, var(--hero-deep) 62%, transparent), transparent 74%),
+    radial-gradient(ellipse 110% 85% at 50% 50% in oklab, color-mix(in oklab, var(--hero-deep) 22%, transparent), transparent 82%);
+  animation: setup-hero-breathe 7s ease-in-out infinite;
+}
+/* A whisper of film grain over the glow: dithers the long, soft gradient so
+   it never shows steps on 8-bit screens. */
+.setup-hero-glow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.09;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+@keyframes setup-hero-breathe {
+  0%, 100% { opacity: 0.88; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.04); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .setup-hero-glow {
+    animation: none;
+  }
 }
 /* The hero card: a box exactly the card's size — the panel's 24px inset,
    centred, at the 600:850 print ratio, constrained by whichever dimension
@@ -265,6 +312,30 @@ button {
   aspect-ratio: 600 / 850;
   z-index: 1;
   animation: setup-hero-fade 0.4s ease;
+}
+/* Backlight: the affinity's light spilling out from behind the card's own
+   edges (behind the card, in front of the panel's wider glow). */
+.setup-hero-card::before {
+  content: '';
+  position: absolute;
+  inset: -5% -7%;
+  z-index: -1;
+  border-radius: 18%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, var(--hero-hue) 0%, color-mix(in oklab, var(--hero-deep) 85%, transparent) 55%, transparent 100%);
+  filter: blur(calc(22 * var(--su, 1px)));
+  opacity: 0.85;
+  transition: --hero-hue 0.7s ease, --hero-deep 0.7s ease;
+  animation: setup-hero-backlight 7s ease-in-out infinite;
+}
+@keyframes setup-hero-backlight {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 0.95; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .setup-hero-card::before {
+    animation: none;
+  }
 }
 .setup-hero-card .lord-aura-fit,
 .setup-hero-card .lord-aura {
@@ -285,84 +356,6 @@ button {
   from { opacity: 0; transform: scale(1.03); }
   to { opacity: 1; transform: scale(1); }
 }
-/* Holographic foil: a repeating rainbow gradient blended with `color-dodge`
-   (the standard "foil card" trick — it lights up like reflective metallic
-   foil instead of just tinting the art) at low opacity so the card's own
-   colors stay legible underneath. Drifts on its own via the `background-
-   position` keyframe so it reads as alive even without a pointer nearby;
-   `--px`/`--py` (set from App.tsx's onMouseMove, cleared on mouse-leave)
-   let a real cursor override that drift and drag the sheen around
-   interactively, same idea as the popular CSS "holo Pokémon card" effect. */
-.setup-hero-foil {
-  position: absolute;
-  inset: 0;
-  border-radius: calc(7 * var(--su, 1px));
-  z-index: 2;
-  pointer-events: none;
-  opacity: 0.21;
-  mix-blend-mode: color-dodge;
-  background-image: repeating-linear-gradient(
-    115deg,
-    rgba(255, 60, 120, 0.55) 0%,
-    rgba(255, 200, 60, 0.55) 8%,
-    rgba(120, 255, 140, 0.55) 16%,
-    rgba(60, 200, 255, 0.55) 24%,
-    rgba(180, 100, 255, 0.55) 32%,
-    rgba(255, 60, 120, 0.55) 40%
-  );
-  background-size: 300% 300%;
-  background-position: var(--px, 30%) var(--py, 30%);
-  animation: setup-foil-drift 18s ease-in-out infinite, setup-foil-flash 0.8s ease-out;
-  -webkit-mask-size: contain;
-  mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  mask-position: center;
-}
-@keyframes setup-foil-drift {
-  0%, 100% { background-position: 20% 30%; }
-  50% { background-position: 80% 70%; }
-}
-/* One-shot "new card lit up" flash — keyed to heroLord.name in App.tsx so
-   this div remounts (and the animation replays) whenever the selected Nexus
-   Lord changes, briefly boosting the sheen before it settles to its normal
-   resting opacity (the same 0.21 set above, which is what's left once this
-   non-infinite animation finishes and control reverts to the base rule). */
-@keyframes setup-foil-flash {
-  0% { opacity: 0.85; }
-  100% { opacity: 0.21; }
-}
-/* A soft white highlight that tracks the cursor (via the same --px/--py),
-   sitting still at center when there's no pointer — the "glare" catching
-   the foil at whatever angle you're looking from. */
-.setup-hero-glare {
-  position: absolute;
-  inset: 0;
-  border-radius: calc(7 * var(--su, 1px));
-  z-index: 3;
-  pointer-events: none;
-  opacity: 0.23;
-  mix-blend-mode: overlay;
-  background: radial-gradient(circle at var(--px, 50%) var(--py, 40%), rgba(255, 255, 255, 0.9), transparent 55%);
-  animation: setup-glare-flash 0.8s ease-out;
-  -webkit-mask-size: contain;
-  mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  mask-position: center;
-}
-@keyframes setup-glare-flash {
-  0% { opacity: 0.9; }
-  100% { opacity: 0.23; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .setup-hero-foil,
-  .setup-hero-glare {
-    animation: none;
-  }
-}
 .setup-hero::after {
   /* Fades the art into the panel's own background at the bottom so the
      hard image edge doesn't compete with the caption sitting on top of it. */
@@ -372,9 +365,6 @@ button {
   z-index: 3;
   background: linear-gradient(0deg, rgba(14, 15, 18, 0.95) 0%, transparent 45%);
 }
-/* z-index 3, same as .setup-hero-glare above — always wins the tie since
-   ::after paints as this element's last child in source order, so the
-   bottom fade reliably sits above the foil/glare sheen. */
 .setup-hero-caption {
   position: absolute;
   left: 0;
@@ -401,7 +391,7 @@ button {
    used on the marketing site's pillar cards, sitting right at the art's own
    inset (24px, matching the <img> above it) so it reads as a proper
    trading-card frame around the Nexus Lord rather than the plain rounded
-   box this used to be. Sits above the art/foil/glare/fade layers (z-index
+   box this used to be. Sits above the art/fade layers (z-index
    5) but below the caption (6) so the frame line is always visible. */
 .setup-panel {
   flex: 1;
@@ -991,13 +981,9 @@ button {
   gap: var(--board-gap, 4px);
   padding: var(--board-pad, 6px) calc(var(--board-pad, 6px) + 6px);
 }
-.player-area-opponent {
-  /* Column widths are asymmetric (pile vs lord), so mirroring just the area
-     names isn't enough — the column sizes have to flip sides too, or the
-     lord column would get squeezed into the narrower pile-column width. */
-  grid-template-columns: var(--lord-col-w, 250px) minmax(0, 1fr) var(--pile-col-w, 280px);
-  grid-template-areas: "lord main pile";
-}
+/* The opponent's half is mirrored top-to-bottom only (the column-reverse
+   rules below), not left-to-right: their piles sit above yours on the left
+   and their Lord above yours on the right. */
 /* Two independent board-side indicators, both gold but different in feel
    so they still read as separate signals even when they point at different
    players at once (Initiative belongs to whoever started the turn; the
@@ -5000,7 +4986,8 @@ button {
   top: calc(100% + 6px);
   right: 0;
   z-index: 50;
-  width: 260px;
+  width: 332px;
+  max-width: calc(100vw - 24px);
   background: linear-gradient(165deg, var(--sidebar-bg-2), var(--sidebar-bg));
   border: 1px solid var(--sidebar-border);
   border-radius: 8px;
@@ -5009,84 +4996,208 @@ button {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  text-align: left;
 }
-.account-mode-toggle {
+/* Signed out on the Online screen: the panel opens in place, under its button. */
+.online-signin-gate .account-wrap {
+  align-self: center;
+}
+.online-signin-gate .account-panel {
+  right: 50%;
+  transform: translateX(50%);
+}
+.account-tabs {
   display: flex;
   gap: 4px;
   background: #1c1d21;
   border-radius: 6px;
   padding: 3px;
 }
-.account-mode-toggle button {
+.account-tabs button {
   flex: 1 1 0;
   background: none;
   border: none;
   color: var(--muted-fg);
-  padding: 6px 0;
+  padding: 7px 0;
   border-radius: 4px;
   font-size: 12px;
 }
-.account-mode-toggle button.active {
+.account-tabs button.active {
   background: #33343a;
   color: var(--sidebar-fg);
 }
+.account-form,
+.account-sent {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.account-title {
+  font-family: 'Cinzel', serif;
+  color: var(--gold-bright);
+  font-size: 15px;
+  letter-spacing: 0.3px;
+}
+.account-text {
+  margin: 0;
+  color: var(--sidebar-fg);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.account-text b {
+  color: var(--gold-bright);
+  font-weight: 600;
+  word-break: break-all;
+}
+.account-hint {
+  margin: 0;
+  color: var(--muted-fg);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.account-hint.is-bad {
+  color: #e07a6e;
+}
 .account-input {
+  width: 100%;
+  box-sizing: border-box;
   background: #1c1d21;
   border: 1px solid var(--sidebar-border);
   color: var(--sidebar-fg);
-  padding: 8px 10px;
+  padding: 9px 10px;
   border-radius: 6px;
   font-size: 13px;
+}
+.account-input:focus {
+  outline: none;
+  border-color: rgba(232, 201, 119, 0.6);
+}
+.account-password {
+  position: relative;
+}
+.account-password .account-input {
+  padding-right: 54px;
+}
+.account-password-toggle {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  color: var(--muted-fg);
+  font-size: 11px;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+.account-password-toggle:hover {
+  color: var(--gold-bright);
+}
+.account-rules {
+  list-style: none;
+  margin: 0;
+  padding: 0 2px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 11.5px;
+  color: var(--muted-fg);
+}
+.account-rules li::before {
+  content: '○';
+  margin-right: 5px;
+}
+.account-rules li.is-met {
+  color: #8fcf86;
+}
+.account-rules li.is-met::before {
+  content: '✓';
 }
 .account-error {
   color: #e07a6e;
   font-size: 12px;
+  line-height: 1.45;
 }
-.account-info {
-  color: var(--gold-bright);
-  font-size: 12px;
+.account-primary,
+.account-secondary {
+  width: 100%;
+  border-radius: 6px;
+  padding: 9px 0;
+  font-size: 13px;
+  cursor: pointer;
 }
-.account-action-row {
-  display: flex;
-  gap: 8px;
+.account-primary {
+  background: linear-gradient(180deg, var(--gold-bright), var(--gold));
+  color: #1a140a;
+  border: 1px solid rgba(255, 230, 160, 0.45);
+  font-weight: 700;
+  letter-spacing: 0.3px;
 }
-.account-action-row button,
-.account-action-row-single {
-  flex: 1 1 0;
+.account-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.account-secondary {
   background: #26272c;
   color: var(--sidebar-fg);
   border: 1px solid var(--sidebar-border);
-  border-radius: 6px;
-  padding: 7px 0;
-  font-size: 12px;
 }
-.account-action-row button:hover:not(:disabled),
-.account-action-row-single:hover:not(:disabled) {
+.account-secondary:hover:not(:disabled) {
   border-color: rgba(232, 201, 119, 0.5);
 }
-.account-action-row button:disabled,
-.account-action-row-single:disabled {
-  opacity: 0.5;
+.account-primary:disabled,
+.account-secondary:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.account-link {
+  align-self: center;
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  color: var(--muted-fg);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.account-link:hover {
+  color: var(--gold-bright);
+}
+.account-forgot {
+  align-self: flex-end;
+  margin-top: -2px;
+  text-decoration: none;
+}
+.account-botcheck {
+  min-height: 65px;
 }
 .account-divider {
-  text-align: center;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   color: var(--muted-fg);
   font-size: 11px;
-  position: relative;
+}
+.account-divider::before,
+.account-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--sidebar-border);
 }
 .account-oauth-list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 6px;
 }
 .account-oauth-btn {
-  text-align: left;
+  text-align: center;
   background: #1c1d21;
   color: var(--sidebar-fg);
   border: 1px solid var(--sidebar-border);
   border-left: 3px solid;
   border-radius: 6px;
-  padding: 7px 10px;
+  padding: 7px 4px;
   font-size: 12px;
 }
 .account-oauth-btn:hover:not(:disabled) {
@@ -5094,6 +5205,67 @@ button {
 }
 .account-oauth-btn:disabled {
   opacity: 0.5;
+}
+
+/* "Choose a new password", after a reset link (AuthDialogs.tsx). */
+.auth-dialog-backdrop {
+  z-index: 3000;
+}
+.auth-dialog {
+  width: min(360px, 92vw);
+  gap: 10px;
+}
+.auth-dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+.auth-dialog-actions .account-primary {
+  flex: 1;
+}
+/* A word after an emailed link: verified, expired, password saved. */
+.auth-notice {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3100;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  max-width: min(440px, 92vw);
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: linear-gradient(165deg, var(--sidebar-bg-2), var(--sidebar-bg));
+  border: 1px solid var(--sidebar-border);
+  border-left: 3px solid #8fcf86;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  color: var(--sidebar-fg);
+  font-size: 12.5px;
+  animation: mull-fade-in 0.3s ease-out both;
+}
+.auth-notice.is-bad {
+  border-left-color: #e07a6e;
+}
+.auth-notice div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1.45;
+}
+.auth-notice b {
+  color: var(--gold-bright);
+  font-size: 13px;
+}
+.auth-notice button {
+  background: none;
+  border: none;
+  color: var(--muted-fg);
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
 }
 
 /* The menubar and the browser/list row below it share this same 2-column
@@ -8133,8 +8305,8 @@ button {
     radial-gradient(ellipse 120% 65% at 50% var(--wash-y, 100%), color-mix(in srgb, var(--ascend) 15%, transparent), transparent 72%);
   animation: ascended-wash 6s ease-in-out infinite;
 }
-.ascended-field-left .ascended-field-wash {
-  --wash-x: 0%;
+/* Both Lords sit on the right; the top half's wash rises from its top edge. */
+.ascended-field-top .ascended-field-wash {
   --wash-y: 0%;
 }
 .ascended-field-canvas {
@@ -8219,4 +8391,949 @@ button {
   top: 0;
   width: 100%;
   height: 100%;
+}
+
+/* Deck builder: where the card browser adds cards — main deck or sideboard
+   (DeckList.tsx), with each list's count. */
+/* Which mouse button adds a browsed card where (DeckList.tsx). */
+.deck-click-hint {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--sidebar-border);
+  color: var(--muted-fg);
+  font-size: 12px;
+}
+.deck-click-hint b {
+  color: var(--gold-bright);
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  margin-right: 3px;
+}
+.deck-target-count {
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+.deck-target-count.over,
+.deck-section-count.over {
+  color: #ff7a6b;
+  opacity: 1;
+}
+.deck-sideboard-section {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--sidebar-border);
+}
+.deck-entry-controls button.deck-entry-move {
+  color: var(--gold-bright);
+}
+.deck-entry-controls button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* ---------- The match (MatchFlow.tsx, SideboardWindow.tsx) ---------- */
+
+/* Who takes the Initiative: the roll's winner (game 1) or the last game's loser. */
+.initiative-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.initiative-backdrop {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 55% 45% at 50% 50%, rgba(209, 163, 82, 0.16), transparent 70%),
+    rgba(8, 9, 12, 0.62);
+  backdrop-filter: blur(3px) saturate(0.8);
+  -webkit-backdrop-filter: blur(3px) saturate(0.8);
+  animation: mull-fade-in 0.4s ease-out both;
+}
+.initiative-window {
+  position: relative;
+  width: min(calc(560px * var(--bs, 1)), calc(100% - 32px));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(6px * var(--bs, 1));
+  padding: calc(14px * var(--bs, 1)) calc(30px * var(--bs, 1)) calc(24px * var(--bs, 1));
+  text-align: center;
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(209, 163, 82, 0.14), transparent 60%),
+    linear-gradient(170deg, rgba(33, 34, 38, 0.98), rgba(22, 23, 26, 0.98));
+  border-style: solid;
+  border-width: calc(8px * var(--bs, 1));
+  border-image-source: url('/ornaments/box-frame.png');
+  border-image-slice: 16;
+  border-image-width: calc(8px * var(--bs, 1));
+  border-image-repeat: stretch;
+  border-radius: 12px;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65), 0 0 50px rgba(209, 163, 82, 0.18);
+  animation: init-drop 0.65s cubic-bezier(0.2, 0.9, 0.25, 1.12) both;
+}
+/* A gleam of light across the window as it lands. */
+.initiative-window::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 236, 180, 0.2) 50%, transparent 62%);
+  background-size: 260% 100%;
+  animation: init-sweep 1.5s ease-out 0.4s both;
+}
+.initiative-crest {
+  position: relative;
+  width: calc(66px * var(--bs, 1));
+  height: calc(66px * var(--bs, 1));
+  margin-top: calc(-50px * var(--bs, 1));
+  display: grid;
+  place-items: center;
+  color: #f6e2a6;
+  animation: init-crest 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.3) 0.15s both;
+}
+.initiative-crest svg {
+  position: relative;
+  width: 60%;
+  height: 60%;
+  filter: drop-shadow(0 0 8px rgba(246, 226, 166, 0.75));
+}
+.initiative-crest-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #241f17 56%, transparent 57%),
+    conic-gradient(rgba(246, 226, 166, 0.95), rgba(209, 163, 82, 0.08), rgba(246, 226, 166, 0.95), rgba(209, 163, 82, 0.08), rgba(246, 226, 166, 0.95));
+  box-shadow: 0 0 28px rgba(232, 201, 119, 0.45);
+  animation: init-spin 9s linear infinite;
+}
+.initiative-kicker {
+  margin-top: calc(6px * var(--bs, 1));
+  font-size: calc(11px * var(--bs, 1));
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  color: #b9a27a;
+  animation: init-rise 0.5s ease-out 0.2s both;
+}
+.initiative-title {
+  margin: 0;
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: calc(28px * var(--bs, 1));
+  letter-spacing: 1.5px;
+  color: #f3dfaa;
+  text-shadow: 0 0 20px rgba(209, 163, 82, 0.4), 0 2px 6px rgba(0, 0, 0, 0.6);
+  animation: init-rise 0.5s ease-out 0.24s both;
+}
+.initiative-sub {
+  margin: 0;
+  font-size: calc(13px * var(--bs, 1));
+  color: #cfc8b6;
+  animation: init-rise 0.5s ease-out 0.28s both;
+}
+.initiative-note {
+  margin: 0;
+  font-size: calc(12px * var(--bs, 1));
+  font-style: italic;
+  color: #a9aab2;
+}
+.initiative-question {
+  margin: calc(12px * var(--bs, 1)) 0 calc(4px * var(--bs, 1));
+  font-family: 'Cinzel', serif;
+  font-size: calc(14px * var(--bs, 1));
+  letter-spacing: 1px;
+  color: #e8dcc0;
+  animation: init-rise 0.5s ease-out 0.3s both;
+}
+.initiative-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(12px * var(--bs, 1));
+  width: 100%;
+}
+.initiative-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(4px * var(--bs, 1));
+  padding: calc(14px * var(--bs, 1)) calc(12px * var(--bs, 1));
+  border-radius: 10px;
+  border: 1px solid rgba(209, 163, 82, 0.45);
+  background: linear-gradient(180deg, rgba(46, 42, 34, 0.92), rgba(26, 24, 20, 0.96));
+  color: #f3dfaa;
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, opacity 0.2s ease;
+  animation: init-rise 0.45s cubic-bezier(0.2, 0.8, 0.3, 1.2) both;
+}
+.initiative-option.is-take {
+  border-color: rgba(232, 201, 119, 0.85);
+  background: linear-gradient(180deg, rgba(96, 74, 32, 0.92), rgba(42, 33, 18, 0.96));
+}
+.initiative-option:hover:not(:disabled),
+.initiative-option:focus-visible {
+  outline: none;
+  transform: translateY(-3px);
+  border-color: #f6e2a6;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5), 0 0 22px rgba(232, 201, 119, 0.38);
+}
+.initiative-option:disabled {
+  cursor: default;
+}
+.initiative-option-title {
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: calc(15px * var(--bs, 1));
+}
+.initiative-option-desc {
+  font-size: calc(12px * var(--bs, 1));
+  color: #bcb4a1;
+}
+.initiative-option.is-picked {
+  animation: init-picked 0.5s ease-out forwards;
+}
+.initiative-layer.is-leaving .initiative-option:not(.is-picked) {
+  opacity: 0.3;
+}
+.initiative-layer.is-leaving .initiative-window {
+  animation: init-leave 0.42s ease-in 0.12s forwards;
+}
+.initiative-layer.is-leaving .initiative-backdrop {
+  animation: mull-fade-out 0.42s ease-in 0.12s forwards;
+}
+@keyframes init-drop {
+  from { opacity: 0; transform: translateY(-34px) scale(0.92); }
+  60% { opacity: 1; }
+  to { opacity: 1; transform: none; }
+}
+@keyframes init-sweep {
+  from { background-position: 150% 0; }
+  to { background-position: -60% 0; }
+}
+@keyframes init-crest {
+  from { opacity: 0; transform: scale(0.3) rotate(-100deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes init-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes init-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes init-picked {
+  40% { transform: scale(1.05); box-shadow: 0 0 0 2px #f6e2a6, 0 0 44px rgba(246, 226, 166, 0.75); }
+  to { transform: scale(1.02); box-shadow: 0 0 0 2px #f6e2a6, 0 0 30px rgba(246, 226, 166, 0.5); border-color: #f6e2a6; }
+}
+@keyframes init-leave {
+  to { opacity: 0; transform: translateY(18px) scale(0.96); }
+}
+
+/* "Game 1 — You win": a band across the board's centre when a game ends. */
+.game-banner {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  z-index: 1120;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  transform: translateY(-50%);
+  animation: banner-life 2.5s ease both;
+}
+.game-banner-band {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(2px * var(--bs, 1));
+  padding: calc(18px * var(--bs, 1)) 0 calc(16px * var(--bs, 1));
+  background: linear-gradient(90deg, transparent, rgba(16, 14, 10, 0.93) 16%, rgba(16, 14, 10, 0.93) 84%, transparent);
+  border-top: 1px solid;
+  border-bottom: 1px solid;
+  border-image: linear-gradient(90deg, transparent, rgba(232, 201, 119, 0.9), transparent) 1;
+  animation: banner-band 0.7s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+.game-banner-kicker {
+  font-size: calc(12px * var(--bs, 1));
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #b9a27a;
+}
+.game-banner-title {
+  margin: 0;
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: calc(40px * var(--bs, 1));
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #f6e2a6;
+  text-shadow: 0 0 26px rgba(232, 201, 119, 0.55), 0 2px 8px rgba(0, 0, 0, 0.7);
+  animation: banner-title 0.8s cubic-bezier(0.2, 0.8, 0.3, 1) 0.15s both;
+}
+.game-banner.is-lost .game-banner-title {
+  color: #eadbd0;
+  text-shadow: 0 0 22px rgba(220, 110, 90, 0.45), 0 2px 8px rgba(0, 0, 0, 0.7);
+}
+.game-banner-sub {
+  font-size: calc(13px * var(--bs, 1));
+  color: #c9c3b3;
+}
+.game-banner-score {
+  margin-top: calc(4px * var(--bs, 1));
+  font-family: 'Cinzel', serif;
+  font-size: calc(14px * var(--bs, 1));
+  letter-spacing: 1px;
+  color: #e8dcc0;
+}
+@keyframes banner-life {
+  0% { opacity: 0; }
+  8% { opacity: 1; }
+  86% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes banner-band {
+  from { clip-path: inset(0 50% 0 50%); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes banner-title {
+  from { opacity: 0; letter-spacing: 16px; filter: blur(4px); }
+  to { opacity: 1; letter-spacing: 3px; filter: none; }
+}
+
+/* Sideboarding between games. */
+.sb-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1100;
+}
+.sb-backdrop {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 80% 60% at 50% 40%, rgba(209, 163, 82, 0.08), transparent 70%),
+    rgba(8, 9, 12, 0.76);
+  backdrop-filter: blur(3px) saturate(0.75);
+  -webkit-backdrop-filter: blur(3px) saturate(0.75);
+  animation: mull-fade-in 0.4s ease-out both;
+}
+.sb-window {
+  position: absolute;
+  inset: calc(12px * var(--bs, 1));
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--bs, 1));
+  padding: calc(12px * var(--bs, 1)) calc(18px * var(--bs, 1)) calc(14px * var(--bs, 1));
+  background:
+    radial-gradient(120% 50% at 50% 0%, rgba(209, 163, 82, 0.1), transparent 60%),
+    linear-gradient(170deg, rgba(33, 34, 38, 0.98), rgba(22, 23, 26, 0.98));
+  border-style: solid;
+  border-width: calc(8px * var(--bs, 1));
+  border-image-source: url('/ornaments/box-frame.png');
+  border-image-slice: 16;
+  border-image-width: calc(8px * var(--bs, 1));
+  border-image-repeat: stretch;
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), 0 0 40px rgba(209, 163, 82, 0.12);
+  transform-origin: 50% 60%;
+  animation: sb-open 0.6s cubic-bezier(0.2, 0.85, 0.25, 1.05) both;
+}
+.sb-head {
+  display: flex;
+  align-items: center;
+  gap: calc(16px * var(--bs, 1));
+}
+.sb-title {
+  display: flex;
+  flex-direction: column;
+}
+.sb-kicker {
+  font-size: calc(11px * var(--bs, 1));
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #b9a27a;
+}
+.sb-title h2 {
+  margin: 0;
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: calc(24px * var(--bs, 1));
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #f3dfaa;
+  text-shadow: 0 0 18px rgba(209, 163, 82, 0.35), 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+.sb-counts {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  gap: calc(22px * var(--bs, 1));
+  font-size: calc(13px * var(--bs, 1));
+  color: #c9c3b3;
+}
+.sb-counts b {
+  font-family: 'Cinzel', serif;
+  font-size: 1.25em;
+  color: #f3dfaa;
+}
+.sb-counts .is-off b {
+  color: #ff9a7a;
+}
+.sb-submit {
+  flex: 0 0 auto;
+}
+.sb-flash {
+  min-height: 1.3em;
+  margin-top: calc(-4px * var(--bs, 1));
+  text-align: center;
+  font-size: calc(12px * var(--bs, 1));
+  color: #a9aab2;
+  transition: color 0.2s ease;
+}
+.sb-flash.is-shown {
+  color: #ffb49a;
+}
+.sb-zone {
+  position: relative;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  border: 1px solid rgba(209, 163, 82, 0.22);
+  background: rgba(10, 11, 14, 0.45);
+  animation: sb-zone-in 0.5s ease-out both;
+}
+/* Top third: the sideboard; bottom two thirds: the main deck. */
+.sb-zone-side {
+  flex: 1 1 0;
+  margin-top: calc(6px * var(--bs, 1));
+  border-color: rgba(232, 201, 119, 0.42);
+  background: linear-gradient(180deg, rgba(64, 48, 24, 0.3), rgba(10, 11, 14, 0.45));
+  animation-delay: 0.12s;
+}
+.sb-zone-main {
+  flex: 2 1 0;
+  margin-top: calc(6px * var(--bs, 1));
+  animation-delay: 0.18s;
+}
+.sb-zone-label {
+  position: absolute;
+  top: calc(-9px * var(--bs, 1));
+  left: calc(14px * var(--bs, 1));
+  z-index: 1;
+  padding: 0 calc(8px * var(--bs, 1));
+  border-radius: 4px;
+  background: #1d1e22;
+  font-family: 'Cinzel', serif;
+  font-size: calc(11.5px * var(--bs, 1));
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: #e8c977;
+}
+.sb-zone-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: calc(16px * var(--bs, 1)) calc(14px * var(--bs, 1)) calc(12px * var(--bs, 1));
+  scrollbar-width: thin;
+  scrollbar-color: rgba(209, 163, 82, 0.4) transparent;
+}
+.sb-zone-side .sb-zone-body {
+  display: flex;
+  align-items: center;
+}
+.sb-stacks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: calc(10px * var(--bs, 1));
+}
+.sb-sections {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: calc(14px * var(--bs, 1)) calc(26px * var(--bs, 1));
+}
+.sb-section {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--bs, 1));
+  animation: init-rise 0.45s ease-out both;
+}
+.sb-section-head {
+  font-family: 'Cinzel', serif;
+  font-size: calc(12px * var(--bs, 1));
+  letter-spacing: 1px;
+  color: #e8dcc0;
+}
+.sb-section-head span {
+  margin-left: 4px;
+  color: #9c8f74;
+}
+.sb-costs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(10px * var(--bs, 1));
+}
+.sb-cost-group {
+  position: relative;
+  padding-top: calc(18px * var(--bs, 1));
+}
+.sb-cost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: calc(16px * var(--bs, 1));
+  height: calc(16px * var(--bs, 1));
+  padding: 0 4px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  font-size: calc(10.5px * var(--bs, 1));
+  font-weight: 700;
+  color: #1b1408;
+  background: linear-gradient(180deg, #f6e2a6, #c9a052);
+}
+.sb-stack {
+  position: relative;
+  flex: 0 0 auto;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+.sb-stack:focus-visible {
+  outline: 2px solid #f6e2a6;
+  outline-offset: 3px;
+}
+.sb-card {
+  position: absolute;
+  border-radius: 5px;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.sb-stack:hover .sb-card:last-of-type {
+  transform: translateY(-4px);
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.6), 0 0 0 2px rgba(246, 226, 166, 0.85), 0 0 16px rgba(232, 201, 119, 0.45);
+}
+.sb-stack.is-blocked {
+  cursor: not-allowed;
+}
+.sb-stack.is-blocked:hover .sb-card:last-of-type {
+  transform: none;
+  box-shadow: 0 0 0 2px rgba(236, 120, 84, 0.9), 0 4px 10px rgba(0, 0, 0, 0.5);
+}
+.sb-stack-count {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  z-index: 5;
+  min-width: 20px;
+  padding: 1px 6px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  border: 1px solid rgba(232, 201, 119, 0.8);
+  background: rgba(16, 14, 10, 0.95);
+  font-size: calc(11px * var(--bs, 1));
+  font-weight: 700;
+  color: #f6e2a6;
+}
+.sb-empty {
+  margin: auto;
+  font-size: calc(13px * var(--bs, 1));
+  font-style: italic;
+  color: #8f8a7e;
+}
+/* The copy of a card in flight between the deck and the sideboard. */
+.sb-flying {
+  position: fixed;
+  z-index: 5000;
+  margin: 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.6), 0 0 24px rgba(246, 226, 166, 0.55);
+}
+.sb-layer.is-closing .sb-window {
+  animation: sb-close 0.42s ease-in forwards;
+}
+.sb-layer.is-closing .sb-backdrop {
+  animation: mull-fade-out 0.42s ease-in forwards;
+}
+@keyframes sb-open {
+  from { opacity: 0; transform: translateY(40px) scale(0.94); filter: brightness(1.5); }
+  55% { opacity: 1; }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes sb-zone-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes sb-close {
+  to { opacity: 0; transform: translateY(-24px) scale(0.96); }
+}
+
+/* Each half of the board: is its player still sideboarding? */
+.match-seat-badge {
+  position: absolute;
+  left: 50%;
+  z-index: 1105;
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--bs, 1));
+  padding: calc(8px * var(--bs, 1)) calc(18px * var(--bs, 1));
+  border-radius: 999px;
+  border: 1px solid rgba(209, 163, 82, 0.55);
+  background: rgba(20, 17, 12, 0.9);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 18px rgba(209, 163, 82, 0.18);
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: calc(14px * var(--bs, 1));
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: #f0c98a;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: mull-status-in 0.45s cubic-bezier(0.2, 0.8, 0.3, 1.2) both;
+}
+.match-seat-badge.is-top {
+  top: 25%;
+}
+.match-seat-badge.is-bottom {
+  top: 75%;
+}
+.match-seat-badge.is-ready {
+  border-color: rgba(140, 200, 120, 0.65);
+  color: #bfe8b0;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 18px rgba(120, 200, 110, 0.2);
+}
+.match-seat-badge-icon {
+  display: flex;
+  width: calc(18px * var(--bs, 1));
+  height: calc(18px * var(--bs, 1));
+}
+.match-seat-badge:not(.is-ready) .match-seat-badge-icon svg {
+  animation: badge-pulse 1.6s ease-in-out infinite;
+}
+@keyframes badge-pulse {
+  50% { opacity: 0.35; }
+}
+.match-status-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: calc(4px * var(--bs, 1));
+  pointer-events: auto;
+}
+.match-status-actions button {
+  padding: calc(2px * var(--bs, 1)) calc(10px * var(--bs, 1));
+  border-radius: 999px;
+  border: 1px solid rgba(140, 200, 120, 0.7);
+  background: rgba(120, 200, 110, 0.14);
+  color: #d6f0c8;
+  font-size: calc(12px * var(--bs, 1));
+  font-weight: 600;
+  cursor: pointer;
+}
+.match-status-actions button:hover {
+  background: rgba(120, 200, 110, 0.28);
+}
+/* The "Match over" pill stays put rather than fading like a finished mulligan. */
+.match-status.is-done:has(.match-status-actions) {
+  animation: mull-status-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1.2) both;
+}
+
+/* Two wins: the match outro, over the whole app. */
+.match-outro {
+  --outro: #ffd66b;
+  position: fixed;
+  inset: 0;
+  z-index: 2600;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.match-outro-backdrop {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--outro) 22%, transparent), transparent 55%),
+    rgba(6, 7, 9, 0.86);
+  backdrop-filter: blur(5px) saturate(0.6);
+  -webkit-backdrop-filter: blur(5px) saturate(0.6);
+  animation: mull-fade-in 0.7s ease-out both;
+}
+/* The five Leylines weaving round the end of a match — pre-rendered video (LeylineBackdrop.tsx). */
+.leyline-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: #060709;
+  opacity: 0;
+  transition: opacity 0.6s ease-out;
+}
+.leyline-backdrop:not(.is-wait) {
+  opacity: 1;
+}
+.leyline-backdrop video,
+.leyline-backdrop img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* The loop sits over the intro, shown from its first frame on — the intro's last frame leads straight into it. */
+.leyline-backdrop video + video:not(.is-on) {
+  opacity: 0;
+}
+.match-outro-sparks {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+}
+.match-outro-sparks i {
+  position: absolute;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: var(--spark);
+  box-shadow: 0 0 10px var(--spark), 0 0 3px #fff;
+  opacity: 0;
+  animation-name: outro-spark;
+  animation-timing-function: cubic-bezier(0.15, 0.7, 0.3, 1);
+  animation-fill-mode: both;
+}
+.match-outro-card {
+  position: relative;
+  width: min(520px, calc(100vw - 40px));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 34px 34px 26px;
+  text-align: center;
+  background:
+    radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--outro) 14%, transparent), transparent 60%),
+    linear-gradient(170deg, rgba(33, 34, 38, 0.97), rgba(20, 21, 24, 0.97));
+  border-style: solid;
+  border-width: 9px;
+  border-image-source: url('/ornaments/box-frame.png');
+  border-image-slice: 16;
+  border-image-width: 9px;
+  border-image-repeat: stretch;
+  border-radius: 14px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7), 0 0 60px color-mix(in srgb, var(--outro) 28%, transparent);
+  animation: outro-card 0.9s cubic-bezier(0.2, 0.9, 0.25, 1.1) 0.25s both;
+}
+.match-outro-kicker {
+  font-size: 12px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #b9a27a;
+  animation: init-rise 0.5s ease-out 0.45s both;
+}
+.match-outro-title {
+  margin: 2px 0 0;
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: 64px;
+  line-height: 1.05;
+  letter-spacing: 6px;
+  text-transform: uppercase;
+  background: linear-gradient(180deg, #fff6d6, var(--outro) 68%, #8a6a2a);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 18px color-mix(in srgb, var(--outro) 60%, transparent));
+  animation: outro-title 1.1s cubic-bezier(0.2, 0.8, 0.3, 1) 0.5s both;
+}
+.match-outro-sub {
+  margin: 0;
+  font-size: 15px;
+  color: #d8cfbd;
+  animation: init-rise 0.5s ease-out 0.9s both;
+}
+.match-outro-score {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 14px 0 6px;
+  animation: init-rise 0.5s ease-out 1s both;
+}
+.match-outro-side {
+  min-width: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  color: #a9a397;
+}
+.match-outro-side b {
+  font-family: 'Cinzel', serif;
+  font-size: 46px;
+  line-height: 1;
+  color: #cfc8b9;
+}
+.match-outro-side.is-champ b {
+  color: #fff3cf;
+  text-shadow: 0 0 18px var(--outro), 0 0 4px var(--outro);
+}
+.match-outro-dash {
+  font-size: 28px;
+  color: #6f685c;
+}
+.match-outro-games {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.match-outro-games li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(209, 163, 82, 0.28);
+  background: rgba(16, 14, 10, 0.6);
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  color: #9c968a;
+  animation: init-rise 0.4s ease-out both;
+}
+.match-outro-games li b {
+  font-size: 13px;
+  color: #e0d6c2;
+}
+.match-outro-games li.is-won {
+  border-color: rgba(232, 201, 119, 0.75);
+}
+.match-outro-games li.is-won b {
+  color: #f6e2a6;
+}
+.match-outro-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  animation: init-rise 0.5s ease-out 1.4s both;
+}
+.match-outro-ghost {
+  padding: 9px 18px;
+  border-radius: 8px;
+  border: 1px solid rgba(209, 163, 82, 0.45);
+  background: transparent;
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  color: #e8dcc0;
+  cursor: pointer;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.match-outro-ghost:hover {
+  border-color: #f6e2a6;
+  box-shadow: 0 0 14px rgba(232, 201, 119, 0.3);
+}
+@keyframes outro-spark {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.4); }
+  12% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--sx), var(--sy)) scale(1); }
+}
+@keyframes outro-card {
+  from { opacity: 0; transform: translateY(30px) scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes outro-title {
+  from { opacity: 0; letter-spacing: 26px; transform: scale(1.15); }
+  to { opacity: 1; letter-spacing: 6px; transform: none; }
+}
+
+/* Concede (ButtonBar.tsx): a confirm above the bar. */
+.button-bar-wrap {
+  position: relative;
+}
+.concede-confirm {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 50;
+  width: 232px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid rgba(232, 106, 92, 0.7);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(46, 30, 26, 0.98), rgba(24, 18, 16, 0.98));
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6), 0 0 22px rgba(232, 106, 92, 0.22);
+  transform-origin: 85% 100%;
+  animation: concede-pop 0.26s cubic-bezier(0.2, 0.8, 0.3, 1.3) both;
+}
+.concede-confirm-title {
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: 14px;
+  color: #ffd9d1;
+}
+.concede-confirm-text {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #cdbbb4;
+}
+.concede-confirm-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.concede-confirm-actions button {
+  flex: 1;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.concede-confirm-yes {
+  border: 1px solid #e86a5c;
+  background: linear-gradient(180deg, #c8493a, #8e2c22);
+  color: #fff1ee;
+}
+.concede-confirm-yes:hover,
+.concede-confirm-yes:focus-visible {
+  outline: none;
+  filter: brightness(1.15);
+  box-shadow: 0 0 12px rgba(232, 106, 92, 0.5);
+}
+.concede-confirm-no {
+  border: 1px solid var(--sidebar-border);
+  background: #26272c;
+  color: var(--sidebar-fg);
+}
+.concede-confirm-no:hover {
+  border-color: rgba(232, 201, 119, 0.5);
+}
+.bar-tile.is-pressed {
+  color: var(--role);
+  box-shadow: inset 0 0 0 1px var(--role), 0 0 12px color-mix(in srgb, var(--role) 40%, transparent);
+}
+@keyframes concede-pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+
+.match-info-score b {
+  color: var(--gold-bright);
 }

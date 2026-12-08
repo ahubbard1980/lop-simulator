@@ -8,8 +8,8 @@ import type { StarterDeck } from './types';
 // too — an entry that no longer resolves shows the deck as Incomplete
 // rather than silently dropping the card.
 //
-// The sideboards are kept for reference; the game itself has no
-// sideboarding yet, so only `entries` (the 50-card main deck) is played.
+// Each comes with its 10-card sideboard (see SIDEBOARD_MAX); only `entries`
+// (the 50-card main deck) is played.
 export const STARTER_DECKS: StarterDeck[] = [
   {
     name: 'Aelorian, Silverdawn Marshall',

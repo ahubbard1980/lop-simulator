@@ -1,4 +1,5 @@
 import type { CardType, PlayerId, ZoneName } from './types';
+import type { Deck } from '../deck/types';
 
 // Every game mutation is one of these Action objects, appended to a log.
 // GameState = reduce(initialState, log). This makes undo/redo, the chat/log
@@ -70,6 +71,14 @@ export type Action = BaseAction &
     | { type: 'END_REVEAL'; revealId?: string; discardCardId?: string }
     // Turn your revealed hand cards back to hidden.
     | { type: 'CONCEAL_HAND' }
+    // The match (engine/match.ts). The player who chooses this game's
+    // Initiative names who acts first on turn 1.
+    | { type: 'CHOOSE_INITIATIVE'; first: PlayerId }
+    // Concede the current game: the other player wins it.
+    | { type: 'CONCEDE' }
+    // Between games: the deck (main deck and sideboard) this player takes
+    // into the next game.
+    | { type: 'SUBMIT_DECK'; deck: Deck }
   );
 
 // Plain Omit<Action, ...> collapses the discriminated union to its common

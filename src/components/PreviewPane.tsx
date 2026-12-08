@@ -30,9 +30,15 @@ export function PreviewPane() {
   // out to a readable size in place (see Hand.tsx), and an opponent's hand
   // card is only ever previewed once it's been revealed to you.
   // Nor does a Nexus Lord: it pops out in place too (LordZoom.tsx).
+  // While you're choosing your opening hand, though, your hand is shown in
+  // the mulligan window (MulliganWindow.tsx), which has no pop-out of its
+  // own — those cards get this preview like any card on the board.
+  const choosingOpeningHand = useGameStore((s) => s.state?.players[activeViewer]?.mulligan === 'pending');
   const skipHandCard =
     hoveredCard?.zone === 'nexusLord' ||
-    (hoveredCard?.zone === 'hand' && (hoveredCard.owner === activeViewer || !hoveredCard.revealedTo.includes(activeViewer)));
+    (hoveredCard?.zone === 'hand' &&
+      !(choosingOpeningHand && hoveredCard.owner === activeViewer) &&
+      (hoveredCard.owner === activeViewer || !hoveredCard.revealedTo.includes(activeViewer)));
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [displayedId, setDisplayedId] = useState<string | null>(null);
 

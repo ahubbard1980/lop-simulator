@@ -2,6 +2,8 @@ import { produce } from 'immer';
 import type { Action } from './actions';
 import type { CardInstance, GameState, HandReveal, LogEntry, ZoneName } from './types';
 import { seededShuffle, rollDie } from './rng';
+import { hasRush, isAscended } from './keywords';
+import { gameDecided, hasSubmitted, isResplitOf, matchWinner, otherPlayer, sideboarding, winsOf } from './match';
 
 // The action reduce() is applying right now. Log entries take their id and
 // time from it, never from the clock: state is rebuilt by replaying the log
@@ -151,9 +153,10 @@ function produceFor(state: GameState, action: Action): GameState {
         // Leaving the field/attach state breaks any attachment.
         if (fromZone !== action.toZone) {
           card.attachedTo = undefined;
-          // Creatures enter exhausted by default when summoned to the field from hand.
+          // Creatures enter exhausted by default when summoned to the field
+          // from hand — unless they have Rush ("This enters the field ready").
           if (action.toZone === 'field' && fromZone === 'hand' && card.type !== 'Enchantment' && card.type !== 'Ancient Enchantment' && card.type !== 'Relic') {
-            card.exhausted = true;
+            card.exhausted = !hasRush(card.rulesText, isAscended(draft, card.owner));
           }
           if (action.toZone === 'leylineRow') {
             // Most Leylines enter ready; some print "This enters the field
@@ -332,7 +335,7 @@ function produceFor(state: GameState, action: Action): GameState {
           zone: action.zone,
           position: action.position ?? { x: 50, y: 50 },
           zoneIndex: nextZoneIndex(draft, action.targetPlayer, action.zone),
-          exhausted: action.zone === 'field' && !action.ready,
+          exhausted: action.zone === 'field' && !action.ready && !hasRush(action.rulesText, isAscended(draft, action.targetPlayer)),
           faceDown: false,
           revealedTo: [],
           isFlipped: false,
@@ -544,6 +547,54 @@ function produceFor(state: GameState, action: Action): GameState {
         });
         if (draft.handReveal?.from === action.player) delete draft.handReveal;
         pushLog(draft, action.player, `${playerName(draft, action.player)} hides their hand again`);
+        break;
+      }
+      case 'CHOOSE_INITIATIVE': {
+        const m = draft.match;
+        // Once per game — a second press (a resend, both seats at once) does nothing.
+        if (!m || m.first) return;
+        // Online, only the seat that won the roll (or lost the last game)
+        // decides. Goldfish has no one in the other seat, so you decide for it.
+        if (draft.mode !== 'goldfish' && action.player !== m.chooser) return;
+        if (action.first !== 'p1' && action.first !== 'p2') return;
+        m.first = action.first;
+        draft.initiative = action.first;
+        draft.actionHolder = action.first;
+        const chooser = playerName(draft, m.chooser);
+        pushLog(
+          draft,
+          action.player,
+          action.first === m.chooser
+            ? `${chooser} takes the Initiative`
+            : `${chooser} gives the Initiative to ${playerName(draft, action.first)}`,
+        );
+        break;
+      }
+      case 'CONCEDE': {
+        const m = draft.match;
+        // Only an undecided game can be conceded (two at once: the first counts).
+        if (!m || gameDecided(m)) return;
+        const winner = otherPlayer(action.player);
+        m.winners.push(winner);
+        m.conceded = action.player;
+        // A player with no deck to board (Goldfish's empty seat) is ready at once.
+        m.submitted = {};
+        (['p1', 'p2'] as const).forEach((p) => {
+          if (m.decks[p] === null) m.submitted![p] = null;
+        });
+        const score = `${winsOf(m, 'p1')}–${winsOf(m, 'p2')}`;
+        pushLog(draft, action.player, `${playerName(draft, action.player)} concedes game ${m.game} — ${playerName(draft, winner)} wins it (${score})`);
+        const champion = matchWinner(m);
+        if (champion) pushLog(draft, null, `${playerName(draft, champion)} wins the match ${score}`);
+        break;
+      }
+      case 'SUBMIT_DECK': {
+        const m = draft.match;
+        if (!m || !sideboarding(m) || hasSubmitted(m, action.player)) return;
+        const original = m.decks[action.player];
+        if (!original || !isResplitOf(action.deck, original)) return;
+        (m.submitted ??= {})[action.player] = action.deck;
+        pushLog(draft, action.player, `${playerName(draft, action.player)} submits their deck for game ${m.game + 1}`);
         break;
       }
       case 'ROLL_DICE': {

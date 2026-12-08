@@ -1,11 +1,44 @@
 import { pointerWithin, rectIntersection } from '@dnd-kit/core';
-import type { CollisionDetection } from '@dnd-kit/core';
+import type { Collision, CollisionDetection } from '@dnd-kit/core';
+
+/**
+ * How far a hand's drop area reaches toward the middle of the board, beyond
+ * its visible band, as a fraction of the band's height. The band is short
+ * (the cards hang past it) while the card being dragged is much taller and
+ * centred on the cursor, so a card held visibly over the hand can have the
+ * cursor just above the band — over the Leyline row. Letting go there should
+ * put it back in the hand, not play it.
+ */
+const HAND_REACH = 0.6;
+
+/** The hand whose (extended) drop area the pointer is in, if any. */
+function handUnderPointer(args: Parameters<CollisionDetection>[0]): Collision | null {
+  const p = args.pointerCoordinates;
+  if (!p) return null;
+  for (const container of args.droppableContainers) {
+    const id = String(container.id);
+    if (!id.startsWith('zone:') || !id.endsWith(':hand')) continue;
+    const r = args.droppableRects.get(container.id);
+    if (!r || r.width === 0) continue;
+    if (p.x < r.left || p.x > r.right) continue;
+    const reach = r.height * HAND_REACH;
+    // Each hand sits on its own edge of the screen: reach up from the bottom one, down from the top one.
+    const atBottom = r.top + r.height / 2 > window.innerHeight / 2;
+    const top = atBottom ? r.top - reach : r.top;
+    const bottom = atBottom ? r.bottom : r.bottom + reach;
+    if (p.y >= top && p.y <= bottom) return { id: container.id, data: { droppableContainer: container, value: 0 } };
+  }
+  return null;
+}
 
 // Card-target droppables sit nested inside zone droppables (so a Sigil
 // dropped onto a specific creature can attach instead of just entering the
 // field). Prefer the smallest-area match under the pointer so a card target
-// wins over its containing zone.
+// wins over its containing zone. A hand beats everything near it, though —
+// see HAND_REACH.
 export const cardAwareCollisionDetection: CollisionDetection = (args) => {
+  const hand = handUnderPointer(args);
+  if (hand) return [hand];
   const pointerCollisions = pointerWithin(args);
   if (pointerCollisions.length > 1) {
     const withArea = pointerCollisions.map((collision) => {

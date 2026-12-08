@@ -3,7 +3,7 @@ import { AFFINITIES } from '../data/affinities';
 import type { CardTemplate } from '../data/placeholderCards';
 import type { CardType } from '../engine/types';
 import { getSpellPool, getLeylinePool, getNexusLordTemplates } from '../data/cardPools';
-import type { Deck } from './types';
+import { allEntries, type Deck } from './types';
 
 export type DeckBuilderCategory = 'nexusLords' | 'creatures' | 'chants' | 'enchantments' | 'leylines';
 
@@ -108,7 +108,8 @@ export const SPLASH_FREE_AFFINITY: Affinity = 'Prismatic';
 
 export function getSplashAffinity(deck: Deck, index: Map<string, CardTemplate>): Affinity | null {
   if (!deck.affinity) return null;
-  for (const entry of deck.entries) {
+  // The sideboard counts too: it shares the deck's one splash.
+  for (const entry of allEntries(deck)) {
     const tmpl = index.get(entry.key);
     if (!tmpl || tmpl.type === 'Leyline' || tmpl.affinity === SPLASH_FREE_AFFINITY) continue;
     if (tmpl.affinity !== deck.affinity) return tmpl.affinity;

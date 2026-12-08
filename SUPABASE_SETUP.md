@@ -50,8 +50,32 @@ This gives every signed-in user full read/write access to their own rows only (e
 Go to **Authentication → Providers**.
 
 ### Email (password + magic link — one toggle covers both)
-- Enable the **Email** provider. Nothing else required — the app calls both the password and the magic-link (OTP) endpoints under this same provider.
-- Optional: under **Authentication → Settings**, you can turn off "Confirm email" if you don't want new sign-ups to have to click a confirmation email before their first password login works. Magic link sign-in works either way.
+- Enable the **Email** provider. The app calls the password, magic-link (OTP), resend and password-reset endpoints, all under this same provider.
+- **Confirm email: ON.** New accounts stay locked until the player clicks the link emailed to them — the app's Create Account flow ends on a "Verify your email" screen (with a resend button), and signing in before verifying offers to resend it. Turning it off makes sign-up instant, but then anyone (or any bot) can create accounts with addresses they don't own.
+- **Password rules:** on the same provider page, set **Minimum password length** to `8` and **Password requirements** to *letters and digits*, matching what the Create Account form checks (`PASSWORD_RULES` in `src/components/authRules.ts`) — the form is only a convenience; this is what actually enforces it.
+- **Secure email change** and **Secure password change**: leave on.
+
+### Sending the emails (custom SMTP — needed for real players)
+Supabase's built-in mailer is for testing only: it sends just a handful of emails an hour and only to addresses on your Supabase team. Verification and reset emails to real players need your own sender:
+1. Sign up with a transactional email service (Resend, Postmark, SendGrid, Amazon SES…) and verify your sending domain there (e.g. `leylinesofpower.com` — it walks you through the DNS records to add at GoDaddy).
+2. **Authentication → Emails → SMTP Settings** → enable custom SMTP and enter the service's host, port, username and password, a sender address like `no-reply@leylinesofpower.com`, and sender name `Leylines of Power`.
+3. **Authentication → Rate Limits**: raise *emails sent per hour* to suit (the default with custom SMTP is low).
+4. Optional: **Authentication → Emails → Templates** — reword *Confirm signup* and *Reset password* in the game's voice. Keep the `{{ .ConfirmationURL }}` link in each.
+
+### Where emailed links send players back to
+**Authentication → URL Configuration**: **Site URL** `https://play.leylinesofpower.com`; **Redirect URLs** must include `https://play.leylinesofpower.com` and `http://localhost:5173` (the app asks for links back to whichever of these it's running on — one not listed falls back to the Site URL). See DEPLOYMENT.md §5.
+
+The app handles each arrival (`src/net/authStore.ts`, `AuthDialogs.tsx`): a verification link signs the player in with an "Email verified" notice; a reset link opens "Choose a new password"; an expired or already-used link says so and points back to Sign In.
+
+### Bot protection (Cloudflare Turnstile — recommended)
+Email verification stops fake accounts from being usable, but bots can still hammer the sign-up form (and your email quota). A CAPTCHA stops them at the door:
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com/) → **Turnstile → Add widget**: add the hostnames `play.leylinesofpower.com` and `localhost`, mode *Managed*. Copy the **Site Key** and **Secret Key**.
+2. Supabase → **Authentication → Attack Protection → Enable CAPTCHA protection** → provider **Turnstile**, paste the **Secret Key**.
+3. Add the **Site Key** to `.env.local` and to Vercel's environment variables, then redeploy:
+   ```
+   VITE_TURNSTILE_SITE_KEY=your-site-key
+   ```
+Do steps 2 and 3 together: once CAPTCHA protection is on, Supabase refuses every sign-up, sign-in, reset and magic-link request that doesn't carry a token, and the app only shows the check (and sends tokens) when `VITE_TURNSTILE_SITE_KEY` is set. Google/Discord/Twitch sign-in isn't affected.
 
 ### Google
 1. In [Google Cloud Console](https://console.cloud.google.com/), create (or pick) a project → **APIs & Services → Credentials → Create Credentials → OAuth client ID** → Application type **Web application**.

@@ -86,8 +86,8 @@ function ParticleCanvas({ kind }: { kind: AscendKind }) {
 
 const LEAVE_MS = 900;
 
-/** The ascended-side treatment for `player`'s half of the board; `lordSide` is where their Nexus Lord sits. */
-export function AscendedField({ player, lordSide }: { player: PlayerId; lordSide: 'left' | 'right' }) {
+/** The ascended-side treatment for `player`'s half of the board (`half`: which half of the screen it covers). */
+export function AscendedField({ player, half }: { player: PlayerId; half: 'top' | 'bottom' }) {
   const lord = useGameStore((st) =>
     st.state ? Object.values(st.state.cards).find((c) => c.zone === 'nexusLord' && c.owner === player) : undefined,
   );
@@ -108,7 +108,7 @@ export function AscendedField({ player, lordSide }: { player: PlayerId; lordSide
   const color = ASCEND_COLORS[shownKind].glow;
   return (
     <div
-      className={`ascended-field ascended-field-${shownKind} ascended-field-${lordSide}${ascended ? '' : ' is-leaving'}`}
+      className={`ascended-field ascended-field-${shownKind} ascended-field-${half}${ascended ? '' : ' is-leaving'}`}
       style={{ '--ascend': color } as React.CSSProperties}
       aria-hidden="true"
     >

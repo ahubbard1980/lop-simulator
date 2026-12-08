@@ -65,7 +65,7 @@ const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.lengt
 
 const spriteCache = new Map<string, HTMLCanvasElement>();
 /** A soft round glow in `color`, bright at the centre — drawn once, stamped many times. */
-function glowSprite(color: string, soft = false): HTMLCanvasElement {
+export function glowSprite(color: string, soft = false): HTMLCanvasElement {
   const key = `${color}|${soft}`;
   const hit = spriteCache.get(key);
   if (hit) return hit;

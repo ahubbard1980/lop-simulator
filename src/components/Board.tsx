@@ -19,6 +19,7 @@ import { TurnFx } from './TurnFx';
 import { MulliganStatus, MulliganWindow } from './MulliganWindow';
 import { NetBanner } from './NetStatus';
 import { DiceFx } from './DiceFx';
+import { MatchFlow } from './MatchFlow';
 import { RevealedHandWindow, RevealStatus } from './RevealedHandWindow';
 import { buildBoardMenuItems } from './cardMenu';
 import { AscendedField } from './AscendedField';
@@ -73,6 +74,8 @@ function moveOneCard(
 
   const zoneTarget = parseZoneDropId(overId);
   if (!zoneTarget) return;
+  // Dragged out of the hand and brought back: it just stays where it was.
+  if (card.zone === 'hand' && zoneTarget.zone === 'hand' && zoneTarget.player === card.owner) return;
   const toZone = (isChantBeingPlayed(card.type, zoneTarget.zone) ? 'chants' : zoneTarget.zone) as typeof card.zone;
   const toOwner = toZone === 'chants' || card.zone === 'chants' ? card.owner : (zoneTarget.player as PlayerId);
   dispatch({ type: 'MOVE_CARD', player: activeViewer, cardId, toZone, toOwner });
@@ -466,20 +469,21 @@ export function Board() {
       <div className={`board-root${activeDrag ? ' dragging-active' : ''}`} style={boardLayoutCssVars(layout) as React.CSSProperties}>
         <div ref={surfaceRef} className="board-play-surface" onContextMenu={onBoardContextMenu}>
           <div className="board-half board-half-top">
-            <AscendedField player={topPlayer} lordSide="left" />
+            <AscendedField player={topPlayer} half="top" />
             <PlayerArea player={topPlayer} isOpponent pendingPaymentLeylineIds={pendingPaymentLeylineIds} />
           </div>
           <div className="board-divider">
             <InitiativeIndicator />
           </div>
           <div className="board-half board-half-bottom">
-            <AscendedField player={bottomPlayer} lordSide="right" />
+            <AscendedField player={bottomPlayer} half="bottom" />
             <PlayerArea player={bottomPlayer} isOpponent={false} pendingPaymentLeylineIds={pendingPaymentLeylineIds} />
           </div>
           <TurnFx />
           <DiceFx />
           <MulliganWindow />
           <MulliganStatus />
+          <MatchFlow />
           <RevealedHandWindow />
           <RevealStatus />
           <NetBanner />

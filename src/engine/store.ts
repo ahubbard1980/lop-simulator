@@ -4,6 +4,7 @@ import { nanoid } from 'nanoid';
 import type { Action, ActionInput } from './actions';
 import { reduceLog } from './reducer';
 import { buildInitialState } from './initialState';
+import { startMatch } from './match';
 import type { Affinity } from '../data/affinities';
 import type { GameState } from './types';
 
@@ -100,7 +101,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
   setRemoteSink: (sink) => set({ remoteSink: sink }),
 
   startGame: (opts) => {
-    const base = buildInitialState(opts);
+    // A random pool has no deck to sideboard from; the next game deals the same cards again.
+    const base = startMatch(buildInitialState(opts), { p1: null, p2: null });
     set({ baseState: base, log: [], pointer: 0, state: base, ...NET_RESET });
   },
 

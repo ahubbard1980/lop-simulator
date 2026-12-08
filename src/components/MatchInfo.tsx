@@ -2,6 +2,7 @@ import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import { NetStatusRows } from './NetStatus';
+import { otherPlayer, winsOf } from '../engine/match';
 
 export function MatchInfo() {
   const state = useGameStore((s) => s.state);
@@ -30,6 +31,14 @@ export function MatchInfo() {
             be pushed out of sync with the actual turn count. */}
         <span>Initiative — {initiativeName}</span>
       </div>
+      {state.match && (
+        <div className="match-info-row match-info-score">
+          <span>Game {state.match.game} of 3</span>
+          <span>
+            You <b>{winsOf(state.match, activeViewer)}</b> – <b>{winsOf(state.match, otherPlayer(activeViewer))}</b> {state.players[otherPlayer(activeViewer)].name}
+          </span>
+        </div>
+      )}
       <NetStatusRows />
     </div>
   );

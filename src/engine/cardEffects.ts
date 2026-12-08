@@ -3,6 +3,7 @@ import type { CardTemplate } from '../data/placeholderCards';
 import type { Affinity } from '../data/affinities';
 import type { Action, ActionInput } from './actions';
 import type { CardInstance, GameState, PlayerId, ZoneName } from './types';
+import { isAscended, splitAscended } from './keywords';
 
 // Reads what a card's rules text says it does with tokens and focus, for the
 // two pieces of automation the sandbox does on a card's behalf:
@@ -43,6 +44,8 @@ const CONJURE_RE = new RegExp(`[Cc]onjure ${ITEM}`, 'g');
 // Drovi Scout and a 0/1 primal Plant."
 const MORE_RE = new RegExp(`^(?:,? and|,) ${ITEM}`);
 const ENTERS_READY_RE = /^[^.]*\.\s*(?:This|That|Those|These) [A-Za-z]+ enters? ready\b/;
+// "conjure a 1/1 chaotic Spawn with Rush." — Rush enters ready.
+const WITH_RUSH_RE = /^\s+with\b[^.]*\bRush\b/;
 
 const sameWord = (text: string, name: string) => text === name || text === `${name}s` || text === `${name}es`;
 
@@ -93,8 +96,10 @@ function parseConjureGroups(text: string): TokenOption[][] {
       end += whole.length;
       m = text.slice(end).match(MORE_RE);
     }
-    // "Those soldiers enter ready." covers everything the sentence conjured.
-    const ready = ENTERS_READY_RE.test(text.slice(end));
+    // "Those soldiers enter ready." / "… with Rush." covers everything the
+    // sentence conjured.
+    const rest = text.slice(end);
+    const ready = ENTERS_READY_RE.test(rest) || WITH_RUSH_RE.test(rest);
     out.push(group.map((g) => ({ ...g, ready })));
   }
   return out;
@@ -161,20 +166,11 @@ const ETB_CONJURE_RE =
 // Text a card grants to something else ('Enchanted creature has "When this
 // enters, …"') is about that other card, not this one.
 const QUOTED_RE = /"[^"]*"|“[^”]*”/g;
-// The ascended clause: "{ascendedchaos}…" (also printed "{acenddedprimal}"),
-// running to the end of its paragraph.
-const ASCENDED_RE = /\{a[a-z]*ded[a-z]*\}([^\n]*)/i;
 // Something in an ascended clause that makes the tokens enter ready.
 const ASCENDED_READY_RE = /\benters? ready\b|\bwith Rush\b/i;
 // A Chant whose resolution needs a decision or a roll — left to the player.
 const CHANT_DECISION_RE = /\bchoose one\b|\broll (?:a|\d+)?\s*d\d|\bd6\b/i;
 
-/** A card's text without its ascended clause, and that clause on its own. */
-function splitAscended(text: string): { base: string; ascended: string | null } {
-  const m = text.match(ASCENDED_RE);
-  if (!m) return { base: text, ascended: null };
-  return { base: text.replace(m[0], ''), ascended: m[1] };
-}
 
 /**
  * The tokens with the ascended clause applied, when the controller's Nexus
@@ -255,11 +251,6 @@ function chantEffects(rulesText: string | undefined, isAscended: boolean): AutoE
 }
 
 const IN_PLAY = new Set<ZoneName>(['field', 'leylineRow']);
-
-/** Whether `player`'s Nexus Lord is on its ascended (back) side. */
-export function isAscended(state: GameState, player: PlayerId): boolean {
-  return Object.values(state.cards).some((c) => c.zone === 'nexusLord' && c.owner === player && c.isFlipped);
-}
 
 /**
  * The automatic follow-ups to `action`:

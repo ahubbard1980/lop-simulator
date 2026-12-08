@@ -22,6 +22,7 @@ This app is a static React/Vite build with no custom backend server (Supabase ha
 4. Before clicking Deploy, expand **Environment Variables** and add the two values from your local `.env.local` file:
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`
+   - `VITE_TURNSTILE_SITE_KEY` — only once the sign-up bot check is set up (SUPABASE_SETUP.md §4, *Bot protection*)
    
    (Same anon key you're already using locally — it's meant to be public/client-embedded, protected by Postgres RLS, not a secret that needs to differ per environment.)
 5. Click **Deploy**. First deploy takes a minute or two; you'll get a working `https://your-project-name.vercel.app` URL immediately.

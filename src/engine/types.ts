@@ -2,6 +2,7 @@
 // See GAME_REFERENCE.md for the game rules this models.
 
 import type { Rarity } from '../data/rarity';
+import type { Deck } from '../deck/types';
 
 export type PlayerId = 'p1' | 'p2';
 
@@ -126,6 +127,30 @@ export interface HandReveal {
   cardIds: string[];
 }
 
+/**
+ * The best-of-three this game belongs to (see engine/match.ts). Each game is
+ * its own GameState — online, its own game epoch — and carries the match so
+ * far forward into the next one.
+ */
+export interface MatchState {
+  /** Which game of the match this is: 1, 2 or 3. */
+  game: number;
+  /** The winner of each finished game, in order — this game's is added when it ends. */
+  winners: PlayerId[];
+  /** Who decides who takes the Initiative this game: the roll's winner in game 1, the previous game's loser after that. */
+  chooser: PlayerId;
+  /** Game 1's opening roll: one [p1, p2] pair of d6s per round (a tie rolls again). */
+  roll?: [number, number][];
+  /** Who took the Initiative for turn 1, once the chooser has decided. */
+  first?: PlayerId;
+  /** Each player's deck as this game was built from it — where sideboarding starts. Null when there's no deck to board (Goldfish's empty seat, a random pool). */
+  decks: Record<PlayerId, Deck | null>;
+  /** The player who conceded this game, once one has. */
+  conceded?: PlayerId;
+  /** Between games: each player's deck for the next game, keyed in once they've submitted it. */
+  submitted?: Partial<Record<PlayerId, Deck | null>>;
+}
+
 export interface GameState {
   players: Record<PlayerId, PlayerState>;
   cards: Record<string, CardInstance>;
@@ -142,4 +167,6 @@ export interface GameState {
   handReveal?: HandReveal;
   mode: 'goldfish' | 'hotseat';
   rngState: number;
+  /** The best-of-three this game is part of; absent in states from before matches existed. */
+  match?: MatchState;
 }

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useGameStore } from './engine/store';
 import { buildGoldfishStateFromDeck } from './engine/initialState';
+import { startMatch } from './engine/match';
 import { Board } from './components/Board';
 import { DeckBuilder } from './components/DeckBuilder';
 import { OnlineSetup } from './components/OnlineSetup';
@@ -8,6 +9,7 @@ import { DeckPicker } from './components/DeckPicker';
 import { SiteHeader } from './components/SiteHeader';
 import { ZoneCorners } from './components/ZoneCorners';
 import { LordAuraFit } from './components/LordAura';
+import { ascendKind } from './components/ascendPalette';
 import type { Affinity } from './data/affinities';
 import { AFFINITIES } from './data/affinities';
 import { getNexusLordOptions as lordOptionsFor } from './data/cardPools';
@@ -138,7 +140,7 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
     if (!selectedDeck || !selectedValid) return;
     const index = getUniversalCardIndex();
     const { lordTemplate, cards } = expandDeckToTemplates(selectedDeck, index);
-    const state = buildGoldfishStateFromDeck({ p1Name, p1LordTemplate: lordTemplate, p1Cards: cards });
+    const state = startMatch(buildGoldfishStateFromDeck({ p1Name, p1LordTemplate: lordTemplate, p1Cards: cards }), { p1: selectedDeck, p2: null });
     useGameStore.getState().startGameFromState(state, false);
   };
 
@@ -185,18 +187,8 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
     <div className="setup-page-bg">
       <div className="setup-screen">
         <ZoneCorners className="zone-corners-flush" />
-      <div
-        className="setup-hero"
-        onMouseMove={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          e.currentTarget.style.setProperty('--px', `${((e.clientX - rect.left) / rect.width) * 100}%`);
-          e.currentTarget.style.setProperty('--py', `${((e.clientY - rect.top) / rect.height) * 100}%`);
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.removeProperty('--px');
-          e.currentTarget.style.removeProperty('--py');
-        }}
-      >
+      <div className="setup-hero" data-affinity={ascendKind(heroAffinity) ?? undefined}>
+        {/* A deep glow in the Lord's affinity colours behind the card. */}
         <div className="setup-hero-glow" />
         {heroLord?.imageUrl && (
           // The card itself, in a box exactly its size (see .setup-hero-card),
@@ -205,16 +197,6 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
           <div key={heroLord.name} className="setup-hero-card">
             <LordAuraFit affinity={heroAffinity}>
               <img className="setup-hero-art" src={heroLord.imageUrl} alt={heroLord.name} draggable={false} />
-              {/* Foil/glare are masked with the card's own art so the sheen is
-                  clipped to the card's silhouette. */}
-              <div
-                className="setup-hero-foil"
-                style={{ WebkitMaskImage: `url("${heroLord.imageUrl}")`, maskImage: `url("${heroLord.imageUrl}")` }}
-              />
-              <div
-                className="setup-hero-glare"
-                style={{ WebkitMaskImage: `url("${heroLord.imageUrl}")`, maskImage: `url("${heroLord.imageUrl}")` }}
-              />
             </LordAuraFit>
           </div>
         )}
