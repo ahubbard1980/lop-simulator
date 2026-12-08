@@ -12,7 +12,12 @@ import { DeckPicker } from './DeckPicker';
 
 type SubMode = 'create' | 'join';
 
-export function OnlineSetup() {
+interface OnlineSetupProps {
+  /** Told whenever the picked deck changes, so the setup hero can show its Lord. */
+  onDeckChange?: (deck: Deck | null) => void;
+}
+
+export function OnlineSetup({ onDeckChange }: OnlineSetupProps) {
   const user = useAuthStore((s) => s.user);
   const [subMode, setSubMode] = useState<SubMode>('create');
   const [name, setName] = useState('');
@@ -63,6 +68,10 @@ export function OnlineSetup() {
   const pickableDecks: Deck[] = deckSource === 'starter' ? STARTER_DECKS : decks;
   const selectedDeck = pickableDecks.find((d) => d.name === selectedDeckName) ?? null;
   const selectedValid = selectedDeck ? validateDeck(selectedDeck).valid : false;
+
+  useEffect(() => {
+    onDeckChange?.(selectedDeck);
+  }, [selectedDeck, onDeckChange]);
 
   if (!user) {
     return (

@@ -97,6 +97,7 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
   const [p1Affinity, setP1Affinity] = useState<Affinity>('Primal');
   const [p1LordName, setP1LordName] = useState(lordOptionsFor('Primal')[0].name);
   const [selectedDeckName, setSelectedDeckName] = useState<string | null>(null);
+  const [onlineDeck, setOnlineDeck] = useState<Deck | null>(null);
   const [cloudDecks, setCloudDecks] = useState<Deck[]>([]);
   const rejoinAttempted = useRef(false);
 
@@ -176,12 +177,14 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
   // Reflects whichever Nexus Lord is actually about to be played: the chosen
   // starter/saved deck's own Lord when one is selected, otherwise the
   // Random Deck affinity/lord pickers below.
+  // Online mode has its own deck picker (OnlineSetup), which reports its pick here.
+  const heroDeck = mode === 'online' ? onlineDeck : selectedDeck;
   const deckLord =
-    selectedDeck?.affinity && selectedDeck?.nexusLordName
-      ? lordOptionsFor(selectedDeck.affinity).find((o) => o.name === selectedDeck.nexusLordName)
+    heroDeck?.affinity && heroDeck?.nexusLordName
+      ? lordOptionsFor(heroDeck.affinity).find((o) => o.name === heroDeck.nexusLordName)
       : null;
   const heroLord = deckLord ?? lordOptionsFor(p1Affinity).find((o) => o.name === p1LordName) ?? lordOptionsFor(p1Affinity)[0];
-  const heroAffinity = (deckLord ? selectedDeck?.affinity : p1Affinity) ?? undefined;
+  const heroAffinity = (deckLord ? heroDeck?.affinity : p1Affinity) ?? undefined;
 
   return (
     <div className="setup-page-bg">
@@ -225,7 +228,7 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
         </div>
 
         {mode === 'online' ? (
-          <OnlineSetup />
+          <OnlineSetup onDeckChange={setOnlineDeck} />
         ) : (
           <>
             <div className="setup-row">
