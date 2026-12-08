@@ -12,7 +12,7 @@ import { buildNexusLordMenuItems } from './cardMenu';
 import { useBoardLayout } from './boardScale';
 import { LordAura } from './LordAura';
 import { LordZoom } from './LordZoom';
-import { LordFlip } from './LordFlip';
+import { LordFlip, type LordFlipPhase } from './LordFlip';
 
 interface NexusLordPanelProps {
   player: PlayerId;
@@ -27,8 +27,9 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
   const hasAction = actionHolder === player;
   const turn = useGameStore((s) => s.state?.turn);
   const initiative = useGameStore((s) => s.state?.initiative);
-  // The ascend/unascend flip zooms the card itself — the hover zoom stays away meanwhile.
-  const [flipping, setFlipping] = useState(false);
+  // The ascend/unascend flip lifts the card out of its slot (left empty
+  // until it slams back down) — the hover zoom stays away meanwhile.
+  const [flipPhase, setFlipPhase] = useState<LordFlipPhase>(null);
   // Shrinks the whole name/card/counters/buttons stack (via CSS scale) to
   // fit .lord-column's actual height on a shorter viewport — .lord-column
   // is already scrollable as a fallback, but with its scrollbar hidden that
@@ -43,7 +44,10 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
     dispatch({ type: 'SET_PLAYER_COUNTER', player: viewer, targetPlayer: player, counter, value });
 
   return (
-    <DroppableZone id={zoneDropId(player, 'nexusLord')} className="nexus-lord-panel">
+    <DroppableZone
+      id={zoneDropId(player, 'nexusLord')}
+      className={`nexus-lord-panel${flipPhase ? ` is-lord-${flipPhase}` : ''}`}
+    >
       <div
         ref={contentRef}
         className="nexus-lord-panel-inner"
@@ -72,8 +76,8 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
           />
           </LordAura>
         )}
-        {card && <LordZoom card={card} suppressed={flipping} />}
-        {card && <LordFlip card={card} onActive={setFlipping} />}
+        {card && <LordZoom card={card} suppressed={flipPhase !== null} />}
+        {card && <LordFlip card={card} onPhase={setFlipPhase} />}
         <div className="nexus-lord-counters">
           <ZoneCorners className="zone-corners-tight" />
           <Counter label="Health" value={playerState.health} onIncrement={() => adjust('health', 1)} onDecrement={() => adjust('health', -1)} onSetExact={(v) => setExact('health', v)} />

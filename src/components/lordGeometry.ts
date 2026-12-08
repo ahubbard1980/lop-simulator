@@ -25,9 +25,12 @@ export function lordCardEl(cardId: string): HTMLElement | null {
   );
 }
 
-/** Where the zoomed Lord goes: as tall as a popped-out hand card, centred on the card, kept on screen. */
-export function zoomRect(from: DOMRect, layout: BoardLayout): { left: number; top: number; w: number; h: number } {
-  const h = Math.min(handHoverHeight(layout), window.innerHeight - MARGIN * 2);
+/**
+ * Where the zoomed Lord goes: as tall as a popped-out hand card (or `minH`,
+ * if taller), centred on the card, kept on screen.
+ */
+export function zoomRect(from: DOMRect, layout: BoardLayout, minH = 0): { left: number; top: number; w: number; h: number } {
+  const h = Math.min(Math.max(handHoverHeight(layout), minH), window.innerHeight - MARGIN * 2);
   const { w: baseW, h: baseH } = getCardDims('lg');
   const w = (baseW / baseH) * h;
   const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));

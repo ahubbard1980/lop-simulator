@@ -8339,6 +8339,72 @@ button {
   border-color: #fff;
   box-shadow: 0 0 22px #ff8a8a, 0 0 34px #8ac7ff, inset 0 0 20px #d28aff;
 }
+/* While the flip has the card up, its slot is empty; when it slams back
+   down, the aura re-ignites round it. */
+.nexus-lord-panel.is-lord-lifted .lord-aura {
+  visibility: hidden;
+}
+.nexus-lord-panel.is-lord-landing .lord-aura-fx {
+  animation: lord-aura-ignite 0.7s ease-out both;
+}
+@keyframes lord-aura-ignite {
+  from {
+    opacity: 0;
+    filter: brightness(2.2);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+/* The slam's impact, over the slot: a flash, a shockwave, sparks and grit. */
+.lord-slam {
+  position: fixed;
+  z-index: 1089;
+  pointer-events: none;
+}
+.lord-slam * {
+  pointer-events: none !important;
+}
+.lord-slam-flash {
+  position: absolute;
+  inset: -30% -45%;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--ascend) 35%, white) 0%,
+    color-mix(in srgb, var(--ascend) 55%, transparent) 38%,
+    transparent 72%
+  );
+  mix-blend-mode: screen;
+  opacity: 0;
+}
+.lord-slam-ring {
+  position: absolute;
+  inset: -2%;
+  border-radius: 10px;
+  border: 3px solid color-mix(in srgb, var(--ascend) 60%, white);
+  box-shadow: 0 0 18px var(--ascend), inset 0 0 14px var(--ascend);
+  opacity: 0;
+}
+.lord-slam.is-prismatic .lord-slam-ring {
+  border-color: #fff;
+  box-shadow: 0 0 18px #ff8a8a, 0 0 28px #8ac7ff, inset 0 0 14px #d28aff;
+}
+.lord-slam-spark {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, color-mix(in srgb, var(--ascend) 70%, white) 45%, transparent 75%);
+  box-shadow: 0 0 6px var(--ascend);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+}
+/* Grit knocked off the board: duller, harder-edged. */
+.lord-slam-spark.is-grit {
+  border-radius: 30%;
+  background: rgba(196, 178, 140, 0.9);
+  box-shadow: none;
+}
 
 /* An ascended Lord's aura: brighter, richer and breathing — the second front
    layer (.lord-aura-surge) doubles its particles — but the band it lives in

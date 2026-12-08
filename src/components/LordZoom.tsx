@@ -25,28 +25,28 @@ export function LordZoom({ card, suppressed }: { card: CardInstance; suppressed?
   const layout = useBoardLayout();
   // Pressing the card (a drag starting, or a click to flip it) puts the zoom
   // away until the press ends — so it never hangs over a drag. So does the
-  // flip animation (LordFlip), which zooms the card itself.
+  // flip animation (LordFlip), which lifts the card itself.
   const [pressed, setPressed] = useState(false);
-  const open = hovered && !pressed && !suppressed;
+  // After a flip has slammed the card back into its slot, the zoom stays shut
+  // until the pointer leaves the card — not popping straight back up over it.
+  const [heldAfterFlip, setHeldAfterFlip] = useState(false);
+  const open = hovered && !pressed && !suppressed && !heldAfterFlip;
   const [geom, setGeom] = useState<{ from: DOMRect; left: number; top: number; w: number; h: number } | null>(null);
   const [closing, setClosing] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  // Set while the flip has the card: the zoom that opens as it ends appears
-  // in place (the flip's copy stopped exactly there) instead of growing out.
-  const afterFlip = useRef(false);
 
   // The flip takes over at once — no shrinking zoom showing the old face
-  // under the copy that's growing out.
+  // under the copy that's lifting out.
   useLayoutEffect(() => {
-    if (suppressed) {
-      afterFlip.current = true;
-      setGeom(null);
-      setClosing(false);
-    } else if (!open) {
-      afterFlip.current = false;
-    }
+    if (!suppressed) return;
+    setHeldAfterFlip(useUIStore.getState().hoveredCardId === card.id);
+    setGeom(null);
+    setClosing(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suppressed]);
+  useEffect(() => {
+    if (!hovered) setHeldAfterFlip(false);
+  }, [hovered]);
 
   useEffect(() => {
     if (!hovered) return;
@@ -91,10 +91,6 @@ export function LordZoom({ card, suppressed }: { card: CardInstance; suppressed?
     }
     const over = overCard(geom.from, geom);
     if (!closing) {
-      if (afterFlip.current) {
-        afterFlip.current = false;
-        return;
-      }
       el.animate(
         [
           { transform: over, opacity: 0.6, offset: 0 },
