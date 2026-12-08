@@ -7468,8 +7468,8 @@ button {
   height: 100%;
   overflow: visible;
 }
-/* Three cycles per crack, none dividing another: flare (10.5–20s), flicker
-   (~1.5–2.7s) and creep (15–26s) — a slow lift and settle, rising a little
+/* Three cycles per crack, none dividing another: flare, flicker and creep
+   (lengths set in LordAura.tsx's FireCracks, stretched by FIRE_SLOW) — a slow lift and settle, rising a little
    (fire climbs) and drifting a touch outward and sideways. Lengths here are
    card-space units (SVG user units). */
 .fire-crack {
@@ -7479,7 +7479,7 @@ button {
   animation-iteration-count: infinite, infinite, infinite;
 }
 /* Each crack's fire also runs along its fissure and recedes (from one end
-   or the other, --g), on a fourth cycle (7.5–13.5s). pathLength is 100. */
+   or the other, --g), on a fourth cycle (--grow-dur). pathLength is 100. */
 .fire-crack path {
   fill: none;
   stroke-linecap: round;

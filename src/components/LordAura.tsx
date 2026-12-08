@@ -535,6 +535,12 @@ function RisingSmoke({ count, layer }: { count: number; layer: 'back' | 'front' 
  * drift across them, veiling and revealing them as they pass.
  */
 /**
+ * How much slower the fire cracks move than they were first tuned — every one
+ * of their cycles (flare, flicker, creep, grow, and the waver) stretches by this.
+ */
+const FIRE_SLOW = 2.2;
+
+/**
  * Fire's waver: a finer, quicker cousin of SmokeFilter that bends the crack
  * lines into licking, shifting tongues without fraying them into smoke.
  */
@@ -546,7 +552,7 @@ function FireFilter({ id }: { id: string }) {
     <svg className="smoke-defs" width="0" height="0" aria-hidden="true">
       <filter id={id} x="-20%" y="-20%" width="140%" height="140%" colorInterpolationFilters="sRGB">
         <feTurbulence type="fractalNoise" baseFrequency={f(0.09, 0.16)} numOctaves={2} seed={5} result="noise">
-          <animate attributeName="baseFrequency" dur="14.3s" values={values} repeatCount="indefinite" />
+          <animate attributeName="baseFrequency" dur={`${(14.3 * FIRE_SLOW).toFixed(1)}s`} values={values} repeatCount="indefinite" />
         </feTurbulence>
         <feDisplacementMap in="SourceGraphic" in2="noise" scale={3.2 * scale} xChannelSelector="R" yChannelSelector="G" />
       </filter>
@@ -584,13 +590,15 @@ function FireCracks() {
       side === 'top' ? [al, -o] : side === 'right' ? [100 + o, al] : side === 'bottom' ? [al, 140 + o] : [-o, al];
     const line = (p: [number, number][]) => p.map((q, k) => `${k ? 'L' : 'M'} ${toXY(q).map((n) => n.toFixed(2)).join(' ')}`).join(' ');
     const [ox, oy] = OUT[side];
-    const creep = rand(15, 26);
-    const grow = rand(7.5, 13.5);
+    const creep = rand(15, 26) * FIRE_SLOW;
+    const grow = rand(7.5, 13.5) * FIRE_SLOW;
+    const dur = rand(10.5, 20) * FIRE_SLOW;
     return {
       d: line(pts) + (fork.length ? ' ' + line(fork) : ''),
-      dur: rand(10.5, 20),
-      delay: -rand(0, 20),
-      flicker: rand(1.5, 2.7),
+      dur,
+      // Anywhere in its cycle to begin with, so they don't all flare together.
+      delay: -rand(0, dur),
+      flicker: rand(1.5, 2.7) * FIRE_SLOW,
       creep,
       creepDelay: -rand(0, creep),
       grow,
