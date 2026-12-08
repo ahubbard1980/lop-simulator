@@ -25,6 +25,7 @@ import { LeylineBackdrop } from './LeylineBackdrop';
 import { preloadLeylineBackdrop } from './leylineVideo';
 import { useNetCatchingUp } from './revealState';
 import { SideboardWindow } from './SideboardWindow';
+import { VsScreen } from './VsScreen';
 import { ZoneCorners } from './ZoneCorners';
 
 // The best-of-three around each game (engine/match.ts):
@@ -121,7 +122,8 @@ function StatusPill(props: { text: string; done?: boolean; seats?: { label: stri
 // a restart of the same game or a re-render doesn't throw them again.
 const thrownRolls = new Set<string>();
 
-function InitiativeFlow() {
+/** Holds the roll while the VS screen is up. */
+function InitiativeFlow({ held }: { held: boolean }) {
   const { match, players, goldfish, viewer } = useMatchView();
   const key = useGameKey();
   const dispatch = useGameStore((s) => s.dispatch);
@@ -133,7 +135,7 @@ function InitiativeFlow() {
 
   useEffect(() => {
     setPicked(null);
-    if (!choosing || catchingUp || !key) {
+    if (!choosing || catchingUp || !key || held) {
       setReady(false);
       return;
     }
@@ -158,7 +160,7 @@ function InitiativeFlow() {
       timers.push(window.setTimeout(() => setReady(true), 450));
     }
     return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [choosing, catchingUp, key, roll]);
+  }, [choosing, catchingUp, key, roll, held]);
 
   if (!choosing || !ready || !match || !players) return null;
 
@@ -563,8 +565,38 @@ function useNextGameDriver() {
   }, [ready, netMode, isHost, epoch]);
 }
 
+// Matches whose VS screen has already played in this tab — an undo or a
+// re-render doesn't bring it back.
+const vsShown = new Set<string>();
+
+/** The match's opening VS screen: game 1, before the Initiative is chosen. */
+function useVsScreen() {
+  const key = useGameKey();
+  const { match, players, goldfish, viewer } = useMatchView();
+  const cards = useGameStore((s) => s.state?.cards);
+  const catchingUp = useNetCatchingUp();
+  const [, setShown] = useState(0);
+  const showing = !!key && !!players && !!cards && match?.game === 1 && choosingInitiative(match) && !catchingUp && !vsShown.has(key);
+  const screen =
+    showing && players && cards ? (
+      <VsScreen
+        key={key}
+        players={players}
+        cards={cards}
+        viewer={viewer}
+        goldfish={goldfish}
+        onDone={() => {
+          vsShown.add(key);
+          setShown((n) => n + 1);
+        }}
+      />
+    ) : null;
+  return { showing, screen };
+}
+
 export function MatchFlow() {
   const hasMatch = useGameStore((s) => !!s.state?.match);
+  const vs = useVsScreen();
   // At match point, start fetching the end-of-match backdrop so it's ready when it's needed.
   const matchPoint = useGameStore((s) => {
     const m = s.state?.match;
@@ -577,7 +609,8 @@ export function MatchFlow() {
   if (!hasMatch) return null;
   return (
     <>
-      <InitiativeFlow />
+      {vs.screen}
+      <InitiativeFlow held={vs.showing} />
       <GameEndFlow />
     </>
   );

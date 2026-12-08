@@ -7,6 +7,8 @@ import { DeckBuilder } from './components/DeckBuilder';
 import { OnlineSetup } from './components/OnlineSetup';
 import { DeckPicker } from './components/DeckPicker';
 import { SetupDeckList } from './components/SetupDeckList';
+import { MUSIC, useMusic } from './audio/music';
+import { SFX, clickSoundFor, preloadSfx } from './audio/sfx';
 import { SiteHeader } from './components/SiteHeader';
 import { ZoneCorners } from './components/ZoneCorners';
 import { LordAuraFit } from './components/LordAura';
@@ -89,6 +91,13 @@ interface SetupScreenProps {
 }
 
 function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) {
+  // The setup screen's theme.
+  useMusic(MUSIC.setup);
+  useEffect(() => {
+    preloadSfx(SFX.click);
+    preloadSfx(SFX.deckSelect);
+    preloadSfx(SFX.matchIntro);
+  }, []);
   const startGame = useGameStore((s) => s.startGame);
   const user = useAuthStore((s) => s.user);
   const authInitialized = useAuthStore((s) => s.initialized);
@@ -188,7 +197,7 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
   const heroAffinity = (deckLord ? heroDeck?.affinity : p1Affinity) ?? undefined;
 
   return (
-    <div className="setup-page-bg">
+    <div className="setup-page-bg" onClickCapture={clickSoundFor}>
       <div className="setup-screen">
         <ZoneCorners className="zone-corners-flush" />
       <div className="setup-hero" data-affinity={ascendKind(heroAffinity) ?? undefined}>
@@ -262,7 +271,7 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
                 </div>
                 <LordPicker label="Nexus Lord" affinity={p1Affinity} value={p1LordName} onChange={setP1LordName} />
 
-                <button className="btn-gold btn-ornate setup-start" onClick={() => startGame({ p1Name, p1Affinity, p1LordName })}>
+                <button className="btn-gold btn-ornate setup-start" data-sfx="none" onClick={() => startGame({ p1Name, p1Affinity, p1LordName })}>
                   Start Game
                 </button>
               </>
@@ -280,6 +289,7 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
 
                 <button
                   className="btn-gold btn-ornate setup-start"
+                  data-sfx="none"
                   disabled={!selectedDeck || !selectedValid}
                   onClick={handleStartGoldfishFromDeck}
                 >

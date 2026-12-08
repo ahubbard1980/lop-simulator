@@ -32,6 +32,7 @@ export function DeckPicker({ decks, selectedName, onSelect, loading, emptyMessag
             disabled={!validation.valid}
             title={validation.valid ? undefined : validation.errors.join(' ')}
             onClick={() => onSelect(deck.name)}
+            data-sfx="deckSelect"
           >
             <span>{deck.name}</span>
             <span className="online-deck-option-affinity">
