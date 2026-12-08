@@ -6,6 +6,7 @@ import { Board } from './components/Board';
 import { DeckBuilder } from './components/DeckBuilder';
 import { OnlineSetup } from './components/OnlineSetup';
 import { DeckPicker } from './components/DeckPicker';
+import { SetupDeckList } from './components/SetupDeckList';
 import { SiteHeader } from './components/SiteHeader';
 import { ZoneCorners } from './components/ZoneCorners';
 import { LordAuraFit } from './components/LordAura';
@@ -309,6 +310,15 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
           </button>
         )}
       </div>
+
+      <SetupDeckList
+        deck={heroDeck}
+        emptyText={
+          mode === 'goldfish' && goldfishSource === 'random'
+            ? 'A random deck is dealt when the game starts. Choose Starter Deck or My Deck to see a decklist here.'
+            : 'Choose a deck to see its list here.'
+        }
+      />
       </div>
     </div>
   );

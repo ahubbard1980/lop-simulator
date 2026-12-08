@@ -39,7 +39,8 @@ function formatCounter(key: string, value: number): string {
   return `${fmt(power)}/${fmt(toughness)}`;
 }
 
-// The 6px/3px (top/bottom) black photo-border, 5px corner radius, and 3px/
+// The 5px/3px (top/bottom) black photo-border (sides 5px since Dec 2026,
+// down from 6px), 5px corner radius, and 3px/
 // 6px-radius Nexus Lord frame were all tuned by eye at specific reference
 // sizes: regular cards at 'md' (115px, the size used almost everywhere in
 // play — Hand/Field/Piles), Nexus Lords at 'lg' (230px, the play area's
@@ -50,14 +51,13 @@ function formatCounter(key: string, value: number): string {
 // reference size each formula reduces to exactly the original constant, so
 // md/lg cards are pixel-identical to before this existed.
 //
-// The exceptions: the bottom border is a flat 2px at any size from 'md' up
-// (1px below) — just a hairline edge, with a black fade over the card's
-// credit strip (.card-front-art::after) carrying the dark into the card
-// instead of a thick band — and the Nexus Lord's line is thinned to 2px at
-// its 'lg' reference size.
+// The exceptions: the bottom border is a flat 1px hairline at every size,
+// with a black fade over the card's credit strip (.card-front-art::after)
+// carrying the dark into the card instead of a thick band — and the Nexus
+// Lord's line is thinned to 2px at its 'lg' reference size.
 function regularFaceStyle(w: number): CSSProperties {
-  const top = Math.max(1, Math.round((w * 6) / 115));
-  const bottom = Math.max(1, Math.min(2, Math.round((w * 2) / 115)));
+  const top = Math.max(1, Math.round((w * 5) / 115));
+  const bottom = 1;
   const radius = Math.max(1, Math.round((w * 5) / 115));
   return { borderTopWidth: top, borderRightWidth: top, borderLeftWidth: top, borderBottomWidth: bottom, borderRadius: radius };
 }

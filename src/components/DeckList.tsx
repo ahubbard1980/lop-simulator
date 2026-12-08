@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type { CardTemplate } from '../data/placeholderCards';
 import { affinityIconUrl } from '../data/affinities';
-import { sideboardOf, type Deck, type DeckPart } from '../deck/types';
+import type { Deck, DeckPart } from '../deck/types';
 import type { DeckValidation } from '../deck/validate';
 import { DECK_TARGET, SIDEBOARD_MAX } from '../deck/validate';
-import { CATEGORY_LABELS, DECK_SECTIONS, cardKey, categoryOf, groupPrintings, printedKey, type DeckBuilderCategory } from '../deck/cardPool';
+import { CATEGORY_LABELS, DECK_SECTIONS, cardKey } from '../deck/cardPool';
+import { useDeckListing } from './deckListing';
 import { templateToPreviewCard } from '../deck/preview';
 import { CardView } from './CardView';
 import { ZoneCorners } from './ZoneCorners';
@@ -23,7 +24,9 @@ interface DeckListProps {
 }
 
 export function DeckList({ deck, validation, index, onRenameDeck, onAdd, onRemove, onMove, onClearLord }: DeckListProps) {
-  const lordTmpl = deck.nexusLordName && deck.affinity ? index.get(`${deck.affinity}::${deck.nexusLordName}`) : undefined;
+  // Sections, sort order and "Art N" labels (for cards printed in more than
+  // one art, numbered as in the browser's art picker).
+  const { lordTmpl, grouped, sideItems, artLabel } = useDeckListing(deck, index);
 
   // Rows here are plain text — hovering pops the real card art up next to
   // the panel so you can actually read what it does without leaving the
@@ -31,43 +34,6 @@ export function DeckList({ deck, validation, index, onRenameDeck, onAdd, onRemov
   // or rescale, so plain enter/leave events are reliable here.
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const hoveredTmpl = hoveredKey ? index.get(hoveredKey) : undefined;
-
-  // Cards printed in more than one art label each row "Art N" (same
-  // numbering as the browser's art picker) so mixed arts are distinguishable.
-  const printings = useMemo(() => groupPrintings(index.values()), [index]);
-  const artIndex = (tmpl: CardTemplate): number => (printings.get(printedKey(tmpl)) ?? []).indexOf(tmpl);
-  const artLabel = (tmpl: CardTemplate): string | null =>
-    (printings.get(printedKey(tmpl))?.length ?? 0) > 1 ? `Art ${artIndex(tmpl) + 1}` : null;
-
-  const byCardOrder = (a: { tmpl: CardTemplate }, b: { tmpl: CardTemplate }) =>
-    a.tmpl.affinity.localeCompare(b.tmpl.affinity) || a.tmpl.name.localeCompare(b.tmpl.name) || artIndex(a.tmpl) - artIndex(b.tmpl);
-
-  const grouped: Record<DeckBuilderCategory, { tmpl: CardTemplate; count: number }[]> = {
-    nexusLords: [],
-    creatures: [],
-    chants: [],
-    enchantments: [],
-    leylines: [],
-  };
-  deck.entries.forEach((entry) => {
-    const tmpl = index.get(entry.key);
-    if (!tmpl) return;
-    const cat = categoryOf(tmpl.type);
-    if (!cat) return;
-    grouped[cat].push({ tmpl, count: entry.count });
-  });
-  (Object.keys(grouped) as DeckBuilderCategory[]).forEach((cat) => {
-    grouped[cat].sort(byCardOrder);
-  });
-
-  // The sideboard is one list, in the same order as the deck's sections.
-  const sectionRank = (tmpl: CardTemplate) => DECK_SECTIONS.indexOf(categoryOf(tmpl.type) ?? 'creatures');
-  const sideItems = sideboardOf(deck)
-    .flatMap((entry) => {
-      const tmpl = index.get(entry.key);
-      return tmpl ? [{ tmpl, count: entry.count }] : [];
-    })
-    .sort((a, b) => sectionRank(a.tmpl) - sectionRank(b.tmpl) || byCardOrder(a, b));
 
   const row = (tmpl: CardTemplate, count: number, part: DeckPart) => {
     const key = cardKey(tmpl);

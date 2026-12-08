@@ -451,38 +451,149 @@ function SunRays() {
 
 // ---------- Primal ----------
 
-// Two takes on each stem (left edge / top edge, for the top-left corner);
-// each corner picks its own, so no two corners match.
-const STEMS_DOWN = [
-  'M10 10 C 8 22, 12 30, 9 40 C 7 47, 2 50, 3 44 C 4 40, 8 41, 7 44',
-  'M10 10 C 9 18, 11 24, 9 31 C 8 36, 4 38, 5 34 C 6 31, 9 32, 8 34',
-];
-const STEMS_ACROSS = [
-  'M10 10 C 22 8, 30 12, 40 9 C 47 7, 50 2, 44 3 C 40 4, 41 8, 44 7',
-  'M10 10 C 20 9, 28 11, 36 9 C 44 7, 47 3, 42 4 C 38 5, 39 8, 42 7',
-];
 const LEAF_FILLS = ['#3fa65e', '#4f9a3c', '#6b8f3a', '#7a5a32', '#93703f'];
-// A leaf on its stalk, pointing along +x from where it joins the stem (0,0):
-// round at the base, widest a third of the way out, drawn to a point. The
-// shade is its lower half, from the midrib down, a touch darker.
-const LEAF_BLADE = 'M1.6 0 C 3 -3.6, 7.8 -4.2, 12 0 C 8 3.7, 3.3 3.4, 1.6 0 Z';
-const LEAF_SHADE = 'M1.6 0 Q 7 -0.45, 12 0 C 8 3.7, 3.3 3.4, 1.6 0 Z';
+// A leaf on its short stalk, pointing along +x from where it joins the stem
+// (0,0): round at the base, widest a third of the way out, drawn to a point.
+// The shade is its lower half, from the midrib down, a touch darker.
+const LEAF_BLADE = 'M0.9 0 C 2.3 -3.6, 7.1 -4.2, 11.3 0 C 7.3 3.7, 2.6 3.4, 0.9 0 Z';
+const LEAF_SHADE = 'M0.9 0 Q 6.3 -0.45, 11.3 0 C 7.3 3.7, 2.6 3.4, 0.9 0 Z';
+
+type Pt = [number, number];
+type Seg = [Pt, Pt, Pt, Pt];
+
+/** A smooth curve through the points (Catmull-Rom), as cubic Bézier segments. */
+function smoothThrough(pts: Pt[]): Seg[] {
+  const segs: Seg[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(i - 1, 0)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(i + 2, pts.length - 1)];
+    segs.push([
+      p1,
+      [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6],
+      [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6],
+      p2,
+    ]);
+  }
+  return segs;
+}
+
+const n1 = (n: number) => n.toFixed(1);
+function pathOf(segs: Seg[]): string {
+  const [x0, y0] = segs[0][0];
+  return `M${n1(x0)} ${n1(y0)}${segs.map(([, a, b, c]) => ` C${n1(a[0])} ${n1(a[1])}, ${n1(b[0])} ${n1(b[1])}, ${n1(c[0])} ${n1(c[1])}`).join('')}`;
+}
+
+/** A point on a segment, and its heading in degrees. */
+function onSeg([p0, p1, p2, p3]: Seg, t: number): { x: number; y: number; heading: number } {
+  const u = 1 - t;
+  const x = u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0];
+  const y = u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1];
+  const dx = 3 * u * u * (p1[0] - p0[0]) + 6 * u * t * (p2[0] - p1[0]) + 3 * t * t * (p3[0] - p2[0]);
+  const dy = 3 * u * u * (p1[1] - p0[1]) + 6 * u * t * (p2[1] - p1[1]) + 3 * t * t * (p3[1] - p2[1]);
+  return { x, y, heading: (Math.atan2(dy, dx) * 180) / Math.PI };
+}
 
 /**
- * A tendril hugging one corner's two edges, curling outward. Every corner is
- * different: its own stems, size, sway timing, and a scattering of leaves
- * placed, angled, sized and coloured at random. Drawn for the top-left
- * corner and mirrored for the others.
+ * Points of a spiral starting at (a, o) heading `h` (radians), turning toward
+ * +o (away from the card) through `sweep` while its radius tightens from `r`
+ * to `r * tight` — in the branch's own frame (a along the edge, o outward).
+ */
+function curlFrom(a: number, o: number, h: number, r: number, sweep: number, tight: number): Pt[] {
+  const cx = a + r * Math.cos(h + Math.PI / 2);
+  const co = o + r * Math.sin(h + Math.PI / 2);
+  const steps = Math.ceil(sweep / (Math.PI / 6));
+  return Array.from({ length: steps }, (_, i) => {
+    const f = (i + 1) / steps;
+    const phi = h - Math.PI / 2 + sweep * f;
+    const rr = r * (1 - (1 - tight) * f);
+    return [cx + rr * Math.cos(phi), co + rr * Math.sin(phi)] as Pt;
+  });
+}
+
+interface Branch {
+  d: string;
+  /** The stretch along the card's edge, where leaves grow. */
+  straight: Seg[];
+  /** A small tendril sprouting off it, on some branches. */
+  sprig: string | null;
+  width: number;
+}
+
+/**
+ * One branch from the corner along an edge: its own length, waviness and
+ * curl (size, tightness, how far round it turns), sometimes with a little
+ * tendril sprouting off it. Built in its own frame — `a` along the edge from
+ * the corner, `o` out from the card — and placed by `place`.
+ */
+function makeBranch(place: (a: number, o: number) => Pt): Branch {
+  const len = rand(20, 36);
+  const bends = 2 + Math.floor(Math.random() * 3);
+  const amp = rand(0.5, 2);
+  const along: Pt[] = [[0, 0]];
+  for (let k = 1; k <= bends; k++) {
+    // Waving either side of the edge, drifting a little outward — never far over the card.
+    const o = Math.max(-0.6, (k % 2 ? 1 : -1) * amp * rand(0.5, 1) + rand(0, 1));
+    along.push([(len * k) / bends, o]);
+  }
+  const [ea, eo] = along[along.length - 1];
+  const [pa, po] = along[along.length - 2];
+  const curl = curlFrom(ea, eo, Math.atan2(eo - po, ea - pa), rand(2.5, 5.5), rand(240, 430) * (Math.PI / 180), rand(0.22, 0.5));
+  const segs = smoothThrough([...along, ...curl].map(([a, o]) => place(a, o)));
+
+  let sprig: string | null = null;
+  if (Math.random() < 0.5) {
+    // Off the stem partway along, angled out, ending in a small curl of its own.
+    const k = 1 + Math.floor(Math.random() * (bends - 1));
+    const [sa, so] = along[k];
+    const h = rand(30, 60) * (Math.PI / 180);
+    const reach = rand(2.5, 4.5);
+    const tip: Pt = [sa + reach * Math.cos(h), so + reach * Math.sin(h)];
+    const pts: Pt[] = [[sa, so], tip, ...curlFrom(tip[0], tip[1], h, rand(1.2, 2.2), rand(200, 330) * (Math.PI / 180), 0.4)];
+    sprig = pathOf(smoothThrough(pts.map(([a, o]) => place(a, o))));
+  }
+  return { d: pathOf(segs), straight: segs.slice(0, bends), sprig, width: rand(1.05, 1.55) };
+}
+
+/**
+ * A tendril hugging one corner's two edges, curling outward. Every corner
+ * grows its own: each branch is generated (makeBranch), so no two match, and
+ * each vine has its own size, sway timing, and a few leaves sized and
+ * coloured at random. The leaves grow on the stems the way a creeper's do —
+ * based on the stem, pointing on along the edge, alternately angled out
+ * from the card and lying along the stem — so they hug the border rather
+ * than sticking straight out from it. Drawn for the top-left corner and
+ * mirrored for the others.
  */
 function Vine({ corner }: { corner: Corner }) {
   const v = useMemo(() => {
-    const leaves = Array.from({ length: 2 + Math.floor(Math.random() * 3) }, () => {
-      const down = Math.random() < 0.5;
-      const along = rand(15, 38);
+    // Down the side edge (outward is -x), and across the top (outward is -y).
+    const down = makeBranch((a, o) => [10 - o, 10 + a]);
+    const across = makeBranch((a, o) => [10 + a, 10 - o]);
+    const count = 2 + Math.floor(Math.random() * 3);
+    const first = Math.random() < 0.5 ? 0 : 1;
+    // Which stem each leaf grows on, alternating, and how many share each.
+    const stems = Array.from({ length: count }, (_, i) => (i + first) % 2);
+    const perStem = [stems.filter((s) => s === 0).length, stems.filter((s) => s === 1).length];
+    const seen = [0, 0];
+    const leaves = stems.map((stem) => {
+      const k = seen[stem]++;
+      // Spread along the straight stretch, clear of the corner bud.
+      const straight = (stem === 0 ? down : across).straight;
+      const u = (0.25 + ((k + rand(0.1, 0.7)) / perStem[stem]) * 0.65) * straight.length;
+      const seg = Math.min(Math.floor(u), straight.length - 1);
+      const p = onSeg(straight[seg], u - seg);
+      // Away from the card is clockwise of the heading on the side stem
+      // (heading down), anticlockwise on the top one (heading right).
+      const outSign = stem === 0 ? 1 : -1;
+      const outward = (k + stem) % 2 === 0;
+      // The rest lie along the stem, only just turned in toward the card.
+      const tilt = outward ? outSign * rand(22, 48) : -outSign * rand(0, 10);
       return {
-        x: down ? rand(8.5, 10.5) : along,
-        y: down ? along : rand(8.5, 10.5),
-        r: (down ? 180 : -90) + rand(-45, 45),
+        x: p.x,
+        y: p.y,
+        r: p.heading + tilt,
         s: rand(0.45, 0.78),
         fill: pick(LEAF_FILLS),
         flutter: rand(2.6, 4.6),
@@ -490,8 +601,8 @@ function Vine({ corner }: { corner: Corner }) {
       };
     });
     return {
-      down: pick(STEMS_DOWN),
-      across: pick(STEMS_ACROSS),
+      down,
+      across,
       size: rand(0.85, 1.12),
       sway: rand(6.5, 11),
       delay: -rand(0, 11),
@@ -501,18 +612,22 @@ function Vine({ corner }: { corner: Corner }) {
   return (
     <div className={`primal-vine primal-vine-${corner}`} style={{ '--vs': v.size } as Vars}>
       <svg viewBox="0 0 70 70" style={{ animationDuration: `${v.sway}s`, animationDelay: `${v.delay}s` }}>
-        <path className="vine-stem" d={v.down} />
-        <path className="vine-stem" d={v.across} />
+        {[v.down, v.across].map((b, i) => (
+          <g key={i}>
+            <path className="vine-stem" d={b.d} pathLength={90} style={{ strokeWidth: b.width }} />
+            {b.sprig && <path className="vine-stem vine-sprig" d={b.sprig} pathLength={90} style={{ strokeWidth: b.width * 0.6 }} />}
+          </g>
+        ))}
         {v.leaves.map((l, i) => (
           <g key={i} transform={`translate(${l.x.toFixed(1)} ${l.y.toFixed(1)}) rotate(${l.r.toFixed(0)}) scale(${l.s.toFixed(2)})`}>
             <g
               className="vine-leaf"
               style={{ '--in': `${0.9 + i * 0.15}s`, '--fl': `${l.flutter.toFixed(2)}s`, '--fd': `${(-l.flutter * l.phase).toFixed(2)}s` } as Vars}
             >
-              <path className="vine-petiole" d="M0 0 L 2 0" />
+              <path className="vine-petiole" d="M0 0 L 1.2 0" />
               <path className="vine-leaf-blade" style={{ fill: l.fill }} d={LEAF_BLADE} />
               <path className="vine-leaf-shade" d={LEAF_SHADE} />
-              <path className="vine-leaf-vein" d="M2.2 0 Q 7 -0.45, 11.4 0" />
+              <path className="vine-leaf-vein" d="M1.5 0 Q 6.3 -0.45, 10.7 0" />
             </g>
           </g>
         ))}
