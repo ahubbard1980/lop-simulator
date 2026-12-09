@@ -2438,6 +2438,15 @@ button {
   padding-top: 4px;
   width: 100%;
   transform-origin: top center;
+  /* Its own stacking context, always: the Lord aura's back layer
+     (z-index -1) must stay behind the card but in front of the board. A
+     scale() made one only on whichever panel was shrunk to fit, so the
+     other Lord's aura sank behind the board and vanished. */
+  isolation: isolate;
+}
+.new-turn-btn.new-turn-spacer {
+  visibility: hidden;
+  pointer-events: none;
 }
 /* LordZoom.tsx: the hovered Nexus Lord, popped out to hand-hover size. */
 .lord-zoom {

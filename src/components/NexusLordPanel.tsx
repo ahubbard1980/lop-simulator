@@ -112,6 +112,15 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
             <span>New Turn</span>
           </button>
         )}
+        {/* The other panel holds New Turn's space, unseen, so both stacks are
+            the same height and fit-scale alike — otherwise the opponent's
+            Lord came out larger than yours. */}
+        {player !== viewer && turn !== undefined && (
+          <button className="new-turn-btn new-turn-spacer" type="button" tabIndex={-1} aria-hidden="true" disabled>
+            <HourglassIcon />
+            <span>New Turn</span>
+          </button>
+        )}
       </div>
     </DroppableZone>
   );
