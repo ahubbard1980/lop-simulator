@@ -7634,7 +7634,9 @@ button {
    Deliberately quiet: everything stays inside a thin band of --reach around
    the border (the lord column also clips not far past the card), glows are
    low and soft so they melt into the board, and rims sit at partial
-   opacity. --reach follows the board scale (--bs). Loops are long, and
+   opacity. Every size here (--reach, rims, blurs, sparks) follows the board
+   scale (--bs), so off the board (LordAuraFit) the aura scales with the card
+   too. Loops are long, and
    layers within an aura use periods that don't divide each other, so the
    combined motion rarely repeats.
    ============================================================ */
@@ -7669,13 +7671,13 @@ button {
 /* A soft light hugging the card, fully faded by about --reach. */
 .aura-glow {
   inset: 0;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--bs, 1));
 }
 /* A ring exactly on the card's border: a gradient masked down to a thin frame. */
 .aura-ring {
-  inset: -1.5px;
-  border-radius: 6.5px;
-  padding: 1.5px;
+  inset: calc(-1.5px * var(--bs, 1));
+  border-radius: calc(6.5px * var(--bs, 1));
+  padding: calc(1.5px * var(--bs, 1));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
@@ -7770,7 +7772,7 @@ button {
   overflow: visible;
   transform-origin: 14.3% 14.3%;
   animation: vine-sway 8s ease-in-out infinite;
-  filter: drop-shadow(0 0 1.5px rgba(110, 160, 90, 0.45));
+  filter: drop-shadow(0 0 calc(1.5px * var(--bs, 1)) rgba(110, 160, 90, 0.45));
 }
 @keyframes vine-sway {
   0%,
@@ -7855,11 +7857,11 @@ button {
 .primal-spore {
   border-radius: 50%;
   background: radial-gradient(circle, #f2ffb0 0%, #9be86a 55%, transparent 75%);
-  box-shadow: 0 0 3px rgba(170, 240, 110, 0.45);
+  box-shadow: 0 0 calc(3px * var(--bs, 1)) rgba(170, 240, 110, 0.45);
 }
 .primal-spore-tan {
   background: radial-gradient(circle, #f4e6bf 0%, #c49a5e 55%, transparent 75%);
-  box-shadow: 0 0 3px rgba(200, 160, 100, 0.45);
+  box-shadow: 0 0 calc(3px * var(--bs, 1)) rgba(200, 160, 100, 0.45);
 }
 /* A falling leaf: the span drifts (aura-drift); the leaf drawn in its
    ::before tumbles as it goes, rocking side to side and turning over to
@@ -8041,10 +8043,10 @@ button {
     transform: translate(0, 0);
   }
   35% {
-    transform: translate(calc(var(--ox) * 0.6px + var(--sx) * 0.6px), calc(var(--oy) * 0.6px - 1.4px));
+    transform: translate(calc(var(--ox) * calc(0.6px * var(--bs, 1)) + var(--sx) * calc(0.6px * var(--bs, 1))), calc(var(--oy) * calc(0.6px * var(--bs, 1)) - calc(1.4px * var(--bs, 1))));
   }
   70% {
-    transform: translate(calc(var(--ox) * -0.2px - var(--sx) * 0.4px), calc(var(--oy) * -0.2px - 0.5px));
+    transform: translate(calc(var(--ox) * calc(-0.2px * var(--bs, 1)) - var(--sx) * calc(0.4px * var(--bs, 1))), calc(var(--oy) * calc(-0.2px * var(--bs, 1)) - calc(0.5px * var(--bs, 1))));
   }
 }
 @keyframes fire-crack-grow {
@@ -8063,12 +8065,12 @@ button {
 .fire-crack-heat {
   stroke: rgba(210, 34, 12, 0.5);
   stroke-width: 4.5;
-  filter: blur(2px);
+  filter: blur(calc(2px * var(--bs, 1)));
 }
 .fire-crack-glow {
   stroke: rgba(255, 44, 12, 0.9);
   stroke-width: 1.6;
-  filter: blur(0.7px);
+  filter: blur(calc(0.7px * var(--bs, 1)));
 }
 .fire-crack-core {
   stroke: #ff561a;
@@ -8143,7 +8145,7 @@ button {
   translate: -50% -50%;
   border-radius: 50%;
   background: radial-gradient(circle, #ffd2a0 0%, #ff6a30 50%, #b0201a 100%);
-  box-shadow: 0 0 3px 1px rgba(255, 80, 30, 0.75);
+  box-shadow: 0 0 calc(3px * var(--bs, 1)) calc(1px * var(--bs, 1)) rgba(255, 80, 30, 0.75);
   animation-name: ember-rise, ember-gutter;
   animation-timing-function: ease-out, ease-in-out;
   animation-iteration-count: infinite, infinite;
@@ -8182,8 +8184,8 @@ button {
 /* Rot creeping in from the border. */
 .corruption-rot {
   inset: 0;
-  border-radius: 6px;
-  box-shadow: inset 0 0 10px 1px rgba(30, 0, 45, 0.6), inset 0 0 2px 1px rgba(150, 70, 220, 0.4);
+  border-radius: calc(6px * var(--bs, 1));
+  box-shadow: inset 0 0 calc(10px * var(--bs, 1)) calc(1px * var(--bs, 1)) rgba(30, 0, 45, 0.6), inset 0 0 calc(2px * var(--bs, 1)) calc(1px * var(--bs, 1)) rgba(150, 70, 220, 0.4);
   animation: corruption-rot 11.3s ease-in-out infinite;
 }
 @keyframes corruption-rot {
@@ -8252,7 +8254,7 @@ button {
 }
 @keyframes corruption-drip {
   0% {
-    transform: translateY(-3px) scaleY(0.2);
+    transform: translateY(calc(-3px * var(--bs, 1))) scaleY(0.2);
     opacity: 0;
   }
   15% {
@@ -8380,7 +8382,7 @@ button {
 .chaos-arc-glow {
   stroke: rgba(225, 90, 235, 0.5);
   stroke-width: 3;
-  filter: blur(1.2px);
+  filter: blur(calc(1.2px * var(--bs, 1)));
 }
 .chaos-arc-core {
   stroke: #fff0fd;
@@ -8409,11 +8411,11 @@ button {
 }
 .chaos-spark {
   width: calc(7px * var(--bs, 1));
-  height: 2px;
+  height: calc(2px * var(--bs, 1));
   translate: -50% -50%;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--bs, 1));
   background: linear-gradient(90deg, rgba(230, 90, 220, 0), #ffe8fb);
-  box-shadow: 0 0 3px rgba(235, 100, 225, 0.7);
+  box-shadow: 0 0 calc(3px * var(--bs, 1)) rgba(235, 100, 225, 0.7);
   rotate: var(--ang);
   opacity: 0;
   animation-name: chaos-spark;
@@ -8463,7 +8465,7 @@ button {
   stroke: rgba(169, 216, 255, 0.6);
   stroke-width: 1.4;
   stroke-dasharray: 2 1.4 0.7 1.4 4 1.4 1 2.8 1.4 1.4 0.7 1.4 2.8 2 0.7 3.5 2 1.4 0.7 1.4 1.4 4;
-  filter: drop-shadow(0 0 1px rgba(110, 185, 255, 0.6));
+  filter: drop-shadow(0 0 calc(1px * var(--bs, 1)) rgba(110, 185, 255, 0.6));
   animation: arcane-script-flow 140s linear infinite;
 }
 .arcane-script-fine {
@@ -8494,7 +8496,7 @@ button {
    a dot on the head's zero-length lead-in dash. */
 .arcane-thread {
   opacity: 0.9;
-  filter: drop-shadow(0 0 0.8px rgba(230, 238, 248, 0.8));
+  filter: drop-shadow(0 0 calc(0.8px * var(--bs, 1)) rgba(230, 238, 248, 0.8));
 }
 .arcane-thread path {
   stroke: #e9eef5;
@@ -8546,7 +8548,7 @@ button {
 /* The lock: the frame's rails and its corner/side diamonds flash pale blue. */
 .arcane-lock {
   opacity: 0;
-  filter: drop-shadow(0 0 2px rgba(150, 210, 255, 0.95));
+  filter: drop-shadow(0 0 calc(2px * var(--bs, 1)) rgba(150, 210, 255, 0.95));
   animation: arcane-lock-flash 30s linear infinite;
 }
 .arcane-lock path {
@@ -8569,7 +8571,7 @@ button {
   overflow: visible;
   translate: -50% -50%;
   opacity: 0.55;
-  filter: drop-shadow(0 0 1.5px rgba(110, 185, 255, 0.7));
+  filter: drop-shadow(0 0 calc(1.5px * var(--bs, 1)) rgba(110, 185, 255, 0.7));
 }
 .arcane-sigil-tl {
   left: 0;
@@ -8711,10 +8713,10 @@ button {
   width: calc(7px * var(--sz, 1) * var(--bs, 1));
   height: calc(7px * var(--sz, 1) * var(--bs, 1));
   background:
-    radial-gradient(circle, #fff1b8 0 1px, #ffcf4a 1.6px, transparent 2.3px),
+    radial-gradient(circle, #fff1b8 0 calc(1px * var(--bs, 1)), #ffcf4a calc(1.6px * var(--bs, 1)), transparent calc(2.3px * var(--bs, 1))),
     linear-gradient(90deg, transparent 44%, rgba(255, 200, 70, 0.9) 50%, transparent 56%),
     linear-gradient(0deg, transparent 44%, rgba(255, 200, 70, 0.9) 50%, transparent 56%);
-  filter: drop-shadow(0 0 1.5px rgba(255, 180, 40, 0.8));
+  filter: drop-shadow(0 0 calc(1.5px * var(--bs, 1)) rgba(255, 180, 40, 0.8));
 }
 /* Fine gold dust between the sparkles. */
 .divinity-dust {
@@ -8722,7 +8724,7 @@ button {
   height: calc(2px * var(--sz, 1) * var(--bs, 1));
   border-radius: 50%;
   background: radial-gradient(circle, #fff0b0 0%, #e8b83a 70%, transparent 100%);
-  box-shadow: 0 0 3px rgba(255, 195, 60, 0.8);
+  box-shadow: 0 0 calc(3px * var(--bs, 1)) rgba(255, 195, 60, 0.8);
 }
 
 /* ---------- Prismatic ---------- */
