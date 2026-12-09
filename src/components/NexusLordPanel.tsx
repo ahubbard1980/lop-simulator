@@ -13,6 +13,7 @@ import { useBoardLayout } from './boardScale';
 import { LordAura } from './LordAura';
 import { LordZoom } from './LordZoom';
 import { LordFlip, type LordFlipPhase } from './LordFlip';
+import { SFX, hoverSoundFor, playSfx } from '../audio/sfx';
 
 interface NexusLordPanelProps {
   player: PlayerId;
@@ -86,7 +87,11 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
         <button
           className={`pass-action-btn${hasAction ? ' pass-action-btn-active' : ''}`}
           title="Pass the Action to the other player"
-          onClick={() => dispatch({ type: 'PASS_ACTION', player: viewer, from: actionHolder })}
+          onPointerOver={hoverSoundFor}
+          onClick={() => {
+            playSfx(SFX.passAction);
+            dispatch({ type: 'PASS_ACTION', player: viewer, from: actionHolder });
+          }}
         >
           <PassIcon />
           <span>Pass Action</span>
@@ -97,7 +102,11 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
           <button
             className="new-turn-btn"
             title="Advance the turn, hand Initiative to the other player, and ready all permanents"
-            onClick={() => dispatch({ type: 'NEW_TURN', player: viewer, fromTurn: turn })}
+            onPointerOver={hoverSoundFor}
+            onClick={() => {
+              playSfx(SFX.newTurn);
+              dispatch({ type: 'NEW_TURN', player: viewer, fromTurn: turn });
+            }}
           >
             <HourglassIcon />
             <span>New Turn</span>

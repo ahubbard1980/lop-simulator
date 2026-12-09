@@ -4,6 +4,7 @@ import { useGameStore } from '../engine/store';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import { useAuthStore } from '../net/authStore';
 import { restartNetGame } from '../net/matchHandshake';
+import { SoundControls } from './SoundControls';
 
 export function SettingsModal() {
   const settingsOpen = useUIStore((s) => s.settingsOpen);
@@ -43,6 +44,11 @@ export function SettingsModal() {
           <div className="settings-hint">
             {user ? `Synced to your account (${user.email})` : 'Sign in from the Deck Builder to sync these across devices'}
           </div>
+        </div>
+
+        <div className="settings-section">
+          <div className="settings-section-title">Sound</div>
+          <SoundControls />
         </div>
 
         <div className="settings-section">

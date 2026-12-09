@@ -6,11 +6,11 @@ import { DroppableZone } from './DroppableZone';
 import { zoneDropId } from './dnd';
 import { useGameStore } from '../engine/store';
 import { BOARD_CARD_W, CARD_RATIO, boardCardScale, handHoverHeight, useBoardLayout } from './boardScale';
-import { handArrivals } from './handArrivals';
+import { ARRIVE_STAGGER_MS, drawSounds, handArrivals } from './handArrivals';
+import { SFX, cardDrawSound, playSfx, preloadSfx } from '../audio/sfx';
 
 /** Kept opening-hand cards (handArrivals) gliding from the mulligan window into their slots. */
 const ARRIVE_MS = 620;
-const ARRIVE_STAGGER_MS = 70;
 
 /**
  * A card that was shown at `from` (screen px, upright) glides into its fan
@@ -211,6 +211,7 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
 
   const fanRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
+  useEffect(() => preloadSfx(SFX.handDrop), []);
   useEffect(() => {
     const el = fanRef.current;
     if (!el) return;
@@ -336,6 +337,13 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
         }, n * DRAW_STAGGER_MS + DRAW_MS * 0.5);
       }
     });
+    // One card sound per card drawn into your own hand, as each leaves the
+    // deck. The opponent's draws stay quiet, and so do a mulligan's
+    // replacements (the Mulligan window sounds those; see drawSounds).
+    if (!isOpponent && performance.now() >= drawSounds.quietUntil) {
+      const gap = showsFace && stage ? SHOWCASE_STAGGER_MS : DRAW_STAGGER_MS;
+      drawn.forEach((_, n) => window.setTimeout(() => playSfx(cardDrawSound(n, drawn.length)), n * gap));
+    }
     const ids = drawn.map((c) => c.id);
     if (showsFace) setFlyingFaceDown((cur) => new Set([...cur, ...ids]));
     const inHand = new Set(cards.map((c) => c.id));

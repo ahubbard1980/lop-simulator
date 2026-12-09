@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { CardInstance } from '../engine/types';
 import { AFFINITY_COLORS } from '../data/affinities';
+import { LivingArt, livingArtFor } from './LivingArt';
 
 export type CardSize = 'sm' | 'md' | 'lg' | 'xl';
 
@@ -138,6 +139,8 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
   // back — swap the image source instead of routing through .card-back.
   const displayImageUrl = isNexusLord && card.isFlipped && card.backImageUrl ? card.backImageUrl : card.imageUrl;
   const art = useRetryingSrc(displayImageUrl);
+  // An Ascended Lord's painting comes alive (LivingArt.tsx).
+  const livingArt = isFaceDown ? null : livingArtFor(card);
   const back = useRetryingSrc('/cards/card-back.webp');
 
   // Tap/untap plays a short lift-and-glow on the card face (see
@@ -200,6 +203,7 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
           {!isNexusLord && <img className="card-credit-overlay" src={art.src} alt="" aria-hidden="true" draggable={false} loading="lazy" onError={art.onError} />}
           {/* …and the set symbol on top of that, untouched. */}
           {!isNexusLord && <img className="card-symbol-overlay" src={art.src} alt="" aria-hidden="true" draggable={false} loading="lazy" onError={art.onError} />}
+          {livingArt && <LivingArt spec={livingArt} src={art.src} />}
         </div>
       ) : (
         <div

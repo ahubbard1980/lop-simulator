@@ -8,7 +8,7 @@ import { OnlineSetup } from './components/OnlineSetup';
 import { DeckPicker } from './components/DeckPicker';
 import { SetupDeckList } from './components/SetupDeckList';
 import { MUSIC, useMusic } from './audio/music';
-import { SFX, clickSoundFor, preloadSfx } from './audio/sfx';
+import { SFX, clickSoundFor, hoverSoundFor, preloadSfx } from './audio/sfx';
 import { SiteHeader } from './components/SiteHeader';
 import { ZoneCorners } from './components/ZoneCorners';
 import { LordAuraFit } from './components/LordAura';
@@ -69,6 +69,7 @@ function LordPicker({ label, affinity, value, onChange }: LordPickerProps) {
             key={o.name}
             type="button"
             className={`lord-picker-option${o.name === value ? ' active' : ''}`}
+            data-sfx="deckSelect"
             onClick={() => onChange(o.name)}
           >
             {o.imageUrl && (
@@ -97,6 +98,7 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
     preloadSfx(SFX.click);
     preloadSfx(SFX.deckSelect);
     preloadSfx(SFX.matchIntro);
+    preloadSfx(SFX.hover);
   }, []);
   const startGame = useGameStore((s) => s.startGame);
   const user = useAuthStore((s) => s.user);
@@ -271,7 +273,7 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
                 </div>
                 <LordPicker label="Nexus Lord" affinity={p1Affinity} value={p1LordName} onChange={setP1LordName} />
 
-                <button className="btn-gold btn-ornate setup-start" data-sfx="none" onClick={() => startGame({ p1Name, p1Affinity, p1LordName })}>
+                <button className="btn-gold btn-ornate setup-start" data-sfx="none" onPointerOver={hoverSoundFor} onClick={() => startGame({ p1Name, p1Affinity, p1LordName })}>
                   Start Game
                 </button>
               </>
@@ -290,6 +292,7 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
                 <button
                   className="btn-gold btn-ornate setup-start"
                   data-sfx="none"
+                  onPointerOver={hoverSoundFor}
                   disabled={!selectedDeck || !selectedValid}
                   onClick={handleStartGoldfishFromDeck}
                 >
@@ -300,7 +303,7 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
           </>
         )}
 
-        <button className="setup-deck-builder-link" onClick={onOpenDeckBuilder}>
+        <button className="setup-deck-builder-link" onPointerOver={hoverSoundFor} onClick={onOpenDeckBuilder}>
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
             <rect x="6" y="3" width="12" height="16" rx="1.5" transform="rotate(-8 12 11)" />
             <rect x="6" y="5" width="12" height="16" rx="1.5" />

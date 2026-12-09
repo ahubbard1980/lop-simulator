@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { affinityIconUrl, type Affinity } from '../data/affinities';
 import type { CardInstance, GameState, PlayerId } from '../engine/types';
 import { SFX, playSfx } from '../audio/sfx';
+import { holdMusic } from '../audio/music';
 import { ASCEND_COLORS, ascendKind } from './ascendPalette';
 
 // The match's opening card: the two players and their Nexus Lords face off
@@ -14,6 +15,8 @@ import { ASCEND_COLORS, ascendKind } from './ascendPalette';
 export const VS_HOLD_MS = 5000;
 /** The drop into the game, after the hold. */
 export const VS_EXIT_MS = 750;
+/** The longest the match intro may hold the game music (the clip is ~8s). */
+const INTRO_BACKSTOP_MS = 10000;
 
 interface Props {
   players: GameState['players'];
@@ -67,7 +70,13 @@ export function VsScreen({ players, cards, viewer, goldfish, onDone }: Props) {
   useEffect(() => {
     // The match's opening clash. In Goldfish this is the Start Game press
     // (its click sound is skipped for it); online, when the match opens.
-    playSfx(SFX.matchIntro);
+    // The game's music waits for the intro to finish, which is after this
+    // screen has gone. Not released on unmount for that reason; a backstop
+    // releases it if the clip never plays to its end (blocked, cut off).
+    const release = holdMusic();
+    const [intro] = playSfx(SFX.matchIntro);
+    intro.addEventListener('ended', release, { once: true });
+    window.setTimeout(release, INTRO_BACKSTOP_MS);
     const out = window.setTimeout(() => setLeaving(true), VS_HOLD_MS);
     const done = window.setTimeout(() => doneRef.current(), VS_HOLD_MS + VS_EXIT_MS);
     return () => {

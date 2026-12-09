@@ -1888,6 +1888,232 @@ button {
   background: transparent;
   border-radius: 6px;
 }
+
+/* Living art (LivingArt.tsx): an Ascended Lord's painting comes alive.
+   Placed in % of the card face, sized in cqw of it. */
+.living-art {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: size;
+  border-radius: inherit;
+}
+.living-art > span {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+}
+/* The painting itself, moving (see livingArtGL.ts): a canvas over the art. */
+.living-art-moving {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.living-art-sway {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+/* The painting's own light, breathing. */
+.living-art-glow {
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--c) 0%, transparent 68%);
+  mix-blend-mode: screen;
+  animation: living-art-breathe ease-in-out infinite alternate;
+}
+@keyframes living-art-breathe {
+  from {
+    opacity: 0.45;
+    scale: 0.86;
+  }
+  to {
+    opacity: 1;
+    scale: 1.08;
+  }
+}
+/* Fireflies: drift up and fade (transform, opacity) while twinkling (scale). */
+.living-art-mote {
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbe8 0%, #fffbe8 14%, var(--c) 36%, transparent 72%);
+  box-shadow: 0 0 2.4cqw 0.8cqw color-mix(in srgb, var(--c) 60%, transparent);
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation-name: living-art-mote, living-art-twinkle;
+  animation-timing-function: ease-in-out, ease-in-out;
+  animation-iteration-count: infinite, infinite;
+  animation-direction: normal, alternate;
+}
+@keyframes living-art-mote {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  18% {
+    opacity: var(--o);
+  }
+  50% {
+    transform: translate(var(--dx1), var(--dy1));
+  }
+  82% {
+    opacity: var(--o);
+  }
+  100% {
+    transform: translate(var(--dx2), var(--dy2));
+    opacity: 0;
+  }
+}
+@keyframes living-art-twinkle {
+  from {
+    scale: 0.55;
+  }
+  to {
+    scale: 1.15;
+  }
+}
+/* Petals and leaves: fall and spin (the outer span, sized per piece),
+   swaying side to side (the inner); a leaf also rocks and flutters, its
+   face turning edge-on and back. */
+.living-art-faller {
+  opacity: 0;
+  animation: living-art-petal-fall linear infinite;
+}
+.living-art-faller > span {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(135deg, var(--c1), var(--c2));
+  animation: living-art-petal-sway 2.6s ease-in-out infinite alternate;
+}
+.living-art-faller.is-petal > span {
+  border-radius: 80% 0 80% 0;
+  box-shadow: 0 0 0.6cqw rgba(255, 190, 210, 0.5);
+}
+.living-art-faller.is-leaf > span {
+  border-radius: 8% 92% 8% 92%;
+  box-shadow:
+    inset 0 0 0 0.15cqw rgba(90, 30, 0, 0.35),
+    0 0 0.8cqw rgba(255, 150, 60, 0.45);
+  animation-name: living-art-leaf-sway;
+  animation-duration: 1.9s;
+}
+.living-art-faller.is-snow > span {
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--c1) 0 28%, color-mix(in srgb, var(--c1) 45%, transparent) 52%, transparent 72%);
+  animation-duration: 3.2s;
+}
+/* The leaf's midrib. */
+.living-art-faller.is-leaf > span::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(135deg, transparent 46%, rgba(110, 40, 5, 0.55) 50%, transparent 54%);
+}
+@keyframes living-art-leaf-sway {
+  from {
+    translate: calc(var(--sway) * -1) 0;
+    rotate: -30deg;
+    scale: 1 1;
+  }
+  to {
+    translate: var(--sway) 0;
+    rotate: 30deg;
+    scale: 1 0.4;
+  }
+}
+@keyframes living-art-petal-fall {
+  0% {
+    transform: translate(0, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.95;
+  }
+  75% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(var(--drift), var(--fall)) rotate(var(--spin));
+    opacity: 0;
+  }
+}
+@keyframes living-art-petal-sway {
+  from {
+    translate: calc(var(--sway) * -1) 0;
+  }
+  to {
+    translate: var(--sway) 0;
+  }
+}
+/* Breathed out: frost puffing from a mouth, carried along and fading
+   (snow-soft dots; every third a glinting shard of ice, turning). */
+.living-art-jet {
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0 22%, var(--c) 44%, transparent 72%);
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation: living-art-jet cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+}
+.living-art-jet.is-ice {
+  border-radius: 12%;
+  background: linear-gradient(135deg, #ffffff, var(--c) 55%, color-mix(in srgb, var(--c) 30%, transparent));
+  box-shadow: 0 0 0.6cqw color-mix(in srgb, var(--c) 70%, transparent);
+  scale: 0.6;
+}
+@keyframes living-art-jet {
+  0% {
+    transform: translate(0, 0) rotate(0deg) scale(0.5);
+    opacity: 0;
+  }
+  14% {
+    opacity: var(--o);
+  }
+  70% {
+    opacity: calc(var(--o) * 0.7);
+  }
+  100% {
+    transform: translate(var(--dx), var(--dy)) rotate(var(--spin)) scale(1.1);
+    opacity: 0;
+  }
+}
+/* Now and then a sheen of light sweeps across the whole card. */
+.living-art-sheen {
+  inset: 0;
+  background: linear-gradient(112deg, transparent 30%, color-mix(in srgb, var(--c) 35%, transparent) 42%, var(--c) 50%, color-mix(in srgb, var(--c) 35%, transparent) 58%, transparent 70%);
+  mix-blend-mode: screen;
+  translate: -115% 0;
+  animation: living-art-sheen 8s ease-in-out 1.5s infinite;
+}
+@keyframes living-art-sheen {
+  0%,
+  62% {
+    translate: -115% 0;
+  }
+  88%,
+  100% {
+    translate: 115% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .living-art-sway,
+  .living-art-mote,
+  .living-art-faller,
+  .living-art-jet,
+  .living-art-sheen {
+    display: none;
+  }
+  .living-art-glow {
+    animation: none;
+    opacity: 0.75;
+  }
+}
 .card-header {
   display: flex;
   justify-content: space-between;
@@ -4986,6 +5212,117 @@ button {
   color: #8b8a92;
   text-align: center;
 }
+/* Sound settings (SoundControls.tsx): in the Settings window and the
+   setup header's Sound window. */
+.site-header .sound-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  background: none;
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+.sound-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sound-row {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  cursor: pointer;
+}
+.sound-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.sound-row-label {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e3e1da;
+}
+.sound-row-label small {
+  font-size: 11px;
+  font-weight: 400;
+  color: #8b8a92;
+}
+.sound-row-value {
+  min-width: 3.2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--gold-bright);
+}
+.sound-row input[type='range'] {
+  --fill: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 6px;
+  margin: 0;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--gold) 0 var(--fill), #2b2c32 var(--fill) 100%);
+  cursor: pointer;
+}
+.sound-row input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f3d58f, var(--gold-bright) 45%, var(--gold));
+  border: 2px solid #1c150c;
+  box-shadow: 0 0 0 1px rgba(209, 163, 82, 0.6), 0 2px 5px rgba(0, 0, 0, 0.5);
+}
+.sound-row input[type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f3d58f, var(--gold-bright) 45%, var(--gold));
+  border: 2px solid #1c150c;
+}
+.sound-row input[type='range']:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 4px;
+}
+.sound-controls.is-muted .sound-row {
+  opacity: 0.4;
+  cursor: default;
+}
+.sound-controls.is-muted .sound-row input[type='range'] {
+  cursor: default;
+}
+.sound-off {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px;
+  margin-top: 2px;
+  background: #26272c;
+  color: var(--sidebar-fg);
+  border: 1px solid var(--sidebar-border);
+  border-radius: 7px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sound-off:hover {
+  border-color: rgba(209, 163, 82, 0.6);
+}
+.sound-off.is-on {
+  background: rgba(209, 163, 82, 0.14);
+  border-color: var(--gold);
+  color: var(--gold-bright);
+}
+
 .settings-danger {
   width: 100%;
   padding: 11px;

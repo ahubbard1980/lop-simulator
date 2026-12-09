@@ -8,6 +8,8 @@ import { lordCardEl, overCard, zoomRect } from './lordGeometry';
 import { prefersReducedMotion } from './landFlight';
 import { useNetCatchingUp } from './revealState';
 import { ASCEND_COLORS, ascendKind } from './ascendPalette';
+import { SFX, playSfx, preloadSfx } from '../audio/sfx';
+import { ASCEND_VOICES, ascendAmbienceFor, lordVoice } from '../audio/voices';
 
 // Turning a Nexus Lord over (Ascend, or back). The card lifts up out of its
 // slot (the slot is left empty underneath), turns over in 3D to its other
@@ -98,11 +100,29 @@ export function LordFlip({ card, onPhase }: { card: CardInstance; onPhase: (phas
   const fxRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
+    preloadSfx(SFX.lordAscend);
+    preloadSfx(SFX.lordSlam);
+  }, []);
+  const ascendVoice = lordVoice(ASCEND_VOICES, card.name);
+  const ascendAmbience = ascendAmbienceFor(card.affinity);
+  useLayoutEffect(() => {
+    if (ascendVoice) preloadSfx(ascendVoice);
+    if (ascendAmbience) preloadSfx(ascendAmbience);
+  }, [ascendVoice, ascendAmbience]);
+
+  useLayoutEffect(() => {
     const p = prev.current;
     prev.current = { id: card.id, flipped: card.isFlipped };
-    if (!p || p.id !== card.id || p.flipped === card.isFlipped || catchingUp || prefersReducedMotion()) return;
+    if (!p || p.id !== card.id || p.flipped === card.isFlipped || catchingUp) return;
     // A restart (same card ids, empty log) isn't a flip.
     if (useGameStore.getState().log.length === 0) return;
+    // Ascending (not turning back) has its sound, with or without the flight.
+    if (card.isFlipped) {
+      playSfx(SFX.lordAscend);
+      if (ascendVoice) playSfx(ascendVoice);
+      if (ascendAmbience) playSfx(ascendAmbience);
+    }
+    if (prefersReducedMotion()) return;
     const el = lordCardEl(card.id);
     const from = el?.getBoundingClientRect();
     if (!from || !from.width) return;
@@ -207,8 +227,12 @@ export function LordFlip({ card, onPhase }: { card: CardInstance; onPhase: (phas
         if (now?.width && move.effect instanceof KeyframeEffect) move.effect.setKeyframes(legs(slotOf(now)));
         setLand(target);
       }, T.windFrom),
-      // It's down: the card's back in its slot, aura and all.
-      window.setTimeout(() => onPhase('landing'), T.impact),
+      // It's down: the card's back in its slot, aura and all. Ascending, it
+      // lands with a thud.
+      window.setTimeout(() => {
+        onPhase('landing');
+        if (run.to) playSfx(SFX.lordSlam);
+      }, T.impact),
       window.setTimeout(() => setCopyGone(true), T.settled),
       window.setTimeout(() => {
         setRun(null);

@@ -20,6 +20,10 @@ import { MulliganStatus, MulliganWindow } from './MulliganWindow';
 import { NetBanner } from './NetStatus';
 import { DiceFx } from './DiceFx';
 import { MatchFlow } from './MatchFlow';
+import { GAME_TRACKS, useMusicPlaylist } from '../audio/music';
+import { SFX, playSfx, preloadSfx } from '../audio/sfx';
+import { GAME_VOLUME } from '../audio/volume';
+import { useLordMatchVoice } from '../audio/voices';
 import { RevealedHandWindow, RevealStatus } from './RevealedHandWindow';
 import { buildBoardMenuItems } from './cardMenu';
 import { AscendedField } from './AscendedField';
@@ -122,10 +126,24 @@ const centerOverlayOnCursor: Modifier = ({ transform, activatorEvent, activeNode
 };
 const DRAG_OVERLAY_MODIFIERS = [centerOverlayOnCursor];
 
+/** Where a card counts as in play, for the enter-play swoosh. */
+const IN_PLAY = new Set<string | undefined>(['field', 'leylineRow']);
+
+/** The shortest gap between two card-hover sounds. */
+const CARD_HOVER_GAP_MS = 80;
+
 export function Board() {
+  // The game's music: a random track from GAME_TRACKS, then another random
+  // one each time a track ends. On a match's first game it starts once the
+  // VS screen's intro has played out (VsScreen.tsx holds it). It sits at
+  // under half the shared game volume, behind the play.
+  useMusicPlaylist(GAME_TRACKS, GAME_VOLUME * 0.45);
   const state = useGameStore((s) => s.state);
   const dispatch = useGameStore((s) => s.dispatch);
   const activeViewer = useUIStore((s) => s.activeViewer);
+  // The viewer's Nexus Lord speaks as the match begins (game 1, once their
+  // opening hand is settled).
+  useLordMatchVoice(state, activeViewer);
   const expandedZone = useUIStore((s) => s.expandedZone);
   // A small activation distance keeps plain clicks (tap/untap) from being
   // swallowed as accidental drags.
@@ -161,14 +179,30 @@ export function Board() {
     };
   }, []);
 
+  // The card-hover flick when a card is grabbed, and again when it's let
+  // go (dropped anywhere, or the drag cancelled).
+  // A drop that puts a card into play swooshes instead (see handleDragEnd).
+  const holdingCard = useRef(false);
+  useEffect(() => {
+    preloadSfx(SFX.enterPlay);
+  }, []);
+
   const handleDragStart = useCallback((event: DragStartEvent) => {
     const data = event.active.data.current as { cardId?: string; size?: CardSize; scale?: number; flipped180?: boolean } | undefined;
     if (!data?.cardId) return;
+    holdingCard.current = true;
+    playSfx(SFX.cardHover);
     const selected = useUIStore.getState().selectedCardIds;
     const groupCount = selected.has(data.cardId) && selected.size > 1 ? selected.size : undefined;
     setActiveDrag({ cardId: data.cardId, size: data.size, scale: data.scale, flipped180: data.flipped180, groupCount });
   }, []);
-  const clearActiveDrag = useCallback(() => setActiveDrag(null), []);
+  const clearActiveDrag = useCallback(() => {
+    setActiveDrag(null);
+    if (holdingCard.current) {
+      holdingCard.current = false;
+      playSfx(SFX.cardHover);
+    }
+  }, []);
 
   // Authoritative hover detection: ask the browser what's actually painted
   // at the cursor on every move, rather than relying on per-card
@@ -178,8 +212,14 @@ export function Board() {
   // reflects the real, current stacking/transform state, so it can't lose
   // track of which card is under the pointer even when an enlarged
   // neighbor is covering part of it.
+  //
+  // Moving onto a card also plays a soft card flick: mouse only, not while
+  // a button is held (dragging), and at most one every CARD_HOVER_GAP_MS
+  // so sweeping across a fanned hand doesn't rattle.
   useEffect(() => {
+    preloadSfx(SFX.cardHover);
     let lastId: string | null = null;
+    let lastSound = 0;
     const onMove = (e: PointerEvent) => {
       const el = document.elementFromPoint(e.clientX, e.clientY);
       const cardEl = el instanceof Element ? el.closest('[data-card-id]') : null;
@@ -187,6 +227,11 @@ export function Board() {
       if (id !== lastId) {
         lastId = id;
         useUIStore.getState().setHoveredCard(id);
+        const now = performance.now();
+        if (id && e.pointerType === 'mouse' && e.buttons === 0 && now - lastSound >= CARD_HOVER_GAP_MS) {
+          lastSound = now;
+          playSfx(SFX.cardHover);
+        }
       }
     };
     window.addEventListener('pointermove', onMove);
@@ -394,6 +439,16 @@ export function Board() {
 
     const overId = String(over.id);
     const selected = useUIStore.getState().selectedCardIds;
+    const moving = selected.has(cardId) && selected.size > 1 ? [...selected] : [cardId];
+    // Did the drop put a card into play? The swoosh then stands in for the
+    // release slide (clearActiveDrag runs right after this).
+    const wasInPlay = new Map(moving.map((id) => [id, IN_PLAY.has(state.cards[id]?.zone)]));
+    const swooshIfEnteredPlay = () => {
+      const after = useGameStore.getState().state?.cards;
+      if (!after || !moving.some((id) => !wasInPlay.get(id) && IN_PLAY.has(after[id]?.zone))) return;
+      holdingCard.current = false;
+      playSfx(SFX.enterPlay);
+    };
     if (selected.has(cardId) && selected.size > 1) {
       // Group drag — the grabbed card was part of a multi-select, so every
       // selected card rides along to the same drop target. Attaching (e.g.
@@ -402,10 +457,12 @@ export function Board() {
       // moveOneCard's allowAttach flag).
       selected.forEach((id) => moveOneCard(dispatch, state, activeViewer, id, overId, false));
       useUIStore.getState().clearSelectedCards();
+      swooshIfEnteredPlay();
       return;
     }
 
     moveOneCard(dispatch, state, activeViewer, cardId, overId, true);
+    swooshIfEnteredPlay();
   }, [dispatch]);
 
   const activeCard = activeDrag && state ? state.cards[activeDrag.cardId] : null;

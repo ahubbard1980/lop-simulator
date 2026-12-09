@@ -2,6 +2,7 @@ import { useLayoutEffect, type RefObject } from 'react';
 import { useGameStore } from '../engine/store';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import type { CardInstance } from '../engine/types';
+import { SFX, playSfx, preloadSfx } from '../audio/sfx';
 
 // Playing a card onto the field (or the Leyline row): instead of popping
 // into its slot, the card is picked up where it was let go (or where it sat
@@ -112,13 +113,14 @@ function ensureSubscribed() {
  * is a filter it takes on as it lifts and keeps down to the slot, given as
  * [the same functions at no effect, at full effect] so the two blend;
  * `onLand` replaces the default settle (a squash and a soft gold ring) once
- * the real card is back.
+ * the real card is back; `thump` plays the card-on-the-table sound as it
+ * touches down.
  */
 export function flyCardIn(
   target: HTMLElement,
   from: Source,
   delay: number,
-  opts: { tint?: string; tone?: [string, string]; onLand?: (target: HTMLElement) => void } = {},
+  opts: { tint?: string; tone?: [string, string]; onLand?: (target: HTMLElement) => void; thump?: boolean } = {},
 ) {
   const w = target.offsetWidth;
   const h = target.offsetHeight;
@@ -184,6 +186,7 @@ export function flyCardIn(
     ghost.remove();
     target.style.visibility = '';
     if (!target.isConnected) return;
+    if (opts.thump) playSfx(SFX.cardLand);
     // Settles with a touch of weight, then a soft gold ring (unless the zone
     // has its own — handed the card before the squash, so it measures the
     // card at its real size).
@@ -232,6 +235,7 @@ export function useLandFlights(
   landingFor?: (card: CardInstance) => ((target: HTMLElement) => void) | undefined,
 ) {
   ensureSubscribed();
+  useLayoutEffect(() => preloadSfx(SFX.cardLand), []);
   useLayoutEffect(() => {
     const root = containerRef.current;
     if (!root || sources.size === 0) return;
@@ -242,7 +246,7 @@ export function useLandFlights(
       sources.delete(c.id);
       if (prefersReducedMotion()) return;
       const el = root.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(c.id)}"]`);
-      if (el) flyCardIn(el, from, n++ * 90, { onLand: landingFor?.(c) });
+      if (el) flyCardIn(el, from, n++ * 90, { onLand: landingFor?.(c), thump: true });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cards, containerRef]);

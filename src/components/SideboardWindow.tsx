@@ -7,6 +7,7 @@ import { SIDEBOARD_MAX } from '../deck/validate';
 import { CardView, getCardDims } from './CardView';
 import { ZoneCorners } from './ZoneCorners';
 import { prefersReducedMotion } from './landFlight';
+import { hoverSoundFor } from '../audio/sfx';
 
 // Between games of a match (MatchFlow.tsx): your deck's cards as pictures,
 // the main deck in the bottom two thirds grouped by type and then cost, the
@@ -285,7 +286,7 @@ export function SideboardWindow(props: {
               Sideboard <b>{sideCount}</b>/{SIDEBOARD_MAX}
             </span>
           </div>
-          <button type="button" className="btn-gold btn-ornate sb-submit" onClick={submit} disabled={closing}>
+          <button type="button" className="btn-gold btn-ornate sb-submit" onClick={submit} onPointerOver={hoverSoundFor} disabled={closing}>
             Submit Deck
           </button>
         </header>

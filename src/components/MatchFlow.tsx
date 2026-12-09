@@ -20,6 +20,7 @@ import { useMultiplayerStore } from '../net/multiplayerStore';
 import { restartRoom } from '../net/rooms';
 import { ASCEND_COLORS, ascendKind } from './ascendPalette';
 import { throwDice } from './diceThrow';
+import { SFX, hoverSoundFor, playSfx, preloadSfx } from '../audio/sfx';
 import { prefersReducedMotion } from './landFlight';
 import { LeylineBackdrop } from './LeylineBackdrop';
 import { preloadLeylineBackdrop } from './leylineVideo';
@@ -134,6 +135,11 @@ function InitiativeFlow({ held }: { held: boolean }) {
   const roll = match?.roll;
 
   useEffect(() => {
+    preloadSfx(SFX.diceRoll);
+    preloadSfx(SFX.initiativeOpen);
+  }, []);
+
+  useEffect(() => {
     setPicked(null);
     if (!choosing || catchingUp || !key || held) {
       setReady(false);
@@ -146,11 +152,13 @@ function InitiativeFlow({ held }: { held: boolean }) {
       roll.forEach(([a, b], i) => {
         timers.push(
           window.setTimeout(
-            () =>
+            () => {
+              playSfx(SFX.diceRoll);
               throwDice([
                 { id: `${key}:${i}:p1`, value: a, player: 'p1' },
                 { id: `${key}:${i}:p2`, value: b, player: 'p2' },
-              ]),
+              ]);
+            },
             250 + i * ROUND_MS,
           ),
         );
@@ -161,6 +169,13 @@ function InitiativeFlow({ held }: { held: boolean }) {
     }
     return () => timers.forEach((t) => window.clearTimeout(t));
   }, [choosing, catchingUp, key, roll, held]);
+
+  // The window itself (not the "… is choosing" pill the other seat sees
+  // online) opens with a click.
+  const opensWindow = choosing && ready && !!match && !!players && (match.chooser === viewer || goldfish);
+  useEffect(() => {
+    if (opensWindow) playSfx(SFX.initiativeOpen);
+  }, [opensWindow]);
 
   if (!choosing || !ready || !match || !players) return null;
 
@@ -228,7 +243,7 @@ function InitiativeFlow({ held }: { held: boolean }) {
         <p className="initiative-sub">{sub}</p>
         {!me && <p className="initiative-note">No one sits in that seat in Goldfish — choose for it.</p>}
         <p className="initiative-question">Who takes the Initiative?</p>
-        <div className="initiative-options">
+        <div className="initiative-options" onPointerOver={hoverSoundFor}>
           {options.map((opt, i) => (
             <button
               key={opt.tone}

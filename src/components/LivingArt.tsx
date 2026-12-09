@@ -1,0 +1,1883 @@
+import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import type { CardInstance } from '../engine/types';
+import { startPaintingMotion, type PaintingMotion } from './livingArtGL';
+
+// Living art: an Ascended Nexus Lord's face comes alive. Painted into the
+// art itself (not round the border like LordAura), and only ever things
+// that belong to the painting: its own light glows and breathes, motes
+// drift through the scene and petals or leaves fall — each Lord's own,
+// placed on its painting. Painted things that move — hair in the wind, a
+// wisp of magic rising (`sway`), heat rolling through lava, lightning in
+// a painted sky — aren't drawn over the art at all: they are the
+// painting's own pixels, bent and lit by a WebGL shader (livingArtGL.ts).
+//
+// Positions are percentages of the card face, which the art fills exactly
+// (object-fit: fill), so they land on the same spot of the painting at any
+// size; sizes are in cqw (the overlay is a size container), so everything
+// scales with the card — the board, the hover zoom, the flip's copy.
+// Everything keeps clear of the rules text boxes, takes no pointer events,
+// and is off for reduced motion (except the steady glows).
+
+interface Glow {
+  x: number;
+  y: number;
+  /** Diameter, in % of the card's width. */
+  size: number;
+  color: string;
+  /** Breathing period, seconds. */
+  period: number;
+  delay?: number;
+}
+
+/** A region things spawn in: x/y ranges in % of the card. */
+interface Area {
+  x: [number, number];
+  y: [number, number];
+}
+
+/**
+ * Part of the painting in motion: within `areas` (polygons, in % of the
+ * card), the art's own pixels are pushed about by a noise field. Nothing
+ * moves at `still` (where the hair grows, where the magic leaves the
+ * hand); the motion grows to its full `amount` at `reach` from it.
+ */
+export interface Sway {
+  /**
+   * 'sway': the field drifts back and forth — hair in the wind, its strands
+   * rippling, clouds churning. 'rise': it churns steadily one way (up, unless
+   * `toward` says otherwise) — smoke, magic or flame curling up, currents of
+   * magic running past. 'flow': the painting's own pixels are carried along
+   * `toward`, continuously — a beam pouring out, a stream running — with
+   * `amount` how far they travel each `period`.
+   */
+  motion: 'sway' | 'rise' | 'flow';
+  /** Which way a 'rise' or a 'flow' goes (x, y; default up for a rise, right for a flow). */
+  toward?: [number, number];
+  areas: [number, number][][];
+  /** Where the motion grows from (none: the whole area moves alike). */
+  still?: [number, number];
+  /** In % of the card's width. */
+  reach?: number;
+  /** One loop, in seconds (default 9.5 to sway, 5.5 to rise). */
+  period?: number;
+  /** The strongest push, in % of the card's width. */
+  amount: number;
+  /** The noise's grain across and down (cycles per 1/1000 of the card's width): higher is finer. */
+  grain: [number, number];
+  /** How much of the push is sideways and how much up-and-down (0–1 each). */
+  push: [number, number];
+  /** How softly the areas' edges fade, in % of the card's width. */
+  soften: number;
+  /** Spots inside the areas to hold still (x, y, radius in % of the card's width): painted lights that would smear. */
+  keep?: [number, number, number][];
+}
+
+/**
+ * Lightning in the painted sky: now and then the clouds within `areas`
+ * flash bright — the painting's own clouds lit up, not a light laid over
+ * them.
+ */
+export interface Flash {
+  areas: [number, number][][];
+  soften: number;
+  /**
+   * Light the scene from its own painted lightning (of these colours): the
+   * strike is brightest beside the bolts and fades off over `spread`, instead
+   * of lighting the whole of `areas` alike.
+   */
+  light?: Heat['light'];
+  /** How far the light spreads from the bolts, in % of the card's width. */
+  spread?: number;
+  /** Not lightning but a steady pulse: the light swells and fades every `period` (a heart, a core of power). */
+  pulse?: boolean;
+  /** Seconds between strikes. */
+  period: number;
+  /** How bright the clouds go (1: unlit, 2: twice as bright). */
+  strength: number;
+}
+
+/**
+ * Heat flowing through painted lava or fire (or light through magic): waves
+ * of brightness drift across `areas`, lighting only the painting's own
+ * coloured light — the dark around it stays as it is.
+ */
+export interface Heat {
+  /**
+   * Which colours catch it: fire's reds, oranges and golds (default), frost's
+   * blues, magic's magentas, lightning's bright pinks and whites, or
+   * electricity's bright cyans.
+   */
+  light?: 'fire' | 'frost' | 'magenta' | 'lightning' | 'electric';
+  areas: [number, number][][];
+  soften: number;
+  /** How much brighter the lava gets at a wave's crest (1: not at all). */
+  strength: number;
+  /** One drift back and forth, in seconds. */
+  period: number;
+  /** How fine the waves are (1: broad rolling waves; higher, a quicker shimmer). */
+  grain?: number;
+  /** Run the waves one way (x, y), like current along a bolt, instead of rolling back and forth. */
+  toward?: [number, number];
+}
+
+/** Things that fall and tumble: petals, leaves or snow. */
+interface Fallers {
+  shape: 'petal' | 'leaf' | 'snow';
+  from: Area;
+  count: number;
+  /** The longest fall, in cqw; each piece falls 70–100% of it. */
+  fall: number;
+  /** Sideways drift over the fall, in cqw (a range). */
+  drift: [number, number];
+  /** Width and height, in cqw. */
+  size: [number, number];
+  /** Colour pairs (light, dark), one picked per piece. */
+  colors: [string, string][];
+  /** How long one fall takes, in seconds (a range). */
+  period: [number, number];
+}
+
+/**
+ * Particles breathed out: puffing from `from` along `travel`, scattering
+ * a little, and fading as they go — frost or embers on a breath.
+ */
+interface Jets {
+  from: Area;
+  count: number;
+  /** How far each one travels (x, y in cqw); each goes 75–110% of it. */
+  travel: [number, number];
+  /** Sideways scatter, in cqw (either way). */
+  scatter: number;
+  /** Diameter range, in cqw. */
+  size: [number, number];
+  colors: string[];
+  /** One puff's life, in seconds (a range). */
+  period: [number, number];
+}
+
+interface LivingArtSpec {
+  glows: Glow[];
+  sway?: Sway[];
+  flash?: Flash;
+  heat?: Heat;
+  motes?: { areas: { area: Area; count: number; rise: number; wander: number }[]; colors: string[] };
+  fallers?: Fallers[];
+  jets?: Jets[];
+  /** A sheen of light sweeping across the card now and then. */
+  sheen?: string;
+}
+
+/** Autumn leaf colours: (light, dark) pairs. */
+const AUTUMN: [string, string][] = [
+  ['#ffc56b', '#d9480f'],
+  ['#ffdd8a', '#e8590c'],
+  ['#ff9466', '#b3261e'],
+  ['#f7c948', '#c2410c'],
+];
+
+/** Each Lord's living art on its Ascended side, keyed by the start of its name. */
+const SPECS: Record<string, LivingArtSpec> = {
+  // Elowen, Verdant Mother: the green-gold wisp of magic rising from her
+  // raised hand flows upward, curling as it goes, and glows and breathes
+  // with her palm; the four orange motes painted round her pulse; fireflies
+  // drift up through the forest and the canopy above the rules; petals
+  // fall from her crown.
+  Elowen: {
+    glows: [
+      // Her palm and fingertips, and the wisp above them.
+      { x: 41, y: 28.5, size: 30, color: 'rgba(255, 228, 120, 0.85)', period: 4.2 },
+      { x: 42.5, y: 20, size: 38, color: 'rgba(170, 240, 110, 0.6)', period: 5.6, delay: 1.3 },
+      // The motes painted into the scene.
+      { x: 34, y: 14.2, size: 11, color: 'rgba(255, 175, 60, 1)', period: 2.7 },
+      { x: 51.7, y: 18, size: 11, color: 'rgba(255, 175, 60, 1)', period: 3.3, delay: 0.8 },
+      { x: 36.2, y: 27.9, size: 11, color: 'rgba(255, 175, 60, 1)', period: 3.9, delay: 1.9 },
+      { x: 29.5, y: 36, size: 11, color: 'rgba(255, 175, 60, 1)', period: 4.6, delay: 0.4 },
+    ],
+    sway: [
+      {
+        motion: 'rise',
+        areas: [
+          // The green tendrils and the gold ribbon, from above her fingertips
+          // up to under the name frame — kept off the rules box's left edge.
+          [
+            [39, 15],
+            [44, 14.9],
+            [48, 15.4],
+            [48.6, 19],
+            [47.6, 22],
+            [45.5, 22.8],
+            [43.6, 23.6],
+            [43.2, 27],
+            [42.8, 29.2],
+            [41, 29.4],
+            [38.6, 29.4],
+            [36.4, 26],
+            [36.6, 21],
+            [37.8, 17],
+          ],
+          // The fainter green arc looping behind it, above the rules box.
+          [
+            [48.5, 15.3],
+            [53, 15.1],
+            [56.5, 16.3],
+            [57, 19.5],
+            [55, 22],
+            [50.5, 22.2],
+            [48.6, 20.5],
+          ],
+        ],
+        still: [41, 30],
+        reach: 11,
+        amount: 2.4,
+        // Broad curls, so each bend reads even at board size.
+        grain: [0.0105, 0.005],
+        push: [0.9, 0.45],
+        soften: 0.6,
+        // The orange mote painted in the loop (wide, or the pixels round it
+        // would pull copies of it in), and the swirl's eye — a vortex turns
+        // round a still centre.
+        keep: [
+          [51.7, 18, 4.2],
+          [39.6, 22.4, 2],
+        ],
+      },
+    ],
+    motes: {
+      areas: [
+        // The forest round her, left of the rules.
+        { area: { x: [7, 37], y: [34, 70] }, count: 15, rise: 14, wander: 5 },
+        { area: { x: [8, 35], y: [14, 32] }, count: 6, rise: 6, wander: 4 },
+        // The canopy strip between the name and the rules.
+        { area: { x: [48, 86], y: [15, 20.5] }, count: 7, rise: 2.5, wander: 6 },
+      ],
+      colors: ['#ffc061', '#ffd98a', '#f7a640', '#e9f59a'],
+    },
+    fallers: [
+      {
+        shape: 'petal',
+        from: { x: [6, 27], y: [16.5, 20.5] },
+        count: 8,
+        fall: 44,
+        drift: [-4, 6],
+        size: [2.7, 1.8],
+        colors: [['#ffd3de', '#f07ea2']],
+        period: [9, 14],
+      },
+    ],
+    sheen: 'rgba(255, 246, 205, 0.5)',
+  },
+
+  // Fraela, Weaver of Harmony: an autumn spirit woven of roots. Her long
+  // orange hair stirs in the wind; the warm sky behind her head, her crown
+  // of branches and berries and the leaf at her chest glow and breathe;
+  // autumn leaves tumble down the sky and past her, golden dust hangs in
+  // the air, and an amber sheen sweeps across.
+  Fraela: {
+    glows: [
+      // The warm sky behind her head.
+      { x: 40, y: 17, size: 50, color: 'rgba(255, 214, 140, 0.5)', period: 6.2 },
+      // Her crown, and the leaf at her chest.
+      { x: 31, y: 20.5, size: 17, color: 'rgba(255, 160, 70, 0.8)', period: 3.4, delay: 0.6 },
+      { x: 33, y: 32, size: 13, color: 'rgba(200, 235, 110, 0.75)', period: 4.4, delay: 1.5 },
+    ],
+    sway: [
+      {
+        motion: 'sway',
+        areas: [
+          // Over her left shoulder, out to the card's edge.
+          [
+            [27.5, 24],
+            [22, 25.5],
+            [14, 26.5],
+            [7, 28],
+            [4.6, 31],
+            [5, 35.5],
+            [9, 38],
+            [16, 37.5],
+            [21, 35.5],
+            [24.5, 31.5],
+            [27, 28.5],
+          ],
+          // Streaming out to her right, above the rules box (kept off its frame).
+          [
+            [33, 24],
+            [40, 24.8],
+            [48, 26],
+            [56, 25.6],
+            [62, 26],
+            [66, 28],
+            [63.5, 29.6],
+            [55, 29.8],
+            [46, 29.8],
+            [43.5, 31.5],
+            [43, 36],
+            [39.5, 36.5],
+            [37, 31],
+            [33.5, 28.5],
+          ],
+        ],
+        still: [30, 22],
+        reach: 34,
+        amount: 2.4,
+        // Ripples finer along the strands (across) than over them (down).
+        grain: [0.011, 0.0045],
+        push: [0.35, 1],
+        soften: 1.2,
+      },
+    ],
+    motes: {
+      areas: [
+        // Golden dust in the sky above the rules, and round her.
+        { area: { x: [6, 88], y: [14, 29] }, count: 12, rise: 3, wander: 6 },
+        { area: { x: [8, 37], y: [34, 72] }, count: 8, rise: 10, wander: 4 },
+      ],
+      colors: ['#ffd27a', '#ffb347', '#fff0b8', '#ff9a4d'],
+    },
+    fallers: [
+      // Down the sky and past her, left of the rules.
+      {
+        shape: 'leaf',
+        from: { x: [5, 34], y: [13.5, 19] },
+        count: 9,
+        fall: 70,
+        drift: [-6, 3],
+        size: [3.6, 2.4],
+        colors: AUTUMN,
+        period: [10, 15],
+      },
+      // Across the sky above the rules, blown leftward, gone before the rules box.
+      {
+        shape: 'leaf',
+        from: { x: [50, 88], y: [12.5, 15] },
+        count: 6,
+        fall: 19,
+        drift: [-14, -5],
+        size: [3.4, 2.2],
+        colors: AUTUMN,
+        period: [7, 10],
+      },
+    ],
+    sheen: 'rgba(255, 222, 170, 0.45)',
+  },
+
+  // Ragnar, the Highfang: a war-chief raging in a winter storm. The storm
+  // clouds behind his raised axes churn, and now and then lightning lights
+  // them from within; the fires burning behind him flicker and send embers
+  // up; snow drives down across the scene.
+  Ragnar: {
+    glows: [
+      // The fires behind him, flickering.
+      { x: 10, y: 51, size: 15, color: 'rgba(255, 118, 40, 0.75)', period: 1.3 },
+      { x: 41, y: 50, size: 11, color: 'rgba(255, 118, 40, 0.7)', period: 1.1, delay: 0.4 },
+    ],
+    sway: [
+      // The storm clouds: between his axes, and over the rules box (clear of
+      // the vine frame's hanging leaves).
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [21, 15.4],
+            [41, 15.4],
+            [42, 18],
+            [41.5, 22.5],
+            [44, 26],
+            [42.5, 28],
+            [36, 27.5],
+            [31, 27],
+            [26, 27.5],
+            [21, 28],
+            [16.5, 27.5],
+            [15.8, 24.5],
+            [18, 21.5],
+            [21, 19],
+          ],
+          [
+            [61, 15.6],
+            [89.5, 15.6],
+            [89.5, 28.6],
+            [62.5, 28.6],
+            [61, 24],
+          ],
+        ],
+        period: 13,
+        amount: 1.6,
+        grain: [0.006, 0.0045],
+        push: [1, 0.6],
+        soften: 1.2,
+      },
+      // The fires, licking upward.
+      {
+        motion: 'rise',
+        areas: [
+          [
+            [7.6, 47.6],
+            [10, 46.6],
+            [12.8, 47.6],
+            [13.2, 50.5],
+            [12.6, 54.5],
+            [9.5, 55.6],
+            [7.6, 54],
+          ],
+          [
+            [38.6, 47.6],
+            [42, 46.7],
+            [43.6, 47.6],
+            [43.6, 51.8],
+            [40.5, 52.8],
+            [38.6, 51.4],
+          ],
+        ],
+        period: 1.8,
+        amount: 0.8,
+        grain: [0.03, 0.014],
+        push: [0.6, 1],
+        soften: 0.6,
+      },
+    ],
+    flash: {
+      areas: [
+        [
+          [21, 15.6],
+          [41, 15.6],
+          [42, 18],
+          [41.5, 22.5],
+          [44, 26],
+          [42.5, 28],
+          [36, 27.5],
+          [31, 27],
+          [26, 27.5],
+          [21, 28],
+          [16.5, 27.5],
+          [15.8, 24.5],
+          [18, 21.5],
+          [21, 19],
+        ],
+        [
+          [60, 15.6],
+          [89.5, 15.6],
+          [89.5, 28.6],
+          [60.5, 28.8],
+          [59.5, 23],
+        ],
+      ],
+      soften: 1.2,
+      period: 11,
+      strength: 1.9,
+    },
+    motes: {
+      areas: [
+        // Embers rising off the fires (kept left of the rules box).
+        { area: { x: [6.5, 13.5], y: [44, 53] }, count: 8, rise: 22, wander: 4 },
+        { area: { x: [37.5, 42], y: [44, 50] }, count: 4, rise: 14, wander: 2 },
+      ],
+      colors: ['#ffb347', '#ff7a2e', '#ffd27a', '#ff5a1f'],
+    },
+    fallers: [
+      // Snow driving down across him, left of the rules.
+      {
+        shape: 'snow',
+        from: { x: [6, 44], y: [13, 40] },
+        count: 24,
+        fall: 44,
+        drift: [-7, -1],
+        size: [1.1, 1.1],
+        colors: [['#f6f9ff', '#f6f9ff']],
+        period: [6, 10],
+      },
+      // And through the sky above the rules box, gone before it.
+      {
+        shape: 'snow',
+        from: { x: [56, 90], y: [13, 16] },
+        count: 9,
+        fall: 17,
+        drift: [-6, -2],
+        size: [1, 1],
+        colors: [['#f6f9ff', '#f6f9ff']],
+        period: [3.5, 5.5],
+      },
+    ],
+  },
+
+  // Vekk, the Infinite Coil: a coiled horror in a sea of molten rock. His
+  // dark coils writhe about his still head, his seven eyes burn and pulse,
+  // waves of heat roll through the lava, the flames behind him lick upward,
+  // and embers drift up off it all.
+  Vekk: {
+    glows: [
+      // His eyes: the great one in the middle, three either side.
+      { x: 30, y: 27.7, size: 5.5, color: 'rgba(255, 40, 60, 0.95)', period: 2.4 },
+      { x: 26.6, y: 28.1, size: 4, color: 'rgba(255, 40, 60, 0.9)', period: 2.9, delay: 0.5 },
+      { x: 24.6, y: 29.5, size: 3.6, color: 'rgba(255, 40, 60, 0.85)', period: 3.3, delay: 1.2 },
+      { x: 27.5, y: 31, size: 3.6, color: 'rgba(255, 40, 60, 0.85)', period: 2.7, delay: 1.8 },
+      { x: 33.3, y: 28.2, size: 4, color: 'rgba(255, 40, 60, 0.9)', period: 3.1, delay: 0.9 },
+      { x: 34.6, y: 29.5, size: 3.6, color: 'rgba(255, 40, 60, 0.85)', period: 2.6, delay: 2.1 },
+      { x: 32.3, y: 31, size: 3.6, color: 'rgba(255, 40, 60, 0.85)', period: 3.5, delay: 0.3 },
+    ],
+    sway: [
+      // His coils, writhing — his head held still, the coils further out
+      // moving most. Kept well inside the frame, the rules boxes and the
+      // stat circles: the push reaches past an area's edge.
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [7.6, 15.3],
+            [90.4, 15.3],
+            [90.4, 24.6],
+            [46.5, 24.8],
+            [44, 27],
+            [44, 80.4],
+            [25, 80.4],
+            [24.5, 70.5],
+            [7.6, 68.8],
+          ],
+        ],
+        still: [28.5, 31],
+        reach: 30,
+        period: 12,
+        amount: 1.8,
+        grain: [0.008, 0.007],
+        push: [0.8, 0.8],
+        soften: 1.2,
+        keep: [[28.5, 31, 8]],
+      },
+      // The flames behind him, top right, licking upward.
+      {
+        motion: 'rise',
+        areas: [
+          [
+            [56, 14.2],
+            [91.6, 14.2],
+            [91.6, 25.2],
+            [57, 25.6],
+          ],
+        ],
+        period: 2.6,
+        amount: 0.9,
+        grain: [0.022, 0.011],
+        push: [0.55, 1],
+        soften: 0.7,
+      },
+    ],
+    heat: {
+      areas: [
+        [
+          [5.8, 13.9],
+          [92, 13.9],
+          [92, 25.6],
+          [46.5, 26.2],
+          [45.4, 29],
+          [45.4, 82],
+          [23.5, 82],
+          [23, 72.5],
+          [5.8, 70.5],
+        ],
+      ],
+      soften: 1,
+      strength: 1.55,
+      period: 9,
+    },
+    motes: {
+      areas: [
+        // Embers off the lava round him, and off the flames above the rules.
+        { area: { x: [7, 43], y: [38, 80] }, count: 14, rise: 12, wander: 4 },
+        { area: { x: [56, 90], y: [17, 25] }, count: 8, rise: 6, wander: 4 },
+      ],
+      colors: ['#ff8a2a', '#ff6a1a', '#ffa040', '#ff4a14'],
+    },
+  },
+
+  // ---- Arcane ---------------------------------------------------------------
+
+  // Aelorian, Silverdawn Marshall: a knight on a snowy mountainside. His
+  // great blue cloak billows in the mountain wind — hung from his shoulders,
+  // its folds and pale lining swinging most toward the hem, his armour and
+  // shield holding still; cold light runs through the crystal in his
+  // shield, his helm's crest and the runes on his chest (their own painted
+  // glow, nothing laid over them); snow drifts down.
+  Aelorian: {
+    glows: [],
+    sway: [
+      {
+        motion: 'sway',
+        areas: [
+          // Falling between his legs, under the chainmail, to the hem
+          // (clear of his greaves and the stat circles).
+          [
+            [14, 56.5],
+            [17, 56],
+            [24.5, 56],
+            [27, 53],
+            [29, 55],
+            [29.2, 60],
+            [28.2, 65],
+            [28.6, 70.5],
+            [26, 72.5],
+            [22.5, 70],
+            [16, 68.8],
+            [13.2, 67],
+            [13, 61],
+          ],
+          // The fold down his left side, by the frame.
+          [
+            [7.6, 38],
+            [10.5, 37.5],
+            [11.5, 42],
+            [10, 47],
+            [9.5, 55],
+            [7.6, 55],
+          ],
+        ],
+        still: [20, 38],
+        reach: 32,
+        period: 6,
+        amount: 2.6,
+        // Broad, slow billows.
+        grain: [0.007, 0.005],
+        push: [1, 0.4],
+        soften: 1,
+      },
+    ],
+    // Cold light running up through the crystal, the crest and the runes:
+    // over his whole figure, but only their bright, glowing blue catches it.
+    heat: {
+      light: 'electric',
+      toward: [0.2, -1],
+      areas: [
+        [
+          [9, 16.5],
+          [30, 16.5],
+          [30, 29],
+          [47, 29],
+          [47, 49],
+          [9, 49],
+        ],
+      ],
+      soften: 0.8,
+      strength: 1.8,
+      period: 3,
+      grain: 1.8,
+    },
+    fallers: [
+      {
+        shape: 'snow',
+        from: { x: [9, 44], y: [14, 40] },
+        count: 18,
+        fall: 36,
+        drift: [-5, -1],
+        size: [1, 1],
+        colors: [['#f6f9ff', '#f6f9ff']],
+        period: [7, 11],
+      },
+      {
+        shape: 'snow',
+        from: { x: [52, 90], y: [14, 17] },
+        count: 7,
+        fall: 14,
+        drift: [-5, -2],
+        size: [0.9, 0.9],
+        colors: [['#f6f9ff', '#f6f9ff']],
+        period: [3.5, 5],
+      },
+    ],
+    sheen: 'rgba(200, 230, 255, 0.4)',
+  },
+
+  // Lorian, Codex Savant: an old archmage in a sea of arcane currents. The
+  // currents pour out round his reaching hand — rising past it and curling
+  // over, sweeping up and right across the top, running out beneath his
+  // fingers — each carried continuously along its own course; light runs
+  // along their bright streaks and the runes on his face; his eyes burn;
+  // sparks drift.
+  Lorian: {
+    glows: [
+      { x: 15.3, y: 26.3, size: 3.4, color: 'rgba(130, 220, 255, 0.95)', period: 3.2 },
+      { x: 23.3, y: 26.2, size: 3.4, color: 'rgba(130, 220, 255, 0.95)', period: 3.2, delay: 0.4 },
+    ],
+    sway: [
+      // Rising past the left of his hand (his fingers held still).
+      {
+        motion: 'flow',
+        toward: [0.35, -1],
+        areas: [
+          [
+            [41, 24],
+            [47, 22],
+            [50.5, 23.5],
+            [50, 27],
+            [48.5, 31.5],
+            [44, 32],
+            [40, 31],
+            [39.5, 27],
+          ],
+        ],
+        period: 2.4,
+        amount: 4.6,
+        grain: [0, 0],
+        push: [1, 1],
+        soften: 0.8,
+        keep: [
+          [53.5, 31, 2.6],
+          [55.5, 29, 2.4],
+        ],
+      },
+      // Sweeping right and up across the top, to the corner (clear of the
+      // frame's jewel above, and of his hair).
+      {
+        motion: 'flow',
+        toward: [1, -0.3],
+        areas: [
+          [
+            [34, 17.5],
+            [44, 17.5],
+            [46, 19.6],
+            [53, 19.6],
+            [55, 17.5],
+            [92, 17.5],
+            [92, 22],
+            [80, 24],
+            [66, 24.5],
+            [56, 25],
+            [51, 23.5],
+            [44, 22.5],
+            [36, 22],
+          ],
+        ],
+        period: 2.4,
+        amount: 5,
+        grain: [0, 0],
+        push: [1, 1],
+        soften: 0.8,
+      },
+      // Running out beneath his fingers, then turning up at the right.
+      {
+        motion: 'flow',
+        toward: [1, -0.15],
+        areas: [
+          [
+            [64, 26],
+            [80, 25],
+            [92, 23],
+            [92, 31],
+            [75, 31.2],
+            [64, 31.2],
+          ],
+        ],
+        period: 2.4,
+        amount: 4.6,
+        grain: [0, 0],
+        push: [1, 1],
+        soften: 0.8,
+        keep: [[61.5, 29.5, 2.4]],
+      },
+    ],
+    // Light running out along the currents' bright streaks and the runes on
+    // his face: over all of them, but only the pale, glowing blues catch it.
+    heat: {
+      light: 'electric',
+      toward: [1, -0.3],
+      areas: [
+        [
+          [34, 17.5],
+          [44, 17.5],
+          [45, 19.6],
+          [54, 19.6],
+          [55, 17.5],
+          [92, 17.5],
+          [92, 31.5],
+          [39, 32],
+          [34, 23],
+        ],
+        [
+          [13, 20],
+          [28, 20],
+          [28, 30],
+          [13, 30],
+        ],
+      ],
+      soften: 0.8,
+      strength: 1.8,
+      period: 3,
+      grain: 1.6,
+    },
+    motes: {
+      areas: [{ area: { x: [36, 88], y: [19, 29] }, count: 9, rise: 3, wander: 6 }],
+      colors: ['#9be7ff', '#d6f4ff', '#6fc3ff', '#b9a8ff'],
+    },
+    sheen: 'rgba(190, 225, 255, 0.4)',
+  },
+
+  // Seralyth, Mirror of Frost: a crystal dragon breathing frost over a
+  // winter night. A cold light pulses in its chest, shining out through its
+  // own scales; its breath streams out of its jaws, waving as it goes, and on between the rules,
+  // and snow and shards of ice puff out with it.
+  Seralyth: {
+    glows: [],
+    sway: [
+      // The breath leaving its jaws (still at the mouth), down to the rules.
+      {
+        motion: 'flow',
+        toward: [1, 0.75],
+        areas: [
+          [
+            [42.8, 30.2],
+            [45.5, 30.6],
+            [47.3, 31.8],
+            [47.3, 36],
+            [45.5, 35],
+            [43.4, 32.6],
+          ],
+        ],
+        still: [42.3, 30.8],
+        reach: 3,
+        period: 1.1,
+        amount: 2.6,
+        grain: [0, 0],
+        push: [1, 1],
+        soften: 0.5,
+      },
+      // The breath waving back and forth as it pours (held at the jaws; the
+      // strip between the rules is too narrow to wave without pulling in
+      // their silver edges, so it only streams).
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [42.8, 29.8],
+            [46, 30],
+            [47.6, 31.4],
+            [47.6, 37],
+            [45.2, 36.4],
+            [43.2, 33.4],
+          ],
+        ],
+        still: [42.3, 30.8],
+        reach: 3.5,
+        period: 2.4,
+        amount: 2,
+        // One broad wave across the whole stream.
+        grain: [0.006, 0.008],
+        push: [0.4, 1],
+        soften: 0.5,
+      },
+      // And streaming on between the two rules boxes.
+      {
+        motion: 'flow',
+        toward: [1, 0.08],
+        areas: [
+          [
+            [49.6, 42.5],
+            [72, 42.5],
+            [72, 44.8],
+            [49.6, 44.8],
+          ],
+        ],
+        period: 1.4,
+        amount: 2.4,
+        grain: [0, 0],
+        push: [1, 1],
+        soften: 0.4,
+      },
+    ],
+    // The cold light in its chest, swelling and fading through its scales.
+    flash: {
+      pulse: true,
+      // The pale scales of his breast, below and right of the forearm
+      // folded across it (the arm itself stays unlit).
+      areas: [
+        [
+          [26.6, 40.6],
+          [29.6, 39.9],
+          [31.6, 39],
+          [33, 39.4],
+          [33.2, 41.6],
+          [31.2, 43],
+          [28.6, 43.4],
+          [26.8, 42.6],
+        ],
+      ],
+      soften: 0.9,
+      period: 3.2,
+      strength: 1.5,
+    },
+    jets: [
+      // Puffing out of its jaws, gone before the rules.
+      {
+        from: { x: [42.6, 43.6], y: [30.5, 31.5] },
+        count: 10,
+        travel: [3.8, 2.8],
+        scatter: 0.8,
+        size: [0.5, 1.1],
+        colors: ['#dff4ff', '#bfe6ff', '#e8e4ff', '#a9d8ff'],
+        period: [1.1, 1.7],
+      },
+      // Carried on with the breath between the rules boxes.
+      {
+        from: { x: [49.6, 52], y: [42.8, 44.4] },
+        count: 8,
+        travel: [16, 0.4],
+        scatter: 0.4,
+        size: [0.5, 1],
+        colors: ['#dff4ff', '#bfe6ff', '#e8e4ff', '#a9d8ff'],
+        period: [2, 3],
+      },
+    ],
+  },
+
+  // ---- Chaos ----------------------------------------------------------------
+
+  // Drazhul, Scourge of Drakenmarch: a dragon breathing chaos lightning. The
+  // beam pours out of its jaws in one continuous stream (its own painted
+  // pixels carried outward, following the beam's curve), current runs out
+  // along every bolt, each strike lights the sky from the bolts themselves —
+  // brightest beside them, fading off with no edge — its eye burns, and
+  // sparks scatter.
+  Drazhul: {
+    glows: [{ x: 44.4, y: 17.4, size: 3, color: 'rgba(255, 110, 200, 0.95)', period: 2.6 }],
+    sway: [
+      // The beam leaving its jaws, nearly level (still at the mouth, so the
+      // stream pours out of it), clear of its raised claw below.
+      {
+        motion: 'flow',
+        toward: [1, 0.2],
+        areas: [
+          [
+            [50, 21.5],
+            [60, 21.5],
+            [70, 23],
+            [72, 25.5],
+            [71, 29.5],
+            [63, 28.5],
+            [56, 27.5],
+            [50, 27.5],
+          ],
+        ],
+        still: [48.5, 24.5],
+        reach: 9,
+        period: 1,
+        amount: 2.4,
+        grain: [0, 0],
+        push: [1, 1],
+        soften: 1.2,
+        keep: [[64, 33.5, 4]],
+      },
+      // And on toward the corner, angling down, above its wing.
+      {
+        motion: 'flow',
+        toward: [1, 0.6],
+        areas: [
+          [
+            [68, 23],
+            [76, 25],
+            [86, 29.5],
+            [90, 32],
+            [90, 36.5],
+            [84, 36],
+            [76, 33],
+            [68, 30],
+          ],
+        ],
+        period: 1,
+        amount: 2.4,
+        grain: [0, 0],
+        push: [1, 1],
+        soften: 1.2,
+      },
+    ],
+    // Current running out along the bolts: the whole open scene, but only
+    // the painted lightning catches it.
+    heat: {
+      light: 'lightning',
+      toward: [1, 0.4],
+      areas: [
+        [
+          [7.6, 17.5],
+          [38, 17.5],
+          [40, 19.5],
+          [60, 19.5],
+          [62, 17.5],
+          [91.5, 17.5],
+          [91.5, 41.5],
+          [45.5, 41.5],
+          [45.5, 81.5],
+          [27, 81.5],
+          [27, 72],
+          [7.6, 72],
+        ],
+      ],
+      soften: 1.2,
+      strength: 1.8,
+      period: 1.2,
+      grain: 2.5,
+    },
+    // Each strike lights the sky from the bolts outward.
+    flash: {
+      light: 'lightning',
+      spread: 12,
+      areas: [
+        [
+          [6, 17.5],
+          [38, 17.5],
+          [40, 19.5],
+          [60, 19.5],
+          [62, 17.5],
+          [92.5, 17.5],
+          [92.5, 42.3],
+          [46.5, 42.3],
+          [46.5, 82],
+          [26, 82],
+          [26, 72.5],
+          [6, 72.5],
+        ],
+      ],
+      soften: 0.6,
+      period: 7,
+      strength: 1.6,
+    },
+    motes: {
+      areas: [{ area: { x: [55, 90], y: [21, 38] }, count: 8, rise: 4, wander: 6 }],
+      colors: ['#ff8ad8', '#ffc2ec', '#ff5cc0', '#e9a0ff'],
+    },
+  },
+
+  // Xalith, the Shattered Mind: a storm of a mind in a body of roots. Violet
+  // smoke curls up out of his crown, his branches stir against the burning
+  // sky, the magic in his hand sways back and forth, current crackles
+  // through the starburst in his chest and the arcs round his hand (only the
+  // painted electricity — nothing laid over it), and sparks fly.
+  Xalith: {
+    glows: [],
+    sway: [
+      // The smoke, rising from his crown.
+      {
+        motion: 'rise',
+        areas: [
+          [
+            [27, 16.5],
+            [39, 16.5],
+            [38, 22],
+            [35, 27],
+            [31, 29],
+            [28, 26],
+            [27, 21],
+          ],
+        ],
+        still: [31, 30],
+        reach: 12,
+        period: 4.5,
+        amount: 1.5,
+        grain: [0.012, 0.006],
+        push: [0.8, 0.5],
+        soften: 0.8,
+      },
+      // The branches of his crown, stirring.
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [7.6, 16.5],
+            [46, 16.5],
+            [46, 26],
+            [40, 30],
+            [36, 33],
+            [24, 33],
+            [18, 30],
+            [7.6, 31],
+          ],
+        ],
+        still: [30, 32],
+        reach: 20,
+        period: 11,
+        amount: 1.1,
+        grain: [0.008, 0.008],
+        push: [1, 0.5],
+        soften: 1,
+      },
+      // The arcs of lightning round his hand, swaying back and forth from
+      // his palm (his fingers held still; clear of the frame).
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [6.2, 40],
+            [12, 40],
+            [16, 48],
+            [17, 55],
+            [13, 58],
+            [6.2, 58],
+          ],
+        ],
+        still: [9.4, 53],
+        reach: 7,
+        period: 3.5,
+        amount: 1.3,
+        grain: [0.012, 0.01],
+        push: [1, 0.6],
+        soften: 0.8,
+        keep: [[9.4, 55.5, 2.6]],
+      },
+    ],
+    // Current crackling through him: his whole figure, but only the painted
+    // electricity catches it.
+    heat: {
+      light: 'electric',
+      areas: [
+        [
+          [6.2, 30],
+          [46, 30],
+          [46, 80],
+          [26, 80],
+          [26, 72],
+          [6.2, 72],
+        ],
+      ],
+      soften: 0.8,
+      strength: 1.7,
+      period: 1.6,
+      grain: 3,
+    },
+    motes: {
+      areas: [
+        { area: { x: [7, 14], y: [47, 57] }, count: 5, rise: 5, wander: 3 },
+        { area: { x: [27, 37], y: [19, 26] }, count: 5, rise: 3, wander: 3 },
+      ],
+      colors: ['#8fe3ff', '#c9a8ff', '#e0f6ff', '#b07cff'],
+    },
+  },
+
+  // ---- Corruption -----------------------------------------------------------
+
+  // Khaz, Warlord of Bone: a bone-lord before a burning city. The fires
+  // behind him lick upward and their heat rolls across the sky, the eyes of
+  // every skull glow, his cape and hair stream and his torn tabard sways
+  // (his bone armour holding still), and embers rise.
+  Khaz: {
+    glows: [
+      // His own eyes, and the skulls on his pauldron, his axe and his chest.
+      { x: 31.3, y: 25.9, size: 2.6, color: 'rgba(255, 60, 30, 0.9)', period: 2.4 },
+      { x: 33.8, y: 25.9, size: 2.6, color: 'rgba(255, 60, 30, 0.9)', period: 2.4, delay: 0.2 },
+      { x: 11.7, y: 26.8, size: 2.4, color: 'rgba(255, 60, 30, 0.85)', period: 3.1, delay: 1 },
+      { x: 14.6, y: 27.6, size: 2.4, color: 'rgba(255, 60, 30, 0.85)', period: 3.1, delay: 1.2 },
+      { x: 58.8, y: 26.3, size: 2.4, color: 'rgba(255, 60, 30, 0.85)', period: 2.8, delay: 0.6 },
+      { x: 61.4, y: 27.2, size: 2.4, color: 'rgba(255, 60, 30, 0.85)', period: 2.8, delay: 0.8 },
+      { x: 32, y: 34.9, size: 2.2, color: 'rgba(255, 60, 30, 0.8)', period: 3.4, delay: 1.6 },
+      { x: 33.9, y: 34.9, size: 2.2, color: 'rgba(255, 60, 30, 0.8)', period: 3.4, delay: 1.8 },
+    ],
+    sway: [
+      // The burning city's flames, top right.
+      {
+        motion: 'rise',
+        areas: [
+          [
+            [72, 17],
+            [92, 16.5],
+            [92, 31],
+            [74, 31],
+          ],
+        ],
+        period: 2,
+        amount: 0.8,
+        grain: [0.03, 0.014],
+        push: [0.6, 1],
+        soften: 0.6,
+      },
+      // His cape billowing above his shoulders (top left) and his hair
+      // streaming out right of his head against the fire — growing from
+      // his head, which holds still. Kept above his skull pauldron: its
+      // horn curl stays out, and its two bone spikes rising into the cape
+      // are held still.
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [7, 16],
+            [20, 15.6],
+            [21.5, 17.5],
+            [21, 19.8],
+            [18, 20.4],
+            [16, 22.8],
+            [11.5, 23.5],
+            [7, 23.5],
+          ],
+          [
+            [38, 23],
+            [43, 21.5],
+            [45.5, 24],
+            [45.5, 30],
+            [42, 32],
+            [38, 30],
+          ],
+        ],
+        still: [30, 24],
+        reach: 18,
+        period: 9,
+        amount: 1.4,
+        grain: [0.01, 0.007],
+        push: [0.7, 0.8],
+        soften: 0.8,
+        keep: [
+          [14.2, 19.2, 2.8],
+          [13.8, 21.8, 2.8],
+          [13.2, 24.2, 2.8],
+        ],
+      },
+      // The torn tabard hanging from the skull at his belt, its tattered
+      // strips swaying (held at the belt; clear of the skulls on his knees).
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [28, 48.5],
+            [38.5, 48.5],
+            [38.5, 58],
+            [37.5, 68],
+            [33, 70],
+            [27.5, 68],
+            [26.5, 58],
+          ],
+        ],
+        still: [33.5, 46],
+        reach: 22,
+        period: 7,
+        amount: 1.4,
+        grain: [0.009, 0.006],
+        push: [1, 0.3],
+        soften: 0.8,
+      },
+    ],
+    heat: {
+      areas: [
+        // The burning sky right of him (well clear of the frame's red jewel).
+        [
+          [38, 16],
+          [44, 16],
+          [45, 17.5],
+          [55, 17.5],
+          [56, 16],
+          [92, 16],
+          [92, 31],
+          [38, 31],
+        ],
+      ],
+      soften: 0.8,
+      strength: 1.35,
+      period: 8,
+    },
+    motes: {
+      areas: [
+        { area: { x: [40, 92], y: [22, 31] }, count: 12, rise: 6, wander: 5 },
+        { area: { x: [8, 44], y: [40, 68] }, count: 8, rise: 10, wander: 4 },
+      ],
+      colors: ['#ffb347', '#ff7a2e', '#ffd27a', '#ff5a1f'],
+    },
+  },
+
+  // Mirexa, Veil Regent: a vampire queen under a blood moon. Her white hair
+  // streams in the wind, the blood moon pulses, the tendrils of blood beside
+  // her curl and glisten, and the skull at her feet watches.
+  Mirexa: {
+    glows: [{ x: 33.3, y: 76.3, size: 3, color: 'rgba(255, 40, 40, 0.95)', period: 2.5 }],
+    sway: [
+      // Her hair.
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [9, 17],
+            [16, 15.6],
+            [26, 15.6],
+            [34, 16],
+            [38, 18.5],
+            [36, 21],
+            [33, 24],
+            [31, 29],
+            [26, 29],
+            [20, 26],
+            [13, 24],
+            [9, 22],
+          ],
+        ],
+        still: [36, 23],
+        reach: 22,
+        amount: 1.8,
+        grain: [0.011, 0.0045],
+        push: [0.4, 1],
+        soften: 1,
+      },
+      // The tendrils of blood, curling.
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [61, 20],
+            [72, 17],
+            [80, 18],
+            [80, 34],
+            [74, 34.5],
+            [65, 34],
+            [61, 30],
+          ],
+        ],
+        period: 7,
+        amount: 1.3,
+        grain: [0.012, 0.008],
+        push: [0.8, 0.6],
+        soften: 0.8,
+      },
+    ],
+    heat: {
+      areas: [
+        // The moon, and the tendrils.
+        [
+          [45, 15.6],
+          [60, 15.6],
+          [60, 23.5],
+          [45, 23.5],
+        ],
+        [
+          [61, 18],
+          [81, 17],
+          [81, 35],
+          [61, 35],
+        ],
+      ],
+      soften: 0.8,
+      strength: 1.45,
+      period: 6,
+    },
+    motes: {
+      areas: [{ area: { x: [60, 82], y: [21, 33] }, count: 6, rise: 4, wander: 4 }],
+      colors: ['#ff4a4a', '#c81e2a', '#ff7a6a'],
+    },
+    sheen: 'rgba(255, 200, 200, 0.35)',
+  },
+
+  // Valthorian, the Dark Oath: a death knight under a red sky. His long
+  // white hair streams and its locks sway (his armour holding still), the
+  // banner behind him flies, his runed blade glows like
+  // metal from the forge and sheds embers, and his heart burns.
+  Valthorian: {
+    glows: [{ x: 31.4, y: 35.5, size: 5, color: 'rgba(255, 60, 40, 0.8)', period: 3 }],
+    sway: [
+      // His hair, streaming left from his crown along the top of the
+      // painting: rippling up and down along its strands, like a flag. Only
+      // the hair — its lower edge follows the top of his spiked pauldron,
+      // which holds still.
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [7, 16.4],
+            [16, 15.8],
+            [23, 16.2],
+            [26.5, 18.3],
+            [25.5, 19.6],
+            [21, 20.2],
+            [15, 20.4],
+            [12.5, 21.6],
+            [7, 22],
+          ],
+        ],
+        still: [28.5, 19],
+        reach: 20,
+        amount: 1.5,
+        grain: [0.011, 0.0045],
+        push: [0.3, 1],
+        soften: 0.8,
+      },
+      // And the locks falling down behind his shoulder, left of the
+      // pauldron: swaying side to side.
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [7, 21.5],
+            [12, 21.5],
+            [11.3, 24.5],
+            [10.2, 27.5],
+            [9.3, 31.5],
+            [7, 31.5],
+          ],
+        ],
+        still: [28.5, 19],
+        reach: 20,
+        amount: 1.3,
+        grain: [0.0045, 0.011],
+        push: [1, 0.3],
+        soften: 0.8,
+      },
+      // The banner, top right: held at its pole, flying out from it.
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [74, 17],
+            [92, 16.5],
+            [92, 28.5],
+            [78, 28.5],
+            [74, 24],
+          ],
+        ],
+        still: [76.5, 18],
+        reach: 14,
+        period: 8,
+        amount: 1.5,
+        grain: [0.01, 0.007],
+        push: [0.6, 0.8],
+        soften: 0.8,
+      },
+    ],
+    heat: {
+      areas: [
+        // The blade, hilt to where it passes behind the rules.
+        [
+          [12, 44.5],
+          [20, 46],
+          [33, 50.5],
+          [46, 54],
+          [46, 59.5],
+          [33, 56],
+          [20, 51.5],
+          [12, 49.5],
+        ],
+        // The fire in his chest.
+        [
+          [27, 29],
+          [36, 29],
+          [36, 40],
+          [27, 40],
+        ],
+      ],
+      soften: 0.8,
+      strength: 1.6,
+      period: 4.5,
+      grain: 1.6,
+    },
+    motes: {
+      areas: [{ area: { x: [16, 44], y: [45, 56] }, count: 9, rise: 9, wander: 3 }],
+      colors: ['#ff6a3a', '#ff4a1a', '#ffa070', '#ff3a2a'],
+    },
+  },
+
+  // ---- Divinity -------------------------------------------------------------
+
+  // Curasais, Knight of Lumoria: a golden knight charging through a winter
+  // storm. His hood streams behind him, his horse's mane flies, the storm
+  // clouds roll, and snow drives past.
+  Curasais: {
+    glows: [],
+    sway: [
+      // His hood, streaming back.
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [7.6, 17],
+            [15, 15.6],
+            [22, 15.6],
+            [22.5, 20],
+            [20, 24],
+            [14, 26],
+            [7.6, 26],
+          ],
+        ],
+        still: [25, 19],
+        reach: 18,
+        period: 8,
+        amount: 1.8,
+        grain: [0.011, 0.005],
+        push: [0.35, 1],
+        soften: 1,
+      },
+      // The horse's mane (his fist on the reins held still).
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [35, 27],
+            [40, 24.5],
+            [44.5, 24],
+            [45, 30],
+            [44, 37],
+            [38, 37.5],
+            [35, 34],
+          ],
+        ],
+        still: [46, 29],
+        reach: 12,
+        period: 7,
+        amount: 1.5,
+        grain: [0.012, 0.006],
+        push: [0.6, 0.8],
+        soften: 1,
+        keep: [[32, 31.5, 3.5]],
+      },
+      // The storm clouds right of the horse's head (clear of the emblem).
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [64, 17],
+            [77, 17],
+            [80, 20.5],
+            [91.5, 20.5],
+            [91.5, 38.5],
+            [73, 38.5],
+            [71, 30],
+            [66, 23],
+          ],
+        ],
+        period: 13,
+        amount: 1.4,
+        grain: [0.006, 0.0045],
+        push: [1, 0.6],
+        soften: 1.2,
+      },
+    ],
+    fallers: [
+      {
+        shape: 'snow',
+        from: { x: [8, 44], y: [14, 36] },
+        count: 16,
+        fall: 40,
+        drift: [-6, -1],
+        size: [1, 1],
+        colors: [['#f6f9ff', '#f6f9ff']],
+        period: [6, 10],
+      },
+      {
+        shape: 'snow',
+        from: { x: [56, 90], y: [14, 17] },
+        count: 7,
+        fall: 22,
+        drift: [-6, -2],
+        size: [1, 1],
+        colors: [['#f6f9ff', '#f6f9ff']],
+        period: [4, 6],
+      },
+    ],
+    sheen: 'rgba(255, 235, 180, 0.45)',
+  },
+
+  // Maerion, High Protectorate: a celestial guardian among temple columns.
+  // His silk ribbons ripple through the air, his robe billows, his hair
+  // stirs, gold light runs along the trim, and starlight sparkles.
+  Maerion: {
+    glows: [{ x: 38.4, y: 43, size: 4.5, color: 'rgba(140, 200, 255, 0.8)', period: 3.8 }],
+    sway: [
+      // The ribbons above the rules: rippled up and down, so the columns
+      // behind them (upright) barely move.
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [47, 17.5],
+            [77, 17.5],
+            [80, 20.5],
+            [91.5, 20.5],
+            [91.5, 38],
+            [47, 38],
+          ],
+        ],
+        period: 9,
+        amount: 1.6,
+        grain: [0.009, 0.004],
+        push: [0.15, 1],
+        soften: 1,
+      },
+      // His robe, billowing from the belt.
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [7.6, 46],
+            [30, 46],
+            [43.4, 48],
+            [43.4, 70],
+            [30, 71],
+            [7.6, 70],
+          ],
+        ],
+        still: [33, 43],
+        reach: 30,
+        period: 10,
+        amount: 1.6,
+        grain: [0.008, 0.006],
+        push: [1, 0.3],
+        soften: 1,
+      },
+      // His hair, round his still face.
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [17, 17],
+            [34, 16.5],
+            [35, 22],
+            [33, 27],
+            [22, 27],
+            [17, 24],
+          ],
+        ],
+        still: [27.5, 21],
+        reach: 10,
+        period: 7,
+        amount: 1.2,
+        grain: [0.014, 0.01],
+        push: [0.7, 0.7],
+        soften: 0.8,
+        keep: [[27, 23, 3.5]],
+      },
+    ],
+    heat: {
+      // Gold light running along the trim and the armour.
+      areas: [
+        [
+          [8, 18],
+          [77, 18],
+          [80, 21],
+          [91, 21],
+          [91, 38],
+          [44, 40],
+          [43.5, 70],
+          [8, 70],
+        ],
+      ],
+      soften: 0.8,
+      strength: 1.35,
+      period: 8,
+      grain: 1.2,
+    },
+    motes: {
+      areas: [
+        { area: { x: [8, 42], y: [46, 70] }, count: 10, rise: 6, wander: 4 },
+        { area: { x: [50, 90], y: [21, 36] }, count: 6, rise: 3, wander: 5 },
+      ],
+      colors: ['#fff2c4', '#ffd98a', '#ffffff', '#e7c6ff'],
+    },
+    sheen: 'rgba(255, 240, 200, 0.45)',
+  },
+
+  // Seris, the Radiant: an angel of holy fire. Her wings burn — flames
+  // licking up their feathers, light rolling through them — her golden hair
+  // streams, and embers rise all round her.
+  Seris: {
+    glows: [],
+    sway: [
+      // The flames of her right wing, above and beside her shield.
+      {
+        motion: 'rise',
+        areas: [
+          [
+            [56, 17.5],
+            [77, 17.5],
+            [79, 20.5],
+            [91.5, 20.5],
+            [91.5, 49],
+            [83, 49],
+            [81.5, 35],
+            [81, 26],
+            [78, 22.3],
+            [60, 22],
+            [56, 21],
+          ],
+        ],
+        period: 2.6,
+        amount: 1,
+        grain: [0.022, 0.011],
+        push: [0.55, 1],
+        soften: 0.7,
+      },
+      // Her hair, streaming out to her right (below her sword arm).
+      {
+        motion: 'sway',
+        areas: [
+          [
+            [9, 38],
+            [20, 37],
+            [25, 38],
+            [26, 45],
+            [22, 52],
+            [16, 57],
+            [9, 56],
+          ],
+        ],
+        still: [30, 30],
+        reach: 25,
+        period: 8,
+        amount: 1.6,
+        grain: [0.01, 0.005],
+        push: [0.5, 1],
+        soften: 1,
+      },
+    ],
+    heat: {
+      areas: [
+        [
+          [8, 17.5],
+          [77, 17.5],
+          [80, 20.5],
+          [91, 20.5],
+          [91, 49],
+          [46, 49],
+          [43.5, 70],
+          [8, 70],
+        ],
+      ],
+      soften: 0.8,
+      strength: 1.4,
+      period: 6,
+      grain: 1.2,
+    },
+    motes: {
+      areas: [
+        { area: { x: [8, 44], y: [30, 68] }, count: 12, rise: 12, wander: 5 },
+        { area: { x: [58, 91], y: [26, 48] }, count: 8, rise: 9, wander: 4 },
+      ],
+      colors: ['#ffd27a', '#ffb347', '#ff8a2a', '#fff0b8'],
+    },
+    sheen: 'rgba(255, 225, 160, 0.5)',
+  },
+};
+
+export function livingArtFor(card: CardInstance): LivingArtSpec | null {
+  if (card.type !== 'NexusLord' || !card.isFlipped) return null;
+  const key = Object.keys(SPECS).find((k) => card.name.startsWith(k));
+  return key ? SPECS[key] : null;
+}
+
+/** A repeatable random sequence, so the scene's layout doesn't reshuffle on every render. */
+function seeded(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return (s >>> 0) / 4294967296;
+  };
+}
+
+type Vars = CSSProperties & Record<`--${string}`, string | number>;
+
+/**
+ * The painting itself, moving where the spec says: a canvas over the art,
+ * clear wherever nothing moves (so the card's own image shows there).
+ */
+function MovingPainting({ motion, src }: { motion: PaintingMotion; src: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const host = ref.current;
+    if (!host || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    return startPaintingMotion(host, src, motion);
+  }, [motion, src]);
+  return <div ref={ref} className="living-art-moving" />;
+}
+
+export function LivingArt({ spec, src }: { spec: LivingArtSpec; src?: string }) {
+  const { motes, fallers, jets } = useMemo(() => {
+    const r = seeded(7919);
+    const between = ([a, b]: [number, number]) => a + r() * (b - a);
+    const motes: Vars[] = [];
+    spec.motes?.areas.forEach(({ area, count, rise, wander }) => {
+      for (let i = 0; i < count; i++) {
+        const period = 6 + r() * 6;
+        const size = 1.8 + r() * 1.8;
+        motes.push({
+          left: `${between(area.x)}%`,
+          top: `${between(area.y)}%`,
+          width: `${size}cqw`,
+          height: `${size}cqw`,
+          '--c': spec.motes!.colors[Math.floor(r() * spec.motes!.colors.length)],
+          '--dx1': `${(r() - 0.5) * 2 * wander}cqw`,
+          '--dy1': `${-rise * (0.35 + r() * 0.3)}cqw`,
+          '--dx2': `${(r() - 0.5) * 2 * wander}cqw`,
+          '--dy2': `${-rise * (0.8 + r() * 0.4)}cqw`,
+          '--o': (0.75 + r() * 0.25).toFixed(2),
+          animationDuration: `${period.toFixed(2)}s, ${(1.1 + r() * 1.6).toFixed(2)}s`,
+          animationDelay: `${(-r() * period).toFixed(2)}s, ${(-r() * 2).toFixed(2)}s`,
+        });
+      }
+    });
+    const fallers: { shape: Fallers['shape']; style: Vars }[] = [];
+    spec.fallers?.forEach((f) => {
+      for (let i = 0; i < f.count; i++) {
+        const period = between(f.period);
+        const [c1, c2] = f.colors[Math.floor(r() * f.colors.length)];
+        const k = 0.85 + r() * 0.3;
+        fallers.push({
+          shape: f.shape,
+          style: {
+            left: `${between(f.from.x)}%`,
+            top: `${between(f.from.y)}%`,
+            width: `${f.size[0] * k}cqw`,
+            height: `${f.size[1] * k}cqw`,
+            '--fall': `${f.fall * (0.7 + r() * 0.3)}cqw`,
+            '--drift': `${between(f.drift)}cqw`,
+            '--spin': `${(r() < 0.5 ? -1 : 1) * (160 + r() * 200)}deg`,
+            '--sway': `${1.5 + r() * 2}cqw`,
+            '--c1': c1,
+            '--c2': c2,
+            animationDuration: `${period.toFixed(2)}s`,
+            animationDelay: `${(-(i / f.count) * period - r()).toFixed(2)}s`,
+          },
+        });
+      }
+    });
+    const jets: Vars[] = [];
+    spec.jets?.forEach((j) => {
+      for (let i = 0; i < j.count; i++) {
+        const period = between(j.period);
+        const k = 0.75 + r() * 0.35;
+        const size = between(j.size);
+        jets.push({
+          left: `${between(j.from.x)}%`,
+          top: `${between(j.from.y)}%`,
+          width: `${size}cqw`,
+          height: `${size}cqw`,
+          '--c': j.colors[Math.floor(r() * j.colors.length)],
+          '--dx': `${j.travel[0] * k}cqw`,
+          '--dy': `${j.travel[1] * k + (r() - 0.5) * 2 * j.scatter}cqw`,
+          '--o': (0.7 + r() * 0.3).toFixed(2),
+          '--spin': `${(r() < 0.5 ? -1 : 1) * (90 + r() * 180)}deg`,
+          animationDuration: `${period.toFixed(2)}s`,
+          animationDelay: `${(-(i / j.count) * period - r() * 0.3).toFixed(2)}s`,
+        });
+      }
+    });
+    return { motes, fallers, jets };
+  }, [spec]);
+
+  return (
+    <div className="living-art" aria-hidden="true">
+      {src && (spec.sway || spec.heat || spec.flash) && <MovingPainting motion={spec} src={src} />}
+      {spec.glows.map((g, i) => (
+        <span
+          key={`g${i}`}
+          className="living-art-glow"
+          style={{
+            left: `${g.x}%`,
+            top: `${g.y}%`,
+            width: `${g.size}cqw`,
+            height: `${g.size}cqw`,
+            '--c': g.color,
+            animationDuration: `${g.period}s`,
+            animationDelay: `${-(g.delay ?? 0)}s`,
+          } as Vars}
+        />
+      ))}
+      {motes.map((m, i) => (
+        <span key={`m${i}`} className="living-art-mote" style={m} />
+      ))}
+      {fallers.map((f, i) => (
+        <span key={`p${i}`} className={`living-art-faller is-${f.shape}`} style={f.style}>
+          <span />
+        </span>
+      ))}
+      {jets.map((j, i) => (
+        <span key={`j${i}`} className={`living-art-jet${i % 3 === 0 ? ' is-ice' : ''}`} style={j} />
+      ))}
+      {spec.sheen && <span className="living-art-sheen" style={{ '--c': spec.sheen } as Vars} />}
+    </div>
+  );
+}

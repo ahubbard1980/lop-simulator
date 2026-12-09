@@ -1,4 +1,5 @@
 import { AccountMenu } from './AccountMenu';
+import { SoundMenuButton } from './SoundControls';
 
 interface SiteHeaderProps {
   /** Takes the place of the website header's external "Play Now" link —
@@ -22,6 +23,7 @@ export function SiteHeader({ onPlayClick }: SiteHeaderProps) {
       </a>
       <nav className="site-nav">
         <a className="nav-link" href="https://leylinesofpower.com/rules">Rules</a>
+        <SoundMenuButton />
         <AccountMenu />
         {onPlayClick && (
           <button className="play-link btn-gold" onClick={onPlayClick}>

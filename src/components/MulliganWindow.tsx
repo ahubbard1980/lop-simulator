@@ -6,9 +6,10 @@ import type { ActionInput } from '../engine/actions';
 import { CardView } from './CardView';
 import { ZoneCorners } from './ZoneCorners';
 import { BOARD_CARD_W, MD_W, useBoardLayout } from './boardScale';
-import { handArrivals } from './handArrivals';
+import { ARRIVE_STAGGER_MS, drawSounds, handArrivals } from './handArrivals';
 import { useNetCatchingUp } from './revealState';
 import { mulliganHeld } from '../engine/match';
+import { SFX, cardDrawSound, hoverSoundFor, playSfx, preloadSfx } from '../audio/sfx';
 
 // Online, a client that has just attached (a refresh, a rejoin, a restart)
 // starts from the game's opening state and catches up on what's been played
@@ -32,7 +33,7 @@ import { mulliganHeld } from '../engine/match';
 // still choosing at the board's centre line.
 
 const DEAL_MS = 620;
-const DEAL_STAGGER_MS = 85;
+const DEAL_STAGGER_MS = 120;
 const RETURN_MS = 560;
 const RETURN_STAGGER_MS = 70;
 const CLOSE_MS = 320;
@@ -81,6 +82,8 @@ export function MulliganWindow() {
   const shown = closing ?? hand;
   const open = pending || closing !== null;
 
+  useEffect(() => preloadSfx(SFX.handDrop), []);
+
   // A fresh mulligan (game start, restart, an undo back past it) starts clean.
   useEffect(() => {
     if (pending) {
@@ -96,6 +99,8 @@ export function MulliganWindow() {
     const key = hand.map((c) => c.id).join(',');
     if (dealtFor.current === key) return;
     dealtFor.current = key;
+    // A card sound as each card leaves the deck.
+    hand.forEach((_, i) => window.setTimeout(() => playSfx(cardDrawSound(i, hand.length)), 120 + i * DEAL_STAGGER_MS));
     const deck = deckPile();
     if (!deck || prefersReducedMotion()) return;
     hand.forEach((c, i) => {
@@ -140,6 +145,11 @@ export function MulliganWindow() {
       const r = cardEl(rowRef.current, c.id)?.querySelector('.card-view')?.getBoundingClientRect();
       if (r && r.width) handArrivals.set(c.id, r);
     });
+    // A card sound for every card going into the hand: the kept ones in step
+    // with their flights down, then a mulligan's replacements, evenly spaced.
+    // The hand's own draw sounds hold off so they don't double up.
+    drawSounds.quietUntil = performance.now() + 500;
+    snapshot.forEach((_, i) => window.setTimeout(() => playSfx(cardDrawSound(i, snapshot.length)), i * ARRIVE_STAGGER_MS));
     setClosing(snapshot);
     dispatch(action);
     window.setTimeout(() => {
@@ -238,7 +248,7 @@ export function MulliganWindow() {
               </>
             )}
           </div>
-          <div className="mulligan-actions">
+          <div className="mulligan-actions" onPointerOver={hoverSoundFor}>
             <button type="button" className="mulligan-btn mulligan-btn-mull" disabled={busy || n === 0} onClick={mulligan}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M4 7h11a5 5 0 0 1 0 10H8" />

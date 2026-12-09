@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { SFX, playSfx, preloadSfx } from '../audio/sfx';
+import { useMultiplayerStore } from '../net/multiplayerStore';
 
 interface CounterProps {
   label: string;
@@ -34,6 +36,8 @@ export function Counter({ label, value, kind = 'health', onIncrement, onDecremen
   const comboRef = useRef<{ total: number; at: number } | null>(null);
   const [fx, setFx] = useState<{ id: number; from: number; dir: 'up' | 'down'; total: number } | null>(null);
 
+  useEffect(() => preloadSfx(SFX.focusTick), []);
+
   useEffect(() => {
     const prev = prevRef.current;
     prevRef.current = value;
@@ -43,6 +47,9 @@ export function Counter({ label, value, kind = 'health', onIncrement, onDecremen
     const combo = comboRef.current;
     const total = combo && now - combo.at < COMBO_MS && Math.sign(combo.total) === Math.sign(delta) ? combo.total + delta : delta;
     comboRef.current = { total, at: now };
+    // Ticks with every change (not while catching up on the log).
+    const net = useMultiplayerStore.getState();
+    if (net.mySeat === null || net.synced) playSfx(SFX.focusTick);
     fxSeq += 1;
     setFx({ id: fxSeq, from: prev, dir: delta > 0 ? 'up' : 'down', total });
   }, [value]);
