@@ -6,7 +6,7 @@ import type { ActionInput } from '../engine/actions';
 import { CardView } from './CardView';
 import { ZoneCorners } from './ZoneCorners';
 import { BOARD_CARD_W, MD_W, useBoardLayout } from './boardScale';
-import { ARRIVE_STAGGER_MS, drawSounds, handArrivals } from './handArrivals';
+import { ARRIVE_STAGGER_MS, drawSounds, handArrivals, openingHandover } from './handArrivals';
 import { useNetCatchingUp } from './revealState';
 import { mulliganHeld } from '../engine/match';
 import { SFX, cardDrawSound, hoverSoundFor, playSfx, preloadSfx } from '../audio/sfx';
@@ -149,6 +149,7 @@ export function MulliganWindow() {
     // with their flights down, then a mulligan's replacements, evenly spaced.
     // The hand's own draw sounds hold off so they don't double up.
     drawSounds.quietUntil = performance.now() + 500;
+    Object.assign(openingHandover, { player: viewer, at: performance.now(), kept: snapshot.length - returned.size, replacements: returned.size });
     snapshot.forEach((_, i) => window.setTimeout(() => playSfx(cardDrawSound(i, snapshot.length)), i * ARRIVE_STAGGER_MS));
     setClosing(snapshot);
     dispatch(action);

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 import { CardView, getCardDims } from './CardView';
+import { seesDeckCardFace } from './deckView';
 
 const PREVIEW_SIZE = 'xl' as const;
 const PREVIEW_SCALE = 1.21; // 'xl' × 1.1, then another 10% for readability
@@ -62,6 +63,9 @@ export function PreviewPane() {
   }, [hoveredCardId, hoveredCard?.zone, skipHandCard]);
 
   const card = useGameStore((s) => (displayedId ? s.state?.cards[displayedId] : undefined));
+  // A card in your deck window or a peek shows its front here too.
+  const expandedZone = useUIStore((s) => s.expandedZone);
+  const peek = useUIStore((s) => s.peek);
 
   if (!card) return null;
 
@@ -75,7 +79,14 @@ export function PreviewPane() {
 
   return (
     <div className="hover-preview" style={{ left, top }}>
-      <CardView card={card} size={PREVIEW_SIZE} scale={PREVIEW_SCALE} showCounters={false} forceUpright />
+      <CardView
+        card={card}
+        size={PREVIEW_SIZE}
+        scale={PREVIEW_SCALE}
+        showCounters={false}
+        forceUpright
+        faceDown={seesDeckCardFace(card, activeViewer, expandedZone, peek) ? false : undefined}
+      />
     </div>
   );
 }

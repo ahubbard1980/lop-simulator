@@ -78,7 +78,7 @@ export const SFX = {
   // ~0.45s and rings out over ~2.5s. Starts on the rise so the hit lands
   // just after the click. Well above the shared level and the dice roll,
   // so it reads as a moment.
-  newTurn: { src: '/audio/sfx/new-turn.mp3', start: 0.25, gain: 2.5, single: true },
+  newTurn: { src: '/audio/sfx/new-turn.mp3', start: 0.25, gain: 4, single: true },
   // One card moving, played once per card: each card dealt into the
   // Mulligan window and each one dropping from it into the hand
   // (MulliganWindow.tsx), and each card drawn from the deck (Hand.tsx). Only
@@ -96,11 +96,32 @@ export const SFX = {
   // that builds from ~0.1s to its peak at ~0.4s. Starts 0.2s in so the
   // peak lands just after the drop. A good deal louder than the dice roll.
   enterPlay: { src: '/audio/sfx/enter-play.mp3', start: 0.2, gain: 0.75 },
-  // Health or Focus ticking up or down (Counter.tsx), from a click or anything else
-  // that changes it: a sharp metallic tick that hits at once. A very quiet
+  // A Chant being played onto the Chants stack (ChantsZone.tsx): a magical
+  // sparkle under its flight there, which ends in cardLand. It builds from
+  // ~0.2s, peaks around 0.6s and is gone by ~1.5s. A quiet recording (peaks
+  // ~0.12), lifted to the enter-play swoosh's loudness.
+  chantPlay: { src: '/audio/sfx/chant-play.mp3', start: 0.2, gain: 3.5, single: true },
+  // The Concentrate phase opening (ConcentrateBanner.tsx), as its rune circle
+  // blooms: a burst of magical energy from the first moment, swelling to its
+  // peak ~0.6s in (as the circle reaches full size) and gone by ~1.5s. As loud
+  // as it comes (peaks ~0.66), set a little under New Turn.
+  concentrateBurst: { src: '/audio/sfx/concentrate-burst.mp3', gain: 2.5, single: true },
+  // Health ticking up or down (Counter.tsx), from a click or anything else that
+  // changes it: a sharp metallic tick that hits at once. A very quiet
   // recording (peaks ~0.04), lifted to the card hover's level. Voices for
   // rapid clicking.
   focusTick: { src: '/audio/sfx/focus-tick.mp3', gain: 5, voices: 6 },
+  // Focus going up (Counter.tsx) — a click on +, or a Leyline Concentrated with
+  // in the Concentrate phase: a soft swell of energy, 1s, rising from near
+  // silence to its peak ~0.55s in (about when the Concentrate phase's bead of
+  // Focus lands on the counter) and fading by the end. Peaks ~0.14, lifted to
+  // sit just over the tick. Voices for rapid clicking.
+  focusGain: { src: '/audio/sfx/focus-gain.mp3', gain: 1.8, voices: 4 },
+  // Focus going down (Counter.tsx) — a click on −, Focus spent, or taken back
+  // by Back Up in the Concentrate phase: the gain's companion swell, 1s, peak
+  // ~0.47s in. Recorded ~13dB louder than the gain (peaks ~0.35), so brought
+  // down — to ~3.5dB over the gain, so a loss is clearly heard.
+  focusLoss: { src: '/audio/sfx/focus-loss.mp3', gain: 0.6, voices: 4 },
   // A Nexus Lord turning over to its Ascended face (LordFlip.tsx): a ~4s
   // rising choir from the first moment, held ~1.9s (the original clip's
   // sustain looped twice with crossfades, to last a second longer), so it
@@ -111,7 +132,7 @@ export const SFX = {
   // impact): a hard thud that hits from its first moment (peaks ~0.67),
   // far above everything else: the loudest sound in the game.
   lordSlam: { src: '/audio/sfx/lord-slam.mp3', gain: 6, single: true },
-  // A card touching down on the table, the field or the Leyline row, at the
+  // A card touching down on the field, the Leyline row or the Chants stack, at the
   // end of its landing flight (landFlight.ts): the Nexus Lord / deck select
   // book thump, played at 75% speed (about five semitones deeper), at the
   // enter-play swoosh's loudness.

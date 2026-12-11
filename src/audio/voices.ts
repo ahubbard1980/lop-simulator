@@ -23,6 +23,11 @@ export const MATCH_START_VOICES: Record<string, Sfx> = {
   // Speech from ~0.85s (the silent lead-in mostly skipped) to ~3.95s; its
   // speech RMS ~0.088 against Ragnar's ~0.14, lifted well above him.
   Vekk: { src: '/audio/voice/vekk-match-start.mp3', start: 0.6, gain: 7.2, single: true },
+  // Two lines (~0-3.3s, ~3.9-5.7s), each trailing off in a draconic echo: cut
+  // together from a 27.5s recording, without its silences and breaths. The
+  // first echo rings on under the second line, and the last one dies away
+  // by itself. Speech RMS ~0.1, between Ragnar and Vekk in loudness.
+  Drazhul: { src: '/audio/voice/drazhul-match-start.mp3', gain: 5, single: true },
 };
 
 /**
@@ -41,16 +46,32 @@ export const ASCEND_VOICES: Record<string, Sfx> = {
   // same volume as his intro, which, as a louder recording (speech RMS
   // ~0.2 vs ~0.088), makes it the loudest of the Lords' lines.
   Vekk: { src: '/audio/voice/vekk-ascend.mp3', start: 0.6, gain: 9, single: true },
+  // Four short phrases, cut together from a 12.5s recording with 1-3s of
+  // silence between them: now ~0.25s apart, the echo of each ringing on
+  // under the next. The first gap (~0.95-1.4s) is a little longer, for the
+  // slam to land in. Loud enough to carry over the slam and the Chaos
+  // surge, a little under Vekk.
+  Xalith: { src: '/audio/voice/xalith-ascend.wav', gain: 7, single: true },
+  // Three lines (from the first moment, ~2s and ~4.3s, over by ~7.4s), the
+  // slam landing as the first one ends: cut together from a 14.4s
+  // recording, without its opening breath, every echo left to ring out. The
+  // scream that ends it is brought down ~4dB in the clip itself. Otherwise
+  // at Xalith's loudness.
+  Drazhul: { src: '/audio/voice/drazhul-ascend.mp3', gain: 7, single: true },
 };
 
 /**
- * An ambience under every Ascend of an affinity's Lords, alongside the
+ * A sound under every Ascend of an affinity's Lords, alongside the
  * choir (and the Lord's own line, if it has one), keyed by affinity.
  * Primal: a 4s gentle forest bed (birdsong, leaves). A very quiet
  * recording (peaks ~0.03), lifted to sit under the choir and the voice.
+ * Chaos: a surge of chaotic magic that swells from the first moment,
+ * crests at ~0.6-1s, just ahead of the slam, and is gone by ~3s. Above the
+ * choir, well under the slam.
  */
 export const ASCEND_AMBIENCE: Record<string, Sfx> = {
   Primal: { src: '/audio/sfx/primal-ascend-forest.mp3', gain: 10, single: true },
+  Chaos: { src: '/audio/sfx/chaos-ascend-surge.mp3', gain: 2, single: true },
 };
 
 /** The ascend ambience for a Lord of `affinity`, if its affinity has one. */

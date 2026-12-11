@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { SFX, playSfx, preloadSfx } from '../audio/sfx';
 import { useGameStore } from '../engine/store';
 import type { PlayerId } from '../engine/types';
+import { useMultiplayerStore } from '../net/multiplayerStore';
 import { DraggableCard } from './DraggableCard';
 import { DroppableZone } from './DroppableZone';
 import { zoneDropId } from './dnd';
@@ -71,19 +73,31 @@ export function ChantsZone({ viewer }: ChantsZoneProps) {
 
   // Arrivals: the store notifies subscribers synchronously, before React
   // re-renders, so the card's old element (or the drag ghost) is still on
-  // screen here — note where each newcomer is coming from.
+  // screen here — note where each newcomer is coming from. However it was
+  // played (dragged, from the menu, or by the opponent), it sparkles.
   const sources = useRef(new Map<string, Source>());
+  useEffect(() => {
+    preloadSfx(SFX.chantPlay);
+    preloadSfx(SFX.cardLand);
+  }, []);
   useEffect(
     () =>
       useGameStore.subscribe((st, prev) => {
         const cur = st.state?.cards;
         const old = prev.state?.cards;
         if (!cur || !old || cur === old) return;
+        // A client catching up on the log after a refresh replays moves
+        // nobody is watching happen.
+        const net = useMultiplayerStore.getState();
+        if (net.mySeat !== null && !net.synced) return;
+        let played = false;
         Object.values(cur).forEach((c) => {
           if (c.zone !== 'chants' || !old[c.id] || old[c.id].zone === 'chants') return;
+          played = true;
           const src = currentSource(c.id, '.chants-column');
           if (src) sources.current.set(c.id, src);
         });
+        if (played) playSfx(SFX.chantPlay);
       }),
     [],
   );
@@ -98,7 +112,7 @@ export function ChantsZone({ viewer }: ChantsZoneProps) {
     pending.forEach((from, id) => {
       const el = pileRef.current?.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(id)}"]`);
       const target = el?.closest<HTMLElement>('.chants-card') ?? el;
-      if (target) flyCardIn(target, from, n++ * 90, { tint: CHANT_TINT, onLand: landOnStack });
+      if (target) flyCardIn(target, from, n++ * 90, { tint: CHANT_TINT, onLand: landOnStack, thump: true });
     });
   }, [stack]);
 

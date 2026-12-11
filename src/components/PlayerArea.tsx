@@ -8,6 +8,8 @@ import { FieldZone } from './FieldZone';
 import { PileZone } from './PileZone';
 import { NexusLordPanel } from './NexusLordPanel';
 import { useCardsInRevealWindow } from './revealState';
+import { ConcentrateFx } from './ConcentrateFx';
+import { ASCEND_COLORS, ascendKind } from './ascendPalette';
 
 interface PlayerAreaProps {
   player: PlayerId;
@@ -46,9 +48,18 @@ export function PlayerArea({ player, isOpponent, pendingPaymentLeylineIds }: Pla
   const hasInitiative = state.initiative === player;
   const hasAction = state.actionHolder === player;
   const highlightClass = `${hasInitiative ? ' has-initiative' : ''}${hasAction ? ' has-action' : ''}`;
+  // The Concentrate phase lights this half in its Lord's own colour.
+  const lordKind = ascendKind(lordCard?.affinity);
+  const concStyle = state.concentrate
+    ? ({
+        '--conc': lordKind ? ASCEND_COLORS[lordKind].glow : '#8fcaff',
+        '--conc-hi': lordKind ? ASCEND_COLORS[lordKind].particles[2] : '#e8f4ff',
+      } as React.CSSProperties)
+    : undefined;
 
   return (
-    <div className={`player-area${isOpponent ? ' player-area-opponent' : ''}${highlightClass}`}>
+    <div className={`player-area${isOpponent ? ' player-area-opponent' : ''}${highlightClass}`} data-player={player} style={concStyle}>
+      <ConcentrateFx />
       {/* Deck on its own row nearest the divider, Dustrealm and Banished
           side by side behind it — three full-size piles don't fit stacked
           in one half's height. */}

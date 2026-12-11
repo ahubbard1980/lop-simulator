@@ -32,12 +32,13 @@ export function getCardDims(size: CardSize, scale = 1): { w: number; h: number }
 // signed-N/signed-N pair (a plain named counter added via "Add counter…")
 // falls back to the old "name value" display.
 function formatCounter(key: string, value: number): string {
-  const match = key.match(/^([+-]\d+)\/([+-]\d+)$/);
+  // A named stat counter ("-1/-1 Mutate") scales the same, keeping its name.
+  const match = key.match(/^([+-]\d+)\/([+-]\d+)( .+)?$/);
   if (!match) return `${key} ${value}`;
   const power = parseInt(match[1], 10) * value;
   const toughness = parseInt(match[2], 10) * value;
   const fmt = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
-  return `${fmt(power)}/${fmt(toughness)}`;
+  return `${fmt(power)}/${fmt(toughness)}${match[3] ?? ''}`;
 }
 
 // The 5px/3px (top/bottom) black photo-border (sides 5px since Dec 2026,

@@ -1407,8 +1407,17 @@ button {
 .hand-card-slot.is-revealed .hand-card .card-face {
   box-shadow:
     0 0 0 2px rgba(140, 205, 255, 0.95),
-    0 0 18px 3px rgba(110, 190, 255, 0.42),
+    0 0 14px 2px rgba(110, 190, 255, 0.32),
     0 10px 22px rgba(0, 0, 0, 0.5);
+}
+/* Its pulse: a stronger glow on a layer of its own, fading in and out. */
+.hand-card-slot.is-revealed::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: calc(6px * var(--bs, 1));
+  box-shadow: 0 0 24px 5px rgba(110, 190, 255, 0.55);
+  pointer-events: none;
   animation: hand-revealed-glow 2.4s ease-in-out infinite;
 }
 .hand-card-slot.is-revealed::after {
@@ -1427,18 +1436,16 @@ button {
   pointer-events: none;
   z-index: 2;
 }
+/* Picked up, the card leaves its glow behind: hide it till it lands. */
+.hand-card-slot.is-revealed:has(.is-dragging)::before {
+  visibility: hidden;
+}
 @keyframes hand-revealed-glow {
   0%, 100% {
-    box-shadow:
-      0 0 0 2px rgba(140, 205, 255, 0.95),
-      0 0 14px 2px rgba(110, 190, 255, 0.32),
-      0 10px 22px rgba(0, 0, 0, 0.5);
+    opacity: 0;
   }
   50% {
-    box-shadow:
-      0 0 0 2px rgba(170, 220, 255, 1),
-      0 0 24px 5px rgba(110, 190, 255, 0.55),
-      0 10px 22px rgba(0, 0, 0, 0.5);
+    opacity: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1533,18 +1540,31 @@ button {
   position: absolute;
   inset: 0;
   border-radius: 8px;
+  border: 2px solid rgba(232, 201, 119, 0.7);
+  box-shadow: 0 0 10px rgba(232, 201, 119, 0.45);
   pointer-events: none;
   animation: card-land-ripple 1.1s ease-out 0.34s both;
 }
+/* The ring a card flown into place (landFlight.ts) settles with. */
+.card-land-ring {
+  position: absolute;
+  inset: -1px;
+  border-radius: 8px;
+  border: 2px solid rgba(246, 226, 166, 0.9);
+  box-shadow: 0 0 16px 3px rgba(232, 201, 119, 0.5);
+  pointer-events: none;
+}
+/* GPU only: scale, opacity and brightness (a filter that doesn't move
+   pixels). The ripple is a gold ring scaling out and fading. */
 @keyframes card-land {
-  0% { scale: 1.22; opacity: 0; filter: brightness(1.35) drop-shadow(0 22px 22px rgba(0, 0, 0, 0.6)); }
-  55% { scale: 0.97; opacity: 1; filter: brightness(1.12) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.4)); }
+  0% { scale: 1.22; opacity: 0; filter: brightness(1.35); }
+  55% { scale: 0.97; opacity: 1; filter: brightness(1.12); }
   78% { scale: 1.015; }
-  100% { scale: 1; opacity: 1; filter: brightness(1) drop-shadow(0 0 0 rgba(0, 0, 0, 0)); }
+  100% { scale: 1; opacity: 1; filter: brightness(1); }
 }
 @keyframes card-land-ripple {
-  0% { box-shadow: 0 0 0 0 rgba(232, 201, 119, 0.7); opacity: 1; }
-  100% { box-shadow: 0 0 0 18px rgba(232, 201, 119, 0); opacity: 0; }
+  0% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1.2, 1.15); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .card-view,
@@ -3437,15 +3457,15 @@ button {
     turnfx-title-in 0.7s cubic-bezier(0.2, 0.9, 0.25, 1) 0.12s both,
     turnfx-title-shine 1.4s ease-in-out 0.35s both;
 }
+/* Spreads in by scaling wide, not by letter-spacing (which re-laid the
+   text out every frame). */
 @keyframes turnfx-title-in {
   from {
     opacity: 0;
-    letter-spacing: 0.55em;
-    transform: scale(1.18);
+    transform: scale(1.18) scaleX(1.35);
   }
   to {
     opacity: 1;
-    letter-spacing: 0.12em;
     transform: scale(1);
   }
 }
@@ -4093,6 +4113,14 @@ button {
   align-items: center;
   justify-content: center;
   z-index: 2000;
+  transition: opacity 0.18s ease;
+}
+/* A card dragged out of the window (ZoneOverlay/PeekOverlay): the window
+   steps aside so the board shows; the card itself rides the drag overlay. */
+.zone-overlay-backdrop.is-dragging-out {
+  opacity: 0;
+  pointer-events: none;
+  backdrop-filter: none;
 }
 .zone-overlay {
   background: linear-gradient(165deg, var(--sidebar-bg-2), var(--sidebar-bg));
@@ -5062,6 +5090,65 @@ button {
   height: 1px;
   background: var(--sidebar-border);
   margin: 4px 6px;
+}
+/* A card's counters (ContextMenu.tsx CounterPanel): a row with − n + for
+   each it has, then a chip for every counter the match's cards can make. */
+.context-counters {
+  padding: 4px 6px 6px;
+}
+.context-counters-head {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sidebar-fg);
+  opacity: 0.55;
+  padding: 2px 4px 5px;
+}
+.context-counter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 4px 3px 8px;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  background: rgba(212, 175, 55, 0.1);
+  border: 1px solid rgba(212, 175, 55, 0.25);
+}
+.context-counter-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sidebar-fg);
+}
+.context-counter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 260px;
+}
+.context-counter-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--sidebar-fg);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--sidebar-border);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.context-counter-chip:hover {
+  background: rgba(212, 175, 55, 0.16);
+  border-color: rgba(212, 175, 55, 0.55);
+}
+.context-counter-chip-custom {
+  font-style: italic;
+  opacity: 0.8;
+}
+/* From More…: the game's other counters, a shade quieter than this match's. */
+.context-counter-chip-more {
+  opacity: 0.75;
+  border-style: dashed;
 }
 /* A token the card can conjure (cardMenu.ts tokenItems): art, name, stats, how many, Create. */
 .context-token-row {
@@ -7682,9 +7769,25 @@ button {
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
+/* A spinning ring's gradient (--aura-bg) on a square layer bigger than the
+   ring, turned by transform — the GPU's job — and cut to the ring's thin
+   frame by the ring's own mask. */
+.primal-sap::before,
+.divinity-shimmer::before,
+.prismatic-rim::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 250%;
+  aspect-ratio: 1;
+  background: var(--aura-bg);
+  transform: translate(-50%, -50%);
+  animation: aura-spin var(--aura-t, 24s) linear infinite;
+}
 @keyframes aura-spin {
   to {
-    --aura-a: 360deg;
+    transform: translate(-50%, -50%) rotate(360deg);
   }
 }
 .aura-drifter {
@@ -7719,8 +7822,9 @@ button {
 /* Sap running round the rim, green through bark-brown. */
 .primal-sap {
   opacity: 0.6;
-  background: conic-gradient(
-    from var(--aura-a),
+  --aura-t: 26s;
+  --aura-bg: conic-gradient(
+    from 0deg,
     rgba(63, 166, 94, 0.4),
     #8ff0a8 10%,
     rgba(120, 90, 50, 0.5) 24%,
@@ -7731,7 +7835,6 @@ button {
     #9a7444 89%,
     rgba(63, 166, 94, 0.4)
   );
-  animation: aura-spin 26s linear infinite;
 }
 .primal-vine {
   width: calc(34% * var(--vs, 1));
@@ -7742,28 +7845,28 @@ button {
   /* SVG's (10,10) is the card corner (10/70 of the vine box = 14.3%), plus a
      little, so the stems run just outside the card, hugging its edge, where
      they show against the board — not along its dark outer edge, or over
-     its frame, where they vanish into it. */
-  translate: -17.5% -17.5%;
+     its frame, where they vanish into it. The offset lives in `transform`
+     (not `translate`) because the build's CSS minifier drops `translate`
+     from rules that also set `transform`, which put the mirrored corners'
+     vines onto the card in production. */
+  transform: translate(-17.5%, -17.5%);
 }
 .primal-vine-tr {
   left: auto;
   right: 0;
-  translate: 17.5% -17.5%;
-  transform: scaleX(-1);
+  transform: translate(17.5%, -17.5%) scaleX(-1);
 }
 .primal-vine-bl {
   top: auto;
   bottom: 0;
-  translate: -17.5% 17.5%;
-  transform: scaleY(-1);
+  transform: translate(-17.5%, 17.5%) scaleY(-1);
 }
 .primal-vine-br {
   left: auto;
   top: auto;
   right: 0;
   bottom: 0;
-  translate: 17.5% 17.5%;
-  transform: scale(-1, -1);
+  transform: translate(17.5%, 17.5%) scale(-1, -1);
 }
 /* Each vine's sway period/phase is set inline (LordAura.tsx). */
 .primal-vine svg {
@@ -8696,8 +8799,9 @@ button {
 }
 .divinity-shimmer {
   opacity: 0.75;
-  background: conic-gradient(
-    from var(--aura-a),
+  --aura-t: 23s;
+  --aura-bg: conic-gradient(
+    from 0deg,
     #b8902e,
     #f3d97e 15%,
     #fff3c4 22%,
@@ -8706,7 +8810,6 @@ button {
     #e6c25a 70%,
     #b8902e
   );
-  animation: aura-spin 23s linear infinite;
 }
 /* Gold four-point sparkles. */
 .divinity-mote {
@@ -8734,8 +8837,8 @@ button {
 }
 .prismatic-rim {
   opacity: 0.7;
-  background: conic-gradient(from var(--aura-a), #ff5e7e, #ffb84d, #f6ff6b, #5effa0, #5ec8ff, #9d6bff, #ff5e7e);
-  animation: aura-spin 17s linear infinite;
+  --aura-t: 17s;
+  --aura-bg: conic-gradient(from 0deg, #ff5e7e, #ffb84d, #f6ff6b, #5effa0, #5ec8ff, #9d6bff, #ff5e7e);
 }
 @keyframes prismatic-hue {
   to {
@@ -9344,8 +9447,8 @@ button {
   to { clip-path: inset(0 0 0 0); }
 }
 @keyframes banner-title {
-  from { opacity: 0; letter-spacing: 16px; filter: blur(4px); }
-  to { opacity: 1; letter-spacing: 3px; filter: none; }
+  from { opacity: 0; transform: scaleX(1.3); }
+  to { opacity: 1; transform: none; }
 }
 
 /* Sideboarding between games. */
@@ -9893,8 +9996,8 @@ button {
   to { opacity: 1; transform: none; }
 }
 @keyframes outro-title {
-  from { opacity: 0; letter-spacing: 26px; transform: scale(1.15); }
-  to { opacity: 1; letter-spacing: 6px; transform: none; }
+  from { opacity: 0; transform: scale(1.15) scaleX(1.3); }
+  to { opacity: 1; transform: none; }
 }
 
 /* Concede (ButtonBar.tsx): a confirm above the bar. */
@@ -10266,5 +10369,1093 @@ button {
   }
   .vs-layer.is-leaving {
     animation: mull-fade-out 0.4s ease-out forwards;
+  }
+}
+
+/* ---------- Concentrate phase (engine/concentrate.ts) ----------
+   The moment each Nexus Lord digs deep. Its half of the board drains into
+   a cold dark — every card, pile and the hand — while the Lord itself, its
+   Focus and the Leylines it can draw on burn in the Lord's own colour
+   (--conc / --conc-hi, set on .player-area by PlayerArea.tsx). Behind the
+   cards (ConcentrateFx.tsx .conc-under) light pools under the Lord and the
+   Leyline Row and a rune circle turns behind the Lord; over them
+   (.conc-over) motes stream from each ready Leyline into the Lord. Tapping
+   one throws a bead of Focus to the counter (ConcentrateOrbs.tsx). The
+   divider turns to white fire, and ConcentrateBanner.tsx opens with the
+   title sweeping in, then settles into a plaque with Back Up. */
+.field-row,
+.hand-row,
+.pile-column,
+.chants-column,
+.nexus-lord-name,
+.counter-health,
+.ascended-field-canvas {
+  transition: filter 0.8s ease;
+}
+.board-root.is-concentrating .field-row,
+.board-root.is-concentrating .hand-row,
+.board-root.is-concentrating .pile-column,
+.board-root.is-concentrating .chants-column,
+.board-root.is-concentrating .nexus-lord-name,
+.board-root.is-concentrating .counter-health,
+.board-root.is-concentrating .pass-action-btn,
+.board-root.is-concentrating .ascended-field-canvas,
+.board-root.is-concentrating .leyline-card:not(.concentrate-ready):not(.concentrate-spent) {
+  filter: grayscale(1) brightness(0.34) contrast(1.1);
+}
+.board-root.is-concentrating .pass-action-btn {
+  pointer-events: none;
+}
+.board-root.is-concentrating .field-row,
+.board-root.is-concentrating .hand-row,
+.board-root.is-concentrating .pile-column,
+.board-root.is-concentrating .chants-column {
+  will-change: filter;
+}
+.board-root.is-concentrating .initiative-indicator {
+  opacity: 0;
+}
+.board-root.is-concentrating .player-area {
+  isolation: isolate;
+}
+
+/* Behind the cards: pools of light and the Lord's rune circle. */
+.conc-under {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1s ease;
+}
+.conc-under.is-placed {
+  opacity: 1;
+}
+.conc-pool {
+  position: absolute;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.conc-pool-lord {
+  left: var(--lx);
+  top: var(--ly);
+  width: calc(var(--lw) * 2.3);
+  height: calc(var(--lh) * 1.6);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--conc) 50%, transparent), color-mix(in srgb, var(--conc) 14%, transparent) 55%, transparent);
+  animation: conc-breathe 3.4s ease-in-out infinite;
+}
+.conc-pool-row {
+  left: var(--rx);
+  top: var(--ry);
+  width: calc(var(--rw) * 1.05);
+  height: calc(var(--rh) * 1.5);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--conc) 26%, transparent), transparent);
+  animation: conc-breathe 4.6s ease-in-out -1.3s infinite;
+}
+@keyframes conc-breathe {
+  0%,
+  100% {
+    opacity: 0.7;
+    transform: translate(-50%, -50%) scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.04);
+  }
+}
+.conc-lord-sigil {
+  position: absolute;
+  left: var(--lx);
+  top: var(--ly);
+  width: calc(var(--lh) * 1.3);
+  height: calc(var(--lh) * 1.3);
+  transform: translate(-50%, -50%);
+  color: var(--conc-hi);
+  opacity: 0.8;
+  animation: conc-sigil-in 1.2s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes conc-sigil-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.6) rotate(-30deg);
+  }
+}
+
+/* The rune circle (ConcentrateSigil): three rings, each turning its own way. */
+.conc-sigil {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.conc-sigil-ring {
+  position: absolute;
+  inset: 0;
+}
+.conc-sigil svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.conc-sigil-ticks {
+  stroke-width: 1.2;
+  animation: conc-spin 70s linear infinite;
+}
+.conc-sigil-dash {
+  stroke-width: 3;
+  stroke-dasharray: 1.5 7;
+  opacity: 0.8;
+}
+.conc-sigil-runes {
+  stroke-width: 1.6;
+  animation: conc-spin 46s linear infinite reverse;
+}
+.conc-sigil-heart {
+  stroke-width: 1;
+  opacity: 0.7;
+  animation: conc-spin 100s linear infinite;
+}
+@keyframes conc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Over the cards: motes streaming from the ready Leylines into the Lord.
+   X and Y ride separate elements so the path arcs. */
+.conc-over {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.conc-mote-x {
+  position: absolute;
+  left: 0;
+  top: 0;
+  animation-name: conc-mote-x;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.conc-mote-y {
+  display: block;
+  animation-name: conc-mote-y;
+  animation-iteration-count: infinite;
+}
+.conc-mote {
+  display: block;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 30%, var(--conc-hi) 55%, transparent 72%);
+  box-shadow: 0 0 8px 2px var(--conc);
+  animation-name: conc-mote-fade;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes conc-mote-x {
+  from {
+    transform: translateX(var(--sx));
+  }
+  to {
+    transform: translateX(var(--ex));
+  }
+}
+@keyframes conc-mote-y {
+  0% {
+    transform: translateY(var(--sy));
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1);
+  }
+  50% {
+    transform: translateY(var(--my));
+    animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4);
+  }
+  100% {
+    transform: translateY(var(--ey));
+  }
+}
+@keyframes conc-mote-fade {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  85% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.2);
+  }
+}
+
+/* The Lord, its Focus and its Leylines burn on in the dark. */
+/* Halos behind the Lord and each ready Leyline (ConcentrateFx.tsx): each
+   holds its brightest glow and pulses only its opacity — the GPU's job —
+   rather than animating a box-shadow, which repaints the card every frame. */
+.conc-lord-halo,
+.conc-ley-halo {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.conc-lord-halo {
+  left: var(--lx);
+  top: var(--ly);
+  width: var(--lw);
+  height: var(--lh);
+  border-radius: calc(8px * var(--bs, 1));
+  box-shadow: 0 0 34px 10px color-mix(in srgb, var(--conc) 75%, transparent);
+  animation: conc-halo 1.7s ease-in-out infinite alternate;
+}
+.conc-ley-halo {
+  border-radius: calc(6px * var(--bs, 1));
+  box-shadow: 0 0 28px 10px color-mix(in srgb, var(--conc) 85%, transparent);
+  animation: conc-halo 1.4s ease-in-out infinite alternate;
+}
+@keyframes conc-halo {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.board-root.is-concentrating .counter-focus {
+  text-shadow: 0 0 12px var(--conc), 0 0 2px #000;
+}
+.board-root.is-concentrating .counter-focus .counter-value {
+  color: var(--conc-hi);
+}
+.concentrate-ready .card-face {
+  box-shadow: 0 0 0 2px var(--conc-hi);
+}
+/* A column of light rising off each ready Leyline. */
+.concentrate-ready::before {
+  content: '';
+  position: absolute;
+  top: auto;
+  left: 8%;
+  right: 8%;
+  bottom: 40%;
+  height: 130%;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(to top, color-mix(in srgb, var(--conc) 55%, transparent), transparent);
+  -webkit-mask-image: radial-gradient(60% 100% at 50% 100%, #000 30%, transparent 75%);
+  mask-image: radial-gradient(60% 100% at 50% 100%, #000 30%, transparent 75%);
+  animation: conc-column 2.2s ease-in-out infinite alternate;
+}
+@keyframes conc-column {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.concentrate-spent {
+  filter: brightness(0.7) saturate(0.7);
+}
+.concentrate-spent .card-face {
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--conc) 70%, transparent), 0 0 10px color-mix(in srgb, var(--conc) 35%, transparent);
+}
+
+/* The divider turns to white fire, light running out from the middle. */
+.board-root.is-concentrating .board-divider {
+  container-type: inline-size;
+  background: linear-gradient(90deg, transparent, #8ea9cc 10%, #ffffff 50%, #8ea9cc 90%, transparent);
+  box-shadow: 0 0 16px rgba(170, 205, 255, 0.75), 0 0 40px rgba(120, 165, 255, 0.35);
+}
+.board-root.is-concentrating .board-divider::before,
+.board-root.is-concentrating .board-divider::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  width: calc(140px * var(--bs, 1));
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #ffffff, rgba(190, 220, 255, 0.6) 50%, transparent);
+  pointer-events: none;
+  animation: conc-divider-run 2.6s cubic-bezier(0.3, 0, 0.7, 1) infinite;
+}
+.board-root.is-concentrating .board-divider::after {
+  animation-name: conc-divider-run-r;
+}
+@keyframes conc-divider-run {
+  from {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateX(-60cqw);
+    opacity: 0;
+  }
+}
+@keyframes conc-divider-run-r {
+  from {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateX(50cqw);
+    opacity: 0;
+  }
+}
+
+/* The plaque on the divider: the medallion with its rune, and the bar with
+   the name and Back Up. In the opening (.is-opening, 2.6s —
+   ConcentrateBanner.tsx) the medallion's own rune blooms huge at the
+   plaque's middle (--fx/--fy from where it rests, --fs its bloom scale),
+   then from 62% to 92% shrinks and slides home while the bar is revealed
+   from the middle outward, its left edge riding the rune: the same span
+   and easing on both, so the bar builds out of the rune. */
+.concentrate-banner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 12;
+  transform: translate(-50%, -50%);
+}
+.concentrate-plaque {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(14px * var(--bs, 1));
+  height: calc(46px * var(--bs, 1));
+  padding: 0 calc(8px * var(--bs, 1)) 0 calc(48px * var(--bs, 1));
+  white-space: nowrap;
+  border-radius: calc(6px * var(--bs, 1));
+  background:
+    radial-gradient(120% 140% at 30% 0%, rgba(140, 180, 255, 0.22), transparent 60%),
+    linear-gradient(180deg, #131b2c, #060a12);
+  border: 1px solid rgba(200, 222, 255, 0.8);
+  box-shadow:
+    inset 0 0 0 2px rgba(0, 0, 0, 0.6),
+    inset 0 0 0 3px rgba(200, 222, 255, 0.16),
+    0 0 28px rgba(150, 190, 255, 0.4),
+    0 10px 26px rgba(0, 0, 0, 0.75);
+}
+.concentrate-banner.is-opening .concentrate-plaque {
+  animation: conc-plaque-build 2.6s both;
+}
+@keyframes conc-plaque-build {
+  0%,
+  62% {
+    clip-path: inset(-40px 50% -40px 50%);
+    animation-timing-function: cubic-bezier(0.55, 0, 0.25, 1);
+  }
+  92% {
+    clip-path: inset(-40px 0 -40px 0);
+  }
+  93%,
+  100% {
+    clip-path: inset(-40px -40px -40px -40px);
+  }
+}
+/* A diamond capping the bar's right end. */
+.concentrate-plaque::after {
+  content: '';
+  position: absolute;
+  right: calc(-6px * var(--bs, 1));
+  top: 50%;
+  width: calc(10px * var(--bs, 1));
+  height: calc(10px * var(--bs, 1));
+  transform: translateY(-50%) rotate(45deg);
+  background: #0b1220;
+  border: 1px solid rgba(200, 222, 255, 0.85);
+  box-shadow: 0 0 8px rgba(150, 190, 255, 0.7);
+}
+
+/* The medallion: its rune glows and drifts between icy blue and violet,
+   three sparks orbit it, a pulse ripples out every few seconds. */
+.concentrate-medallion {
+  position: absolute;
+  left: calc(-30px * var(--bs, 1));
+  top: 50%;
+  width: calc(68px * var(--bs, 1));
+  height: calc(68px * var(--bs, 1));
+  transform: translateY(-50%);
+  color: #d6e8ff;
+  animation: conc-medallion-hue 7s ease-in-out infinite;
+}
+.concentrate-banner.is-opening .concentrate-medallion {
+  animation:
+    conc-medallion-bloom 2.6s both,
+    conc-medallion-hue 7s ease-in-out infinite;
+}
+@keyframes conc-medallion-bloom {
+  0% {
+    opacity: 0;
+    transform: translate(var(--fx, 0px), var(--fy, 0px)) translateY(-50%) scale(calc(var(--fs, 7.7) * 0.15)) rotate(-60deg);
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  23% {
+    opacity: 1;
+    transform: translate(var(--fx, 0px), var(--fy, 0px)) translateY(-50%) scale(var(--fs, 7.7)) rotate(0deg);
+    animation-timing-function: ease-in-out;
+  }
+  62% {
+    opacity: 1;
+    transform: translate(var(--fx, 0px), var(--fy, 0px)) translateY(-50%) scale(calc(var(--fs, 7.7) * 1.04)) rotate(10deg);
+    animation-timing-function: cubic-bezier(0.55, 0, 0.25, 1);
+  }
+  92%,
+  100% {
+    opacity: 1;
+    transform: translateY(-50%) scale(1) rotate(0deg);
+  }
+}
+/* Icy blue to violet and back, as a hue shift the GPU applies. */
+@keyframes conc-medallion-hue {
+  50% {
+    filter: hue-rotate(32deg);
+  }
+}
+.conc-medallion-disc {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, #1d2f4f 0, #070b14 70%);
+  border: 1px solid rgba(210, 228, 255, 0.9);
+  box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.55), inset 0 0 16px rgba(150, 190, 255, 0.45), 0 0 22px rgba(150, 190, 255, 0.6);
+}
+/* Its violet swell, a layer fading in and out. */
+.conc-medallion-disc::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 20px rgba(185, 160, 255, 0.55), 0 0 30px rgba(175, 150, 255, 0.7);
+  opacity: 0;
+  animation: conc-disc-hue 7s ease-in-out infinite;
+}
+@keyframes conc-disc-hue {
+  50% {
+    opacity: 1;
+  }
+}
+/* The disc gathers in only as the rune nears home — big, it's just the rune. */
+.concentrate-banner.is-opening .conc-medallion-disc {
+  animation: conc-disc-gather 2.6s both;
+}
+@keyframes conc-disc-gather {
+  0%,
+  74% {
+    opacity: 0;
+  }
+  92%,
+  100% {
+    opacity: 1;
+  }
+}
+/* The core, sparks and ripple wait for the landing, then come up. */
+.conc-medallion-extra {
+  transition: opacity 0.5s ease 0.1s;
+}
+.concentrate-banner.is-blooming .conc-medallion-extra {
+  opacity: 0;
+  transition: none;
+}
+.concentrate-medallion .conc-sigil {
+  position: absolute;
+  left: 8%;
+  top: 8%;
+  width: 84%;
+  height: 84%;
+}
+/* The same rune, blurred, behind it: its glow. */
+.concentrate-medallion .conc-sigil-glow {
+  opacity: 0.9;
+  animation: conc-glow-breathe 2.4s ease-in-out infinite;
+}
+/* Blurred inside each turning ring, so the blur is drawn once and turned. */
+.concentrate-medallion .conc-sigil-glow svg {
+  filter: blur(calc(2.5px * var(--bs, 1)));
+}
+.concentrate-medallion .conc-sigil-glow .conc-sigil-ring {
+  stroke-width: 3.2;
+}
+@keyframes conc-glow-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+.conc-medallion-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26%;
+  height: 26%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, #ffffff 0 30%, rgba(170, 205, 255, 0.7) 55%, transparent 72%);
+  animation: conc-heart 2.4s ease-in-out infinite;
+}
+@keyframes conc-heart {
+  50% {
+    transform: translate(-50%, -50%) scale(1.45);
+    opacity: 0.75;
+  }
+}
+.conc-medallion-ripple {
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  border: 1px solid rgba(200, 222, 255, 0.8);
+  pointer-events: none;
+  animation: conc-ripple 3.2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+@keyframes conc-ripple {
+  0% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+.conc-orbit {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  animation: conc-spin linear infinite;
+}
+.conc-orbit-0 {
+  animation-duration: 5.5s;
+}
+.conc-orbit-1 {
+  animation-duration: 8s;
+  animation-direction: reverse;
+  animation-delay: -2.67s;
+}
+.conc-orbit-2 {
+  animation-duration: 11s;
+  animation-delay: -7.33s;
+}
+.conc-spark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(4px * var(--bs, 1));
+  height: calc(4px * var(--bs, 1));
+  margin: calc(-2px * var(--bs, 1)) 0 0 calc(-2px * var(--bs, 1));
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 6px 2px rgba(170, 205, 255, 0.95);
+  animation: conc-spark-twinkle 1.7s ease-in-out infinite;
+}
+.conc-orbit-0 .conc-spark {
+  transform: translateX(calc(40px * var(--bs, 1)));
+}
+.conc-orbit-1 .conc-spark {
+  transform: translateX(calc(44px * var(--bs, 1))) scale(0.75);
+  animation-delay: -0.6s;
+}
+.conc-orbit-2 .conc-spark {
+  transform: translateX(calc(37px * var(--bs, 1))) scale(0.6);
+  animation-delay: -1.1s;
+}
+@keyframes conc-spark-twinkle {
+  50% {
+    opacity: 0.35;
+  }
+}
+/* The flash as the rune lands (mounted at that moment). */
+.conc-medallion-flash {
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95), rgba(170, 205, 255, 0.5) 45%, transparent 70%);
+  box-shadow: 0 0 0 2px #ffffff, 0 0 30px 10px rgba(170, 205, 255, 0.9);
+  animation: conc-medallion-flash 0.8s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+@keyframes conc-medallion-flash {
+  0% {
+    opacity: 1;
+    transform: scale(0.7);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+.concentrate-banner-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.concentrate-banner-title {
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: calc(17px * var(--bs, 1));
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: transparent;
+  background: linear-gradient(100deg, #b7cdee 40%, #ffffff 50%, #b7cdee 60%) 0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: drop-shadow(0 0 6px rgba(150, 190, 255, 0.65));
+  animation: conc-title-shine 4s ease-in-out infinite;
+}
+@keyframes conc-title-shine {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+.concentrate-banner-hint {
+  font-size: calc(10.5px * var(--bs, 1));
+  letter-spacing: 0.04em;
+  color: #93abcc;
+}
+.concentrate-back-btn {
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--bs, 1));
+  height: calc(30px * var(--bs, 1));
+  padding: 0 calc(12px * var(--bs, 1));
+  border-radius: calc(4px * var(--bs, 1));
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: calc(11px * var(--bs, 1));
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #e3efff;
+  background: linear-gradient(180deg, #22324d, #0d1524);
+  border: 1px solid rgba(200, 222, 255, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 2px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition:
+    transform 0.16s cubic-bezier(0.3, 1.4, 0.5, 1),
+    box-shadow 0.25s ease,
+    border-color 0.25s ease;
+}
+.concentrate-back-btn .btn-icon {
+  width: calc(14px * var(--bs, 1));
+  height: calc(14px * var(--bs, 1));
+}
+.concentrate-back-btn:hover {
+  transform: translateY(-1px);
+  border-color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 2px rgba(0, 0, 0, 0.45), 0 0 16px rgba(150, 190, 255, 0.6);
+}
+.concentrate-back-btn:hover .btn-icon {
+  transform: rotate(-25deg);
+}
+.concentrate-back-btn:active {
+  transform: translateY(1px) scale(0.97);
+}
+
+/* The opening's other layers, around the medallion's bloom: under the
+   plaque the board dims and a soft light sits behind the rune at full
+   size; over it a streak of light, the title drawing together letter by
+   letter, and a line beneath — both gone by the time the rune heads home. */
+.conc-intro-back,
+.conc-intro {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.conc-intro-back {
+  z-index: 11;
+}
+.conc-intro {
+  z-index: 14;
+}
+.conc-intro-back::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100vmax;
+  height: 100vmax;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(4, 7, 14, 0.72) 0, rgba(4, 7, 14, 0.4) 35%, transparent 72%);
+  animation: conc-intro-dim 2.6s ease both;
+}
+@keyframes conc-intro-dim {
+  0% {
+    opacity: 0;
+  }
+  15%,
+  65% {
+    opacity: 1;
+  }
+  95%,
+  100% {
+    opacity: 0;
+  }
+}
+.conc-intro-glow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(520px * var(--bs, 1));
+  height: calc(520px * var(--bs, 1));
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, rgba(150, 190, 255, 0.35), rgba(120, 140, 255, 0.12) 50%, transparent);
+  animation: conc-intro-glow 2.6s ease both;
+}
+@keyframes conc-intro-glow {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.3);
+  }
+  22% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  62% {
+    opacity: 0.8;
+    transform: translate(-50%, -50%) scale(1.05);
+  }
+  85%,
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+}
+.conc-intro-streak {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(1000px * var(--bs, 1));
+  height: 3px;
+  border-radius: 50%;
+  background: linear-gradient(90deg, transparent, #ffffff 50%, transparent);
+  box-shadow: 0 0 18px 5px rgba(170, 205, 255, 0.8);
+  animation: conc-intro-streak 1.2s 0.12s ease-out both;
+}
+@keyframes conc-intro-streak {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scaleX(0);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scaleX(1);
+  }
+}
+.conc-intro-title {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -64%);
+  white-space: nowrap;
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: calc(56px * var(--bs, 1));
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #ffffff;
+  text-shadow: 0 0 18px rgba(150, 190, 255, 0.95), 0 0 46px rgba(110, 160, 255, 0.6), 0 2px 0 #000;
+}
+.conc-intro-title span {
+  display: inline-block;
+  animation: conc-letter 1.75s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+/* Scale and opacity only: a blur here kept all eleven letters off the GPU. */
+@keyframes conc-letter {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(1.7);
+  }
+  32% {
+    opacity: 1;
+    transform: none;
+  }
+  78% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.92);
+  }
+}
+.conc-intro-sub {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, 110%);
+  white-space: nowrap;
+  font-family: 'Cinzel', serif;
+  font-size: calc(15px * var(--bs, 1));
+  letter-spacing: 0.16em;
+  color: #c3d8f4;
+  text-shadow: 0 0 10px rgba(110, 160, 255, 0.7), 0 1px 0 #000;
+  animation: conc-intro-sub 2.6s ease both;
+}
+@keyframes conc-intro-sub {
+  0%,
+  18% {
+    opacity: 0;
+  }
+  36%,
+  58% {
+    opacity: 0.95;
+  }
+  68%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* A bead of Focus thrown to the counter (ConcentrateOrbs.tsx). */
+.conc-orb-x {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 6000;
+  pointer-events: none;
+}
+.conc-orb {
+  display: block;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0 28%, var(--orb) 55%, transparent 72%);
+}
+.conc-orb-head {
+  box-shadow: 0 0 16px 5px var(--orb);
+}
+.conc-orb-burst {
+  position: fixed;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px solid var(--orb);
+  box-shadow: 0 0 18px var(--orb), inset 0 0 12px var(--orb);
+  pointer-events: none;
+  z-index: 6000;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conc-intro,
+  .conc-intro-back,
+  .conc-over {
+    display: none;
+  }
+  .conc-sigil-ring,
+  .conc-lord-halo,
+  .conc-ley-halo,
+  .conc-medallion-disc::after,
+  .conc-pool,
+  .conc-lord-sigil,
+  .concentrate-ready .card-face,
+  .concentrate-ready::before,
+  .concentrate-medallion,
+  .conc-medallion-disc,
+  .conc-sigil-glow,
+  .conc-medallion-core,
+  .conc-medallion-ripple,
+  .conc-orbit,
+  .conc-spark,
+  .conc-medallion-flash,
+  .concentrate-banner-title,
+  .board-root.is-concentrating .nexus-lord-panel .lord-aura > .card-view,
+  .board-root.is-concentrating .board-divider::before,
+  .board-root.is-concentrating .board-divider::after {
+    animation: none;
+  }
+  .concentrate-ready .card-face {
+    box-shadow: 0 0 0 2px var(--conc-hi), 0 0 18px 6px color-mix(in srgb, var(--conc) 70%, transparent);
+  }
+}
+
+/* ---- Start-of-turn triggers (TurnTriggers.tsx) ----
+   At the middle left of the board, on the center divider: a plate saying
+   whose triggers are resolving, and the triggering cards, each in a
+   glowing gold border with a light sweeping across it. Click one once
+   it's resolved and it flares and dissolves. */
+.turn-triggers {
+  position: absolute;
+  left: calc(26px * var(--bs, 1));
+  top: 50%;
+  z-index: 13;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(8px * var(--bs, 1));
+  pointer-events: none;
+}
+.turn-triggers-plate {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: calc(6px * var(--bs, 1)) calc(12px * var(--bs, 1));
+  border-radius: calc(6px * var(--bs, 1));
+  background: linear-gradient(180deg, rgba(30, 24, 12, 0.94), rgba(10, 8, 4, 0.94));
+  border: 1px solid rgba(232, 196, 104, 0.75);
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.55), 0 0 18px rgba(232, 196, 104, 0.3), 0 8px 20px rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+  animation: turn-triggers-plate-in 0.45s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+@keyframes turn-triggers-plate-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(-16px * var(--bs, 1)));
+  }
+}
+.turn-triggers-title {
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: calc(14px * var(--bs, 1));
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #f4dc96;
+  text-shadow: 0 0 8px rgba(232, 196, 104, 0.6), 0 1px 0 #000;
+}
+.turn-triggers-who {
+  font-size: calc(11px * var(--bs, 1));
+  color: #e8dcc0;
+  max-width: calc(300px * var(--bs, 1));
+}
+.turn-triggers-next {
+  font-size: calc(10px * var(--bs, 1));
+  letter-spacing: 0.04em;
+  color: #a8987a;
+}
+.turn-triggers-stack {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(12px * var(--bs, 1));
+  pointer-events: auto;
+}
+.turn-trigger {
+  position: relative;
+  width: calc(140px * var(--bs, 1));
+  padding: 0;
+  border: 2px solid #f0cf73;
+  border-radius: calc(8px * var(--bs, 1));
+  background: #000;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 0 14px 2px rgba(240, 207, 115, 0.55), 0 10px 22px rgba(0, 0, 0, 0.7);
+  transition:
+    transform 0.18s cubic-bezier(0.3, 1.4, 0.5, 1),
+    border-color 0.2s ease;
+}
+.turn-trigger img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: calc(6px * var(--bs, 1));
+}
+/* The glow's swell: a brighter glow on its own layer, fading in and out. */
+.turn-trigger::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  box-shadow: 0 0 26px 6px rgba(255, 220, 130, 0.85);
+  pointer-events: none;
+  opacity: 0;
+  animation: turn-trigger-glow 1.8s ease-in-out infinite;
+}
+/* The light sweeping across: a band sliding over the card, clipped to it. */
+.turn-trigger-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(6px * var(--bs, 1));
+  overflow: hidden;
+  pointer-events: none;
+}
+.turn-trigger-sweep::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 45%;
+  background: linear-gradient(105deg, transparent, rgba(255, 240, 200, 0.4) 50%, transparent);
+  transform: translateX(-110%);
+  animation: turn-trigger-sweep 2.6s ease-in-out infinite;
+}
+.turn-trigger-name {
+  display: block;
+  padding: calc(30px * var(--bs, 1)) calc(8px * var(--bs, 1));
+  font-family: 'Cinzel', serif;
+  font-size: calc(12px * var(--bs, 1));
+  color: #f4dc96;
+}
+@keyframes turn-trigger-glow {
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes turn-trigger-sweep {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(240%);
+  }
+}
+.turn-trigger:hover:not(:disabled) {
+  transform: translateY(calc(-4px * var(--bs, 1))) scale(1.04);
+  border-color: #fff3cc;
+}
+.turn-trigger:active:not(:disabled) {
+  transform: scale(0.97);
+}
+/* Clicked off: it flares and dissolves. */
+.turn-trigger.is-resolving {
+  pointer-events: none;
+  animation: turn-trigger-resolve 0.38s ease-in forwards;
+}
+@keyframes turn-trigger-resolve {
+  0% {
+    transform: scale(1);
+    filter: brightness(1);
+    opacity: 1;
+  }
+  35% {
+    transform: scale(1.08);
+    filter: brightness(2.2);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.18);
+    filter: brightness(2.5);
+    opacity: 0;
+  }
+}
+/* Watching the other player resolve theirs (online). */
+.turn-triggers.is-watching .turn-trigger {
+  cursor: default;
+  opacity: 0.85;
+}
+.turn-triggers.is-watching .turn-trigger::before {
+  animation-duration: 3.6s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-triggers-plate,
+  .turn-trigger::before,
+  .turn-trigger-sweep::before {
+    animation: none;
+  }
+  .turn-trigger.is-resolving {
+    animation: none;
+    opacity: 0;
   }
 }

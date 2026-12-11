@@ -4,6 +4,7 @@ import { DroppableZone } from './DroppableZone';
 import { ZoneCorners } from './ZoneCorners';
 import { zoneDropId } from './dnd';
 import { useGameStore } from '../engine/store';
+import { canConcentrate } from '../engine/concentrate';
 import { useFitScale } from './useFitScale';
 import { useLandFlights } from './landFlight';
 import { BOARD_CARD_W, CARD_RATIO, LEYLINE_STACK_DX, LEYLINE_STACK_DY, boardCardScale, useBoardLayout } from './boardScale';
@@ -33,6 +34,15 @@ const STACK_CAP = 2;
 
 export function LeylineRow({ player, cards, viewer, isOpponent, pendingPaymentLeylineIds }: LeylineRowProps) {
   const dispatch = useGameStore((s) => s.dispatch);
+  // In the Concentrate phase, the Leylines that can Concentrate stay lit
+  // (glowing while ready, calmer once spent); everything else greys out.
+  const concentrate = useGameStore((s) => s.state?.concentrate);
+  const gameState = useGameStore((s) => (s.state?.concentrate ? s.state : undefined));
+  const concentrateClass = (card: CardInstance) => {
+    if (!concentrate || !gameState || !canConcentrate(gameState, card)) return '';
+    if (!card.exhausted) return ' concentrate-ready';
+    return concentrate.tapped.includes(card.id) ? ' concentrate-spent' : '';
+  };
 
   const sorted = cards.slice().sort((a, b) => a.zoneIndex - b.zoneIndex);
   const groupOrder: string[] = [];
@@ -92,7 +102,7 @@ export function LeylineRow({ player, cards, viewer, isOpponent, pendingPaymentLe
                   size="md"
                   scale={cardScale}
                   flipped180={isOpponent}
-                  className={`leyline-card card-land${pendingPaymentLeylineIds?.has(card.id) ? ' leyline-pending-payment' : ''}`}
+                  className={`leyline-card card-land${pendingPaymentLeylineIds?.has(card.id) ? ' leyline-pending-payment' : ''}${concentrateClass(card)}`}
                   style={{ position: 'absolute', left: i * dx, top: i * dy, zIndex: i }}
                   onClick={toggleTap(card)}
                   viewer={viewer}

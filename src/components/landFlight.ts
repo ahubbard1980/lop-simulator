@@ -1,4 +1,4 @@
-import { useLayoutEffect, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { useGameStore } from '../engine/store';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import type { CardInstance } from '../engine/types';
@@ -135,20 +135,29 @@ export function flyCardIn(
   const fx = from.x;
   const fy = from.y;
 
-  const ghost = target.cloneNode(true) as HTMLElement;
-  ghost.classList.remove('card-land');
-  ghost.classList.add('card-play-flight');
+  // GPU-only flight: the wrapper only moves (transform), carrying a static
+  // shadow (and the pile's coloured glow) that the compositor draws with it;
+  // the card inside only changes brightness/tone — filters that don't move
+  // pixels, so they run on the compositor too. Animating a drop-shadow or a
+  // box-shadow instead would repaint the card every frame of the flight,
+  // right while the zone it lands in re-renders.
+  const ghost = document.createElement('div');
+  ghost.className = 'card-play-flight';
+  const tint = opts.tint ? ` ${opts.tint}` : '';
   Object.assign(ghost.style, {
     position: 'fixed',
     left: `${fx - w / 2}px`,
     top: `${fy - h / 2}px`,
     width: `${w}px`,
     height: `${h}px`,
-    margin: '0',
     zIndex: '5000',
     pointerEvents: 'none',
-    transition: 'none',
+    filter: `drop-shadow(0 12px 14px rgba(0,0,0,0.5))${tint}`,
   });
+  const face = target.cloneNode(true) as HTMLElement;
+  face.classList.remove('card-land');
+  Object.assign(face.style, { position: 'absolute', left: '0', top: '0', width: `${w}px`, height: `${h}px`, margin: '0', transform: 'none', transition: 'none' });
+  ghost.appendChild(face);
   document.body.appendChild(ghost);
   // The real card waits, hidden. This flight replaces its own CSS drop-in
   // (.card-land and its ripple), so those are run to their end now, while
@@ -166,18 +175,13 @@ export function flyCardIn(
   const drift = 26 * bs;
   const lift = 10 * bs;
   const tf = (x: number, y: number, s: number, r: number) => `translate(${x}px, ${y}px) scale(${s}) rotate(${r}deg)`;
-  const tint = opts.tint ? ` ${opts.tint}` : '';
   const [toneOff, toneOn] = opts.tone ? [`${opts.tone[0]} `, `${opts.tone[1]} `] : ['', ''];
   // Lifted: straightened — to its final turn if that's only a nudge away, else upright, to tip over as it drops.
   const liftTurn = Math.abs(turn - start) <= 45 ? turn : Math.round(start / 90) * 90;
-  const lifted = { transform: tf(drift, -lift, s0 * 1.14, liftTurn), filter: `${toneOn}brightness(1.12) drop-shadow(0 22px 24px rgba(0,0,0,0.55))${tint}` };
-  ghost.animate(
-    [
-      { transform: tf(0, 0, s0, start), filter: `${toneOff}brightness(1) drop-shadow(0 6px 10px rgba(0,0,0,0.45))${tint}`, offset: 0 },
-      { ...lifted, offset: 1 },
-    ],
-    { duration: DRIFT_MS, delay, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)', fill: 'both' },
-  );
+  const liftedAt = tf(drift, -lift, s0 * 1.14, liftTurn);
+  const liftedLook = `${toneOn}brightness(1.12)`;
+  ghost.animate([{ transform: tf(0, 0, s0, start) }, { transform: liftedAt }], { duration: DRIFT_MS, delay, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)', fill: 'both' });
+  face.animate([{ filter: `${toneOff}brightness(1)` }, { filter: liftedLook }], { duration: DRIFT_MS, delay, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)', fill: 'both' });
 
   let landed = false;
   const land = () => {
@@ -193,13 +197,14 @@ export function flyCardIn(
     if (opts.onLand) opts.onLand(target);
     target.animate([{ scale: '0.975' }, { scale: '1.01' }, { scale: '1' }], { duration: 320, easing: 'ease-out' });
     if (opts.onLand) return;
-    target.animate(
-      [
-        { boxShadow: '0 0 0 2px rgba(246, 226, 166, 0.9), 0 0 18px 4px rgba(232, 201, 119, 0.55)', offset: 0 },
-        { boxShadow: '0 0 0 14px rgba(232, 201, 119, 0), 0 0 0 0 rgba(232, 201, 119, 0)', offset: 1 },
-      ],
-      { duration: 800, easing: 'ease-out' },
-    );
+    // The ring is its own element, scaling out and fading — no box-shadow to repaint.
+    const ring = document.createElement('span');
+    ring.className = 'card-land-ring';
+    target.appendChild(ring);
+    ring
+      .animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.16, 1.12)', opacity: 0 }], { duration: 800, easing: 'ease-out', fill: 'forwards' })
+      .finished.catch(() => {})
+      .finally(() => ring.remove());
   };
   window.setTimeout(() => {
     if (!target.isConnected) return land();
@@ -210,12 +215,13 @@ export function flyCardIn(
     const ty = to.top + to.height / 2 - fy;
     const drop = ghost.animate(
       [
-        { ...lifted, offset: 0, easing: 'cubic-bezier(0.55, 0, 0.3, 1)' },
-        { transform: tf(tx, ty - 3 * bs, k * 1.025, turn), filter: `${toneOn}brightness(1.05) drop-shadow(0 6px 8px rgba(0,0,0,0.45))${tint}`, offset: 0.8, easing: 'ease-out' },
-        { transform: tf(tx, ty, k, turn), filter: `${toneOn}brightness(1) drop-shadow(0 2px 4px rgba(0,0,0,0.4))${tint}`, offset: 1 },
+        { transform: liftedAt, offset: 0, easing: 'cubic-bezier(0.55, 0, 0.3, 1)' },
+        { transform: tf(tx, ty - 3 * bs, k * 1.025, turn), offset: 0.8, easing: 'ease-out' },
+        { transform: tf(tx, ty, k, turn), offset: 1 },
       ],
       { duration: DROP_MS, fill: 'both' },
     );
+    face.animate([{ filter: liftedLook }, { filter: `${toneOn}brightness(1.05)`, offset: 0.8 }, { filter: `${toneOn}brightness(1)` }], { duration: DROP_MS, fill: 'both' });
     drop.onfinish = land;
     drop.oncancel = land;
     // Animation events only fire on rendered frames; a timer still runs in a
@@ -228,7 +234,13 @@ export function flyCardIn(
  * Flies cards that just arrived in this zone in from where they were (see
  * the comment at the top); `landingFor` can give a card its own landing in
  * place of the gold ring.
+ *
+ * A token comes from nowhere, so it has no flight: it just drops in with
+ * .card-land. It still hits the table with the same thump, timed to that
+ * drop-in's touch-down.
  */
+/** When .card-land (0.95s, eased) touches down. */
+const TOKEN_TOUCHDOWN_MS = 450;
 export function useLandFlights(
   containerRef: RefObject<HTMLElement | null>,
   cards: CardInstance[],
@@ -236,6 +248,19 @@ export function useLandFlights(
 ) {
   ensureSubscribed();
   useLayoutEffect(() => preloadSfx(SFX.cardLand), []);
+  const known = useRef<Set<string> | null>(null);
+  useLayoutEffect(() => {
+    const before = known.current;
+    known.current = new Set(cards.map((c) => c.id));
+    // Not on first showing (a reload), nor while an online game catches up.
+    const net = useMultiplayerStore.getState();
+    if (!before || (net.mySeat !== null && !net.synced)) return;
+    let n = 0;
+    cards.forEach((c) => {
+      if (before.has(c.id) || sources.has(c.id) || !c.id.startsWith('token_') || n >= 4) return;
+      window.setTimeout(() => playSfx(SFX.cardLand), TOKEN_TOUCHDOWN_MS + n++ * 90);
+    });
+  }, [cards]);
   useLayoutEffect(() => {
     const root = containerRef.current;
     if (!root || sources.size === 0) return;

@@ -5,6 +5,7 @@ import { useUIStore } from '../engine/uiStore';
 import { useGameStore } from '../engine/store';
 import { tokenAction, tokenOptionsFor, tokenPositions } from '../engine/cardEffects';
 import { liveRevealIds } from '../engine/reducer';
+import { countersOfCard } from '../engine/counterKinds';
 
 const OTHER_PLAYER: Record<PlayerId, PlayerId> = { p1: 'p2', p2: 'p1' };
 
@@ -126,41 +127,9 @@ export function buildCardMenuItems(card: CardInstance, viewer: PlayerId, dispatc
       onClick: () => dispatch({ ...base, type: 'REVEAL_CARD', cardId: card.id, toPlayer: OTHER_PLAYER[card.owner] }),
     },
     ...(card.zone === 'hand' ? handRevealItems(card.owner, viewer, dispatch) : []),
-    {
-      label: 'Add counter…',
-      separatorBefore: true,
-      onClick: () => {
-        const name = window.prompt('Counter name?', 'counter');
-        if (name) dispatch({ ...base, type: 'ADJUST_CARD_COUNTER', cardId: card.id, counter: name, delta: 1 });
-      },
-    },
-    // One-click removal per counter the card actually has, instead of
-    // making the other player retype the exact name (case/spelling had to
-    // match the original "Add counter…" prompt exactly, which was the
-    // actual complaint). +1/+1 and -1/-1 already get their own dedicated
-    // add/remove pair below, so they're excluded here to avoid duplicates.
-    ...Object.entries(card.counters)
-      .filter(([name, value]) => value > 0 && name !== '+1/+1' && name !== '-1/-1')
-      .map(([name]) => ({
-        label: `Remove ${name} counter`,
-        onClick: () => dispatch({ ...base, type: 'ADJUST_CARD_COUNTER', cardId: card.id, counter: name, delta: -1 }),
-      })),
-    {
-      label: 'Add +1/+1 counter',
-      onClick: () => dispatch({ ...base, type: 'ADJUST_CARD_COUNTER', cardId: card.id, counter: '+1/+1', delta: 1 }),
-    },
-    {
-      label: 'Remove +1/+1 counter',
-      onClick: () => dispatch({ ...base, type: 'ADJUST_CARD_COUNTER', cardId: card.id, counter: '+1/+1', delta: -1 }),
-    },
-    {
-      label: 'Add -1/-1 counter',
-      onClick: () => dispatch({ ...base, type: 'ADJUST_CARD_COUNTER', cardId: card.id, counter: '-1/-1', delta: 1 }),
-    },
-    {
-      label: 'Remove -1/-1 counter',
-      onClick: () => dispatch({ ...base, type: 'ADJUST_CARD_COUNTER', cardId: card.id, counter: '-1/-1', delta: -1 }),
-    },
+    // Counters: every one this match's cards can make, added with a click,
+    // and a − / + for each the card has (ContextMenu.tsx CounterPanel).
+    { label: 'Counters', separatorBefore: true, counters: { cardId: card.id, player: viewer } },
     {
       label: 'Move to top of deck',
       separatorBefore: true,
@@ -206,26 +175,13 @@ export function buildNexusLordMenuItems(card: CardInstance, viewer: PlayerId, di
       onClick: () => dispatch({ ...base, type: 'FLIP_CARD', cardId: card.id, isFlipped: !card.isFlipped }),
     },
     {
-      // Lords track their progress toward Ascending with these (e.g.
-      // Aelorian: "put an Ascension counter on this"). Its "Remove" item
-      // comes from the per-counter list below once there is one.
-      label: 'Add Ascension counter',
+      // The Lord's own counters lead (its text's: Drazhul's Cinder, Ragnar's
+      // Fury…), then Ascension, which Lords track their progress toward
+      // Ascending with, then the rest of the match's.
+      label: 'Counters',
       separatorBefore: true,
-      onClick: () => dispatch({ ...base, type: 'ADJUST_CARD_COUNTER', cardId: card.id, counter: 'Ascension', delta: 1 }),
+      counters: { cardId: card.id, player: viewer, first: [...countersOfCard(card), 'Ascension'] },
     },
-    {
-      label: 'Add counter…',
-      onClick: () => {
-        const name = window.prompt('Counter name?', 'counter');
-        if (name) dispatch({ ...base, type: 'ADJUST_CARD_COUNTER', cardId: card.id, counter: name, delta: 1 });
-      },
-    },
-    ...Object.entries(card.counters)
-      .filter(([, value]) => value > 0)
-      .map(([name]) => ({
-        label: `Remove ${name} counter`,
-        onClick: () => dispatch({ ...base, type: 'ADJUST_CARD_COUNTER', cardId: card.id, counter: name, delta: -1 }),
-      })),
   ];
 
   if (relatedArrowIds.length > 0) {

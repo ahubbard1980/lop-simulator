@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useDndContext } from '@dnd-kit/core';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 import { DraggableCard } from './DraggableCard';
@@ -8,6 +9,8 @@ import { DraggableCard } from './DraggableCard';
 export function PeekOverlay() {
   const peek = useUIStore((s) => s.peek);
   const closePeek = useUIStore((s) => s.closePeek);
+  // Fades away while a card is dragged out, like ZoneOverlay.
+  const dragging = !!useDndContext().active;
   // Select the stable `cards` map reference itself, then derive the peeked
   // list with useMemo — returning a freshly-mapped array straight from the
   // selector defeats useSyncExternalStore's reference-equality check and
@@ -21,7 +24,7 @@ export function PeekOverlay() {
   if (!peek) return null;
 
   return (
-    <div className="zone-overlay-backdrop" onClick={closePeek}>
+    <div className={`zone-overlay-backdrop${dragging ? ' is-dragging-out' : ''}`} onClick={closePeek}>
       <div className="zone-overlay peek-overlay" onClick={(e) => e.stopPropagation()}>
         <div className="zone-overlay-header">
           <span>Private peek — top {peek.cardIds.length} card{peek.cardIds.length === 1 ? '' : 's'} (only you can see this)</span>

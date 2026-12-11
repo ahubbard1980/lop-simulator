@@ -169,4 +169,28 @@ export interface GameState {
   rngState: number;
   /** The best-of-three this game is part of; absent in states from before matches existed. */
   match?: MatchState;
+  /** Empty passes in a row this turn (engine/concentrate.ts); absent counts as 0. */
+  quietPasses?: number;
+  /** Whether anything that isn't quiet (concentrate.ts quietAction) has happened since the last pass. */
+  actedSincePass?: boolean;
+  /** Present while the board is in the Concentrate phase. */
+  concentrate?: ConcentrateState;
+  /** This turn's start-of-turn triggers still to resolve, in order — the
+   * Initiative player's first (engine/turnTriggers.ts). Absent when none. */
+  turnTriggers?: TurnTrigger[];
+}
+
+export interface TurnTrigger {
+  cardId: string;
+  player: PlayerId;
+}
+
+/** The Concentrate phase in progress — what Back Up needs to undo it. */
+export interface ConcentrateState {
+  /** The pass that began this phase (its action id), so Back Up is aimed at this phase and no later one. */
+  id?: string;
+  /** Who passed last, into the phase: Back Up gives them the Action again. */
+  resume: PlayerId;
+  /** Leylines exhausted to Concentrate this phase, each having given its owner 1 Focus. */
+  tapped: string[];
 }

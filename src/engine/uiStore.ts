@@ -16,6 +16,15 @@ export interface ContextMenuItem {
     defaultCount: number;
     onCreate: (count: number) => void;
   };
+  /** Renders as the card's Counters panel (ContextMenu.tsx CounterPanel):
+   * a '−  n  +' row for each counter it has, and every counter this match's
+   * cards can make (engine/counterKinds.ts) to add with a click. */
+  counters?: {
+    cardId: string;
+    player: PlayerId;
+    /** Offered first, e.g. Ascension on a Nexus Lord. */
+    first?: string[];
+  };
 }
 
 interface PeekState {

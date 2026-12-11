@@ -36,7 +36,13 @@ export function Counter({ label, value, kind = 'health', onIncrement, onDecremen
   const comboRef = useRef<{ total: number; at: number } | null>(null);
   const [fx, setFx] = useState<{ id: number; from: number; dir: 'up' | 'down'; total: number } | null>(null);
 
-  useEffect(() => preloadSfx(SFX.focusTick), []);
+  useEffect(() => {
+    preloadSfx(SFX.focusTick);
+    if (kind === 'focus') {
+      preloadSfx(SFX.focusGain);
+      preloadSfx(SFX.focusLoss);
+    }
+  }, [kind]);
 
   useEffect(() => {
     const prev = prevRef.current;
@@ -47,12 +53,14 @@ export function Counter({ label, value, kind = 'health', onIncrement, onDecremen
     const combo = comboRef.current;
     const total = combo && now - combo.at < COMBO_MS && Math.sign(combo.total) === Math.sign(delta) ? combo.total + delta : delta;
     comboRef.current = { total, at: now };
-    // Ticks with every change (not while catching up on the log).
+    // A sound with every change (not while catching up on the log): Focus
+    // swells up or down, Health ticks.
     const net = useMultiplayerStore.getState();
-    if (net.mySeat === null || net.synced) playSfx(SFX.focusTick);
+    if (net.mySeat === null || net.synced) playSfx(kind === 'focus' ? (delta > 0 ? SFX.focusGain : SFX.focusLoss) : SFX.focusTick);
     fxSeq += 1;
     setFx({ id: fxSeq, from: prev, dir: delta > 0 ? 'up' : 'down', total });
-  }, [value]);
+    // (kind never changes for a counter; a re-run with the same value is a no-op.)
+  }, [value, kind]);
 
   useEffect(() => {
     if (!fx) return;

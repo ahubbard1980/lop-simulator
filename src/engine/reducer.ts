@@ -1,8 +1,10 @@
 import { produce } from 'immer';
 import type { Action } from './actions';
-import type { CardInstance, GameState, HandReveal, LogEntry, ZoneName } from './types';
+import type { CardInstance, GameState, HandReveal, LogEntry, ZoneName, PlayerId } from './types';
 import { seededShuffle, rollDie } from './rng';
 import { hasRush, isAscended } from './keywords';
+import { PASSES_TO_CONCENTRATE, canConcentrate, quietAction } from './concentrate';
+import { collectTurnTriggers } from './turnTriggers';
 import { gameDecided, hasSubmitted, isResplitOf, matchWinner, otherPlayer, sideboarding, winsOf } from './match';
 
 // The action reduce() is applying right now. Log entries take their id and
@@ -60,6 +62,57 @@ function nextSharedZoneIndex(state: GameState, zone: string): number {
  * state it had the moment it moves to one. */
 const TAPPABLE_ZONES = new Set<ZoneName>(['field', 'leylineRow', 'nexusLord']);
 
+/** Readies every permanent in play and both Nexus Lords. */
+function readyAll(draft: GameState) {
+  Object.values(draft.cards).forEach((card) => {
+    if (TAPPABLE_ZONES.has(card.zone)) {
+      card.exhausted = false;
+      card.resonanceLocked = false;
+    }
+  });
+}
+
+/** Moves up to `count` cards from the top of `player`'s deck into their hand; returns how many. */
+function drawCards(draft: GameState, player: PlayerId, count: number): number {
+  const toDraw = cardsInZone(draft, player, 'deck').slice(0, count);
+  const handIndexStart = nextZoneIndex(draft, player, 'hand');
+  toDraw.forEach((c, i) => {
+    const card = draft.cards[c.id];
+    card.zone = 'hand';
+    card.zoneIndex = handIndexStart + i;
+    card.faceDown = false;
+    card.exhausted = false;
+  });
+  return toDraw.length;
+}
+
+/**
+ * The Awaken draw: at the start of every turn, the first included, both
+ * players draw a card. A player with no cards at all (Goldfish's empty
+ * opponent) is skipped; one whose deck has run out is noted in the log, and
+ * the loss that follows is left to the players.
+ */
+function awakenDraw(draft: GameState, by: Action['player']) {
+  const drew: string[] = [];
+  (Object.keys(draft.players) as PlayerId[]).forEach((p) => {
+    if (!Object.values(draft.cards).some((c) => c.owner === p && c.type !== 'Token')) return;
+    if (drawCards(draft, p, 1) > 0) drew.push(playerName(draft, p));
+    else pushLog(draft, by, `${playerName(draft, p)} has no cards left to draw`);
+  });
+  if (drew.length) pushLog(draft, by, `${drew.join(' and ')} ${drew.length > 1 ? 'each draw' : 'draws'} a card`);
+}
+
+/** Is any player still choosing their opening hand? */
+export function mulliganPending(state: GameState): boolean {
+  return Object.values(state.players).some((pl) => pl.mulligan === 'pending');
+}
+
+/** Once the last opening hand is settled, turn 1's Awaken draw. */
+function afterMulligan(draft: GameState, by: Action['player']) {
+  if (mulliganPending(draft)) return;
+  awakenDraw(draft, by);
+}
+
 /** Put a card on top of its owner's Dustrealm (a token just ceases to exist). Returns false for a token. */
 function sendToDustrealm(draft: GameState, card: CardInstance): boolean {
   if (card.type === 'Token') {
@@ -78,7 +131,14 @@ function sendToDustrealm(draft: GameState, card: CardInstance): boolean {
 export function reduce(state: GameState, action: Action): GameState {
   applying = action;
   try {
-    return pruneHandReveal(produceFor(state, action));
+    const next = pruneTurnTriggers(pruneHandReveal(produceFor(state, action)));
+    // Doing anything between passes keeps the next pass from being empty.
+    if (next !== state && !next.actedSincePass && !quietAction(state, action)) {
+      return produce(next, (draft) => {
+        draft.actedSincePass = true;
+      });
+    }
+    return next;
   } finally {
     applying = null;
   }
@@ -94,6 +154,19 @@ export function liveRevealIds(reveal: HandReveal, cards: GameState['cards']): st
   return reveal.cardIds.filter((id) => {
     const c = cards[id];
     return !!c && c.owner === reveal.from && c.zone === 'hand' && c.revealedTo.includes(reveal.to);
+  });
+}
+
+/** A queued start-of-turn trigger whose card no longer exists (a token that
+ * died or was banished) can't be shown or clicked, so it leaves the queue —
+ * otherwise it would hold up the Action Phase for good. */
+function pruneTurnTriggers(state: GameState): GameState {
+  const queue = state.turnTriggers;
+  if (!queue?.length || queue.every((t) => state.cards[t.cardId])) return state;
+  return produce(state, (draft) => {
+    const kept = queue.filter((t) => draft.cards[t.cardId]);
+    if (kept.length) draft.turnTriggers = kept;
+    else delete draft.turnTriggers;
   });
 }
 
@@ -205,12 +278,31 @@ function produceFor(state: GameState, action: Action): GameState {
       case 'TAP_CARD': {
         const card = draft.cards[action.cardId];
         if (!card || !TAPPABLE_ZONES.has(card.zone)) return;
+        const wasExhausted = card.exhausted;
         card.exhausted = action.exhausted;
         // Readying (by any means) clears the "entered exhausted" lock —
         // once it's genuinely ready again, tapping it back down is real
         // Resonance, not the free entry-tap.
         if (!action.exhausted) card.resonanceLocked = false;
         pushLog(draft, action.player, `${playerName(draft, action.player)} ${action.exhausted ? 'exhausts' : 'readies'} ${card.name}`);
+        // In the Concentrate phase, exhausting a Leyline that can Concentrate
+        // gives its owner 1 Focus; readying it again takes that Focus back.
+        const conc = draft.concentrate;
+        if (conc) {
+          const owner = draft.players[card.owner];
+          const at = conc.tapped.indexOf(card.id);
+          if (action.exhausted && !wasExhausted && at < 0 && owner && canConcentrate(draft, card)) {
+            conc.tapped.push(card.id);
+            owner.focus += 1;
+            pushLog(draft, action.player, `${owner.name} Concentrates with ${card.name}: +1 Focus (${owner.focus})`);
+          } else if (!action.exhausted && at >= 0) {
+            conc.tapped.splice(at, 1);
+            if (owner) {
+              owner.focus = Math.max(0, owner.focus - 1);
+              pushLog(draft, action.player, `${owner.name} takes back the Focus from ${card.name} (${owner.focus})`);
+            }
+          }
+        }
         break;
       }
       case 'FLIP_CARD': {
@@ -282,27 +374,33 @@ function produceFor(state: GameState, action: Action): GameState {
         break;
       }
       case 'DRAW': {
-        const deck = cardsInZone(draft, action.targetPlayer, 'deck');
-        const toDraw = deck.slice(0, action.count);
-        const handIndexStart = nextZoneIndex(draft, action.targetPlayer, 'hand');
-        toDraw.forEach((c, i) => {
-          const card = draft.cards[c.id];
-          card.zone = 'hand';
-          card.zoneIndex = handIndexStart + i;
-          card.faceDown = false;
-          card.exhausted = false;
-        });
-        pushLog(draft, action.player, `${playerName(draft, action.targetPlayer)} draws ${toDraw.length}`);
+        const n = drawCards(draft, action.targetPlayer, action.count);
+        pushLog(draft, action.player, `${playerName(draft, action.targetPlayer)} draws ${n}`);
         break;
       }
       case 'SHUFFLE_DECK': {
         const deck = cardsInZone(draft, action.targetPlayer, 'deck');
-        const { result, nextSeed } = seededShuffle(deck.map((c) => c.id), draft.rngState);
+        const inDeck = new Set(deck.map((c) => c.id));
+        const top = (action.keepTop ?? []).filter((id) => inDeck.has(id));
+        const bottom = (action.keepBottom ?? []).filter((id) => inDeck.has(id) && !top.includes(id));
+        const kept = new Set([...top, ...bottom]);
+        const { result, nextSeed } = seededShuffle(
+          deck.filter((c) => !kept.has(c.id)).map((c) => c.id),
+          draft.rngState,
+        );
         draft.rngState = nextSeed;
-        result.forEach((id, i) => {
+        [...top, ...result, ...bottom].forEach((id, i) => {
           draft.cards[id].zoneIndex = i;
         });
-        pushLog(draft, action.player, `${playerName(draft, action.targetPlayer)} shuffles their deck`);
+        const keeps = [
+          top.length && `${top.length} card${top.length === 1 ? '' : 's'} on top`,
+          bottom.length && `${bottom.length} on the bottom`,
+        ].filter(Boolean);
+        pushLog(
+          draft,
+          action.player,
+          `${playerName(draft, action.targetPlayer)} shuffles their deck${keeps.length ? `, leaving ${keeps.join(' and ')}` : ''}`,
+        );
         break;
       }
       case 'MILL': {
@@ -359,8 +457,46 @@ function produceFor(state: GameState, action: Action): GameState {
         // and straight back. `from` is who held it when this was pressed;
         // if it has already moved on, this press is stale — drop it.
         if (action.from && draft.actionHolder !== action.from) return;
+        // The game hasn't begun while an opening hand is still being chosen.
+        if (mulliganPending(draft)) return;
+        const passer = draft.actionHolder;
         draft.actionHolder = draft.actionHolder === 'p1' ? 'p2' : 'p1';
         pushLog(draft, action.player, `${playerName(draft, draft.actionHolder)} now has the Action`);
+        if (draft.concentrate) break;
+        // Both players passing in a row without doing anything starts the
+        // Concentrate phase (concentrate.ts).
+        draft.quietPasses = draft.actedSincePass ? 0 : (draft.quietPasses ?? 0) + 1;
+        draft.actedSincePass = false;
+        if (draft.quietPasses >= PASSES_TO_CONCENTRATE) {
+          draft.concentrate = { id: action.id, resume: passer, tapped: [] };
+          pushLog(draft, action.player, 'Both players pass — Concentrate: exhaust a Concentrate Leyline to gain 1 Focus');
+        }
+        break;
+      }
+      case 'CONCENTRATE_BACK': {
+        const c = draft.concentrate;
+        if (!c) return;
+        // Pressed in an earlier phase, arriving after it ended and a new one began.
+        if (action.phase !== undefined && c.id !== undefined && action.phase !== c.id) return;
+        // Undo the phase: its Leylines ready again and give back their Focus,
+        // and whoever passed into it has the Action again. The other
+        // player's empty pass still stands.
+        c.tapped.forEach((id) => {
+          const card = draft.cards[id];
+          if (!card) return;
+          if (card.zone === 'leylineRow') card.exhausted = false;
+          const p = draft.players[card.owner];
+          if (p) p.focus = Math.max(0, p.focus - 1);
+        });
+        draft.actionHolder = c.resume;
+        delete draft.concentrate;
+        draft.quietPasses = PASSES_TO_CONCENTRATE - 1;
+        draft.actedSincePass = false;
+        pushLog(
+          draft,
+          action.player,
+          `${playerName(draft, action.player)} backs up out of Concentrate${c.tapped.length ? ` (${c.tapped.length} Focus returned)` : ''} — ${playerName(draft, c.resume)} has the Action`,
+        );
         break;
       }
       case 'CHAT': {
@@ -372,12 +508,7 @@ function produceFor(state: GameState, action: Action): GameState {
         break;
       }
       case 'READY_ALL': {
-        Object.values(draft.cards).forEach((card) => {
-          if (card.zone === 'field' || card.zone === 'leylineRow') {
-            card.exhausted = false;
-            card.resonanceLocked = false;
-          }
-        });
+        readyAll(draft);
         pushLog(draft, action.player, `All permanents ready`);
         break;
       }
@@ -385,15 +516,20 @@ function produceFor(state: GameState, action: Action): GameState {
         // Same race as PASS_ACTION: two New Turn presses for the same turn
         // advance it once, not twice.
         if (action.fromTurn !== undefined && draft.turn !== action.fromTurn) return;
+        // Not while an opening hand is still being chosen: turn 1's draw
+        // comes once the last hand is kept (afterMulligan), and an Awaken
+        // draw now would put a card in a hand mid-mulligan and then draw again.
+        if (mulliganPending(draft)) return;
         draft.turn += 1;
         draft.initiative = draft.initiative === 'p1' ? 'p2' : 'p1';
         draft.actionHolder = draft.initiative;
-        Object.values(draft.cards).forEach((card) => {
-          if (card.zone === 'field' || card.zone === 'leylineRow') {
-            card.exhausted = false;
-            card.resonanceLocked = false;
-          }
-        });
+        // A new turn leaves Concentrate and starts the pass count over.
+        delete draft.concentrate;
+        draft.quietPasses = 0;
+        draft.actedSincePass = false;
+        // Awaken: every card readies (Frost isn't tracked, so a frozen card
+        // has to be exhausted again by hand), then both players draw.
+        readyAll(draft);
         // Targeting/blocking arrows are a turn-scoped bookkeeping aid — clear
         // the board of them at the start of each new turn rather than letting
         // stale ones from last turn's combat carry over.
@@ -410,6 +546,46 @@ function produceFor(state: GameState, action: Action): GameState {
           pushLog(draft, action.player, `${kept} Chant${kept === 1 ? '' : 's'} from the stack ${kept === 1 ? 'goes' : 'go'} to the Dustrealm`);
         }
         pushLog(draft, action.player, `Turn ${draft.turn} begins — ${playerName(draft, draft.initiative)} has Initiative, all permanents ready`);
+        awakenDraw(draft, action.player);
+        // Then the start-of-turn triggers line up, Initiative's first.
+        const triggers = collectTurnTriggers(draft);
+        if (triggers.length > 0) {
+          draft.turnTriggers = triggers;
+          const names = (p: PlayerId) =>
+            triggers
+              .filter((t) => t.player === p)
+              .map((t) => draft.cards[t.cardId].name)
+              .join(', ');
+          const first = triggers[0].player;
+          const second = first === 'p1' ? 'p2' : 'p1';
+          pushLog(
+            draft,
+            action.player,
+            `Start-of-turn triggers — ${playerName(draft, first)}: ${names(first)}${names(second) ? `; then ${playerName(draft, second)}: ${names(second)}` : ''}`,
+          );
+        } else {
+          delete draft.turnTriggers;
+        }
+        break;
+      }
+      case 'RESOLVE_TRIGGER': {
+        const queue = draft.turnTriggers;
+        if (!queue?.length) return;
+        // Initiative's go first: only the player now resolving has theirs
+        // clicked off (TurnTriggers.tsx lets only that player click, online).
+        // A second click on the same one, or one from a turn that's over,
+        // does nothing.
+        if (action.turn !== undefined && action.turn !== draft.turn) return;
+        const i = queue.findIndex((t) => t.cardId === action.cardId);
+        if (i < 0 || queue[i].player !== queue[0].player) return;
+        const [done] = queue.splice(i, 1);
+        pushLog(draft, action.player, `${playerName(draft, done.player)} resolves ${draft.cards[done.cardId]?.name ?? 'a trigger'}`);
+        if (queue.length === 0) {
+          delete draft.turnTriggers;
+          pushLog(draft, action.player, 'Start-of-turn triggers resolved — the Action Phase begins');
+        } else if (queue[0].player !== done.player) {
+          pushLog(draft, action.player, `${playerName(draft, queue[0].player)} resolves their start-of-turn triggers`);
+        }
         break;
       }
       case 'CREATE_ARROW': {
@@ -491,12 +667,14 @@ function produceFor(state: GameState, action: Action): GameState {
             ? `${playerName(draft, p)} keeps their opening hand`
             : `${playerName(draft, p)} mulligans ${n} card${n === 1 ? '' : 's'} to the bottom of their deck and draws ${toDraw.length}`,
         );
+        afterMulligan(draft, p);
         break;
       }
       case 'KEEP_HAND': {
         if (draft.players[action.player]?.mulligan !== 'pending') return;
         draft.players[action.player].mulligan = 'done';
         pushLog(draft, action.player, `${playerName(draft, action.player)} keeps their opening hand`);
+        afterMulligan(draft, action.player);
         break;
       }
       case 'REVEAL_HAND': {

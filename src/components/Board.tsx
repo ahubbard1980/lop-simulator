@@ -7,6 +7,8 @@ import { PlayerArea } from './PlayerArea';
 import { ChantsZone } from './ChantsZone';
 import { Sidebar } from './Sidebar';
 import { ZoneOverlay } from './ZoneOverlay';
+import { seesDeckCardFace } from './deckView';
+import { TurnTriggers } from './TurnTriggers';
 import { ContextMenu } from './ContextMenu';
 import { PeekOverlay } from './PeekOverlay';
 import { PreviewPane } from './PreviewPane';
@@ -15,6 +17,9 @@ import { TokenPickerOverlay } from './TokenPickerOverlay';
 import { CardView, type CardSize } from './CardView';
 import { ArrowLayer } from './ArrowLayer';
 import { InitiativeIndicator } from './InitiativeIndicator';
+import { ConcentrateBanner } from './ConcentrateBanner';
+import { ConcentrateOrbs } from './ConcentrateOrbs';
+import { ConcentrateAmbience } from './ConcentrateAmbience';
 import { TurnFx } from './TurnFx';
 import { MulliganStatus, MulliganWindow } from './MulliganWindow';
 import { NetBanner } from './NetStatus';
@@ -181,7 +186,8 @@ export function Board() {
 
   // The card-hover flick when a card is grabbed, and again when it's let
   // go (dropped anywhere, or the drag cancelled).
-  // A drop that puts a card into play swooshes instead (see handleDragEnd).
+  // A drop that puts a card into play swooshes instead, and one onto the
+  // Chants stack sparkles (see handleDragEnd).
   const holdingCard = useRef(false);
   useEffect(() => {
     preloadSfx(SFX.enterPlay);
@@ -445,6 +451,8 @@ export function Board() {
     const wasInPlay = new Map(moving.map((id) => [id, IN_PLAY.has(state.cards[id]?.zone)]));
     const swooshIfEnteredPlay = () => {
       const after = useGameStore.getState().state?.cards;
+      // A Chant played has its own sound (ChantsZone.tsx), also in its place.
+      if (moving.some((id) => state.cards[id]?.zone !== 'chants' && after?.[id]?.zone === 'chants')) holdingCard.current = false;
       if (!after || !moving.some((id) => !wasInPlay.get(id) && IN_PLAY.has(after[id]?.zone))) return;
       holdingCard.current = false;
       playSfx(SFX.enterPlay);
@@ -466,6 +474,10 @@ export function Board() {
   }, [dispatch]);
 
   const activeCard = activeDrag && state ? state.cards[activeDrag.cardId] : null;
+  // A card dragged out of your own deck window (ZoneOverlay) or a peek is one
+  // you were looking at face up: it stays face up on its way to the board.
+  // (Dragged straight off the deck pile, it stays a card back.)
+  const draggingSeenDeckCard = !!activeCard && seesDeckCardFace(activeCard, activeViewer, expandedZone, useUIStore.getState().peek);
 
   // Live preview of which Leylines would be auto-exhausted to pay for the
   // card currently being dragged, if dropped right now — same selection
@@ -523,7 +535,7 @@ export function Board() {
       onDragCancel={clearActiveDrag}
     >
       <BoardLayoutContext.Provider value={layout}>
-      <div className={`board-root${activeDrag ? ' dragging-active' : ''}`} style={boardLayoutCssVars(layout) as React.CSSProperties}>
+      <div className={`board-root${activeDrag ? ' dragging-active' : ''}${state?.concentrate ? ' is-concentrating' : ''}`} style={boardLayoutCssVars(layout) as React.CSSProperties}>
         <div ref={surfaceRef} className="board-play-surface" onContextMenu={onBoardContextMenu}>
           <div className="board-half board-half-top">
             <AscendedField player={topPlayer} half="top" />
@@ -531,12 +543,16 @@ export function Board() {
           </div>
           <div className="board-divider">
             <InitiativeIndicator />
+            <ConcentrateBanner />
+            <TurnTriggers />
           </div>
           <div className="board-half board-half-bottom">
             <AscendedField player={bottomPlayer} half="bottom" />
             <PlayerArea player={bottomPlayer} isOpponent={false} pendingPaymentLeylineIds={pendingPaymentLeylineIds} />
           </div>
           <TurnFx />
+          <ConcentrateOrbs />
+          <ConcentrateAmbience />
           <DiceFx />
           <MulliganWindow />
           <MulliganStatus />
@@ -557,6 +573,7 @@ export function Board() {
               size={activeDrag?.size ?? 'md'}
               scale={activeDrag?.scale}
               flipped180={activeDrag?.flipped180}
+              faceDown={draggingSeenDeckCard ? false : undefined}
               className="drag-overlay-card"
             />
             {activeDrag?.groupCount && activeDrag.groupCount > 1 && (

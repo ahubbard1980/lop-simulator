@@ -5,6 +5,7 @@ import { DroppableZone } from './DroppableZone';
 import { ZoneCorners } from './ZoneCorners';
 import { zoneDropId } from './dnd';
 import { useGameStore } from '../engine/store';
+import { mulliganPending } from '../engine/reducer';
 import { useUIStore } from '../engine/uiStore';
 import { Counter } from './Counter';
 import { useFitScaleY } from './useFitScale';
@@ -28,6 +29,12 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
   const hasAction = actionHolder === player;
   const turn = useGameStore((s) => s.state?.turn);
   const initiative = useGameStore((s) => s.state?.initiative);
+  // Passing is over once the board is in Concentrate (Back Up returns to it).
+  const concentrating = useGameStore((s) => !!s.state?.concentrate);
+  // The Action Phase waits for the start-of-turn triggers (TurnTriggers.tsx).
+  const triggersPending = useGameStore((s) => !!s.state?.turnTriggers?.length);
+  // Nor can the game move on while an opening hand is still being chosen.
+  const choosingHands = useGameStore((s) => !!s.state && mulliganPending(s.state));
   // The ascend/unascend flip lifts the card out of its slot (left empty
   // until it slams back down) — the hover zoom stays away meanwhile.
   const [flipPhase, setFlipPhase] = useState<LordFlipPhase>(null);
@@ -86,7 +93,16 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
         </div>
         <button
           className={`pass-action-btn${hasAction ? ' pass-action-btn-active' : ''}`}
-          title="Pass the Action to the other player"
+          title={
+            choosingHands
+              ? 'Waiting for opening hands to be kept'
+              : concentrating
+              ? 'Both players have passed: use Back Up to return to the Action Phase'
+              : triggersPending
+                ? 'Resolve the start-of-turn triggers first'
+                : 'Pass the Action to the other player'
+          }
+          disabled={choosingHands || concentrating || triggersPending}
           onPointerOver={hoverSoundFor}
           onClick={() => {
             playSfx(SFX.passAction);
@@ -103,6 +119,7 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
             className="new-turn-btn"
             title="Advance the turn, hand Initiative to the other player, and ready all permanents"
             onPointerOver={hoverSoundFor}
+            disabled={choosingHands}
             onClick={() => {
               playSfx(SFX.newTurn);
               dispatch({ type: 'NEW_TURN', player: viewer, fromTurn: turn });

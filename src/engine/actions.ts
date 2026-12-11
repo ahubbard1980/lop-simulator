@@ -28,7 +28,10 @@ export type Action = BaseAction &
     | { type: 'ATTACH_CARD'; cardId: string; toCardId: string }
     | { type: 'DETACH_CARD'; cardId: string }
     | { type: 'DRAW'; targetPlayer: PlayerId; count: number }
-    | { type: 'SHUFFLE_DECK'; targetPlayer: PlayerId }
+    /** keepTop / keepBottom: cards just put on top or bottom of the deck
+     * (while searching it) that stay there, in this order, top first, as
+     * the rest is shuffled. */
+    | { type: 'SHUFFLE_DECK'; targetPlayer: PlayerId; keepTop?: string[]; keepBottom?: string[] }
     | { type: 'MILL'; targetPlayer: PlayerId; count: number }
     | { type: 'CREATE_TOKEN'; targetPlayer: PlayerId; name: string; cardType: CardType; power?: number; toughness?: number; zone: ZoneName; position?: { x: number; y: number }; affinity?: string; imageUrl?: string; rulesText?: string; ready?: boolean }
     | { type: 'SET_TURN'; turn: number }
@@ -37,6 +40,13 @@ export type Action = BaseAction &
     // has gone stale (the other player passed first) does nothing.
     | { type: 'PASS_ACTION'; from?: PlayerId }
     | { type: 'CHAT'; text: string }
+    // Leave the Concentrate phase back to the Action Phase (concentrate.ts).
+    /** `phase`: the Concentrate phase it backs out of (ConcentrateState.id) — a
+     * late press that lands after that phase ended does nothing. */
+    | { type: 'CONCENTRATE_BACK'; phase?: string }
+    /** A start-of-turn trigger has been dealt with: click it off the queue.
+     * `turn`: the turn it was shown in — a late click lands on nothing. */
+    | { type: 'RESOLVE_TRIGGER'; cardId: string; turn?: number }
     | { type: 'SETUP_GAME'; mode: 'goldfish' | 'hotseat'; seed: number }
     | { type: 'READY_ALL' }
     // No targetPlayer — Initiative (and the Action that resets with it)

@@ -175,6 +175,36 @@ const AUTUMN: [string, string][] = [
   ['#f7c948', '#c2410c'],
 ];
 
+/** The painted fires either side of Ragnar, traced clear of his hip armour and the vine frames. */
+const RAGNAR_FIRES: [number, number][][] = [
+  [
+    [5.6, 50],
+    [7.6, 47.6],
+    [10, 46.8],
+    [13.4, 47.4],
+    [14.2, 50.5],
+    [13.2, 53],
+    [11.7, 54.2],
+    [11.4, 55.2],
+    [11.8, 56],
+    [10, 55.9],
+    [7.5, 56.6],
+    [5.6, 56.7],
+  ],
+  [
+    [38.6, 48],
+    [41.5, 47],
+    [43, 47.2],
+    [43.2, 48.8],
+    [46.4, 49.1],
+    [46.4, 50.8],
+    [44.2, 51.3],
+    [41.6, 50.7],
+    [39.6, 49.9],
+    [38.6, 49.8],
+  ],
+];
+
 /** Each Lord's living art on its Ascended side, keyed by the start of its name. */
 const SPECS: Record<string, LivingArtSpec> = {
   // Elowen, Verdant Mother: the green-gold wisp of magic rising from her
@@ -362,14 +392,11 @@ const SPECS: Record<string, LivingArtSpec> = {
 
   // Ragnar, the Highfang: a war-chief raging in a winter storm. The storm
   // clouds behind his raised axes churn, and now and then lightning lights
-  // them from within; the fires burning behind him flicker and send embers
-  // up; snow drives down across the scene.
+  // them from within; the fires burning behind him lick upward and flare
+  // (the painted flames themselves, with nothing laid over them); snow
+  // drives down across the scene, a few slower flakes drifting by his sides.
   Ragnar: {
-    glows: [
-      // The fires behind him, flickering.
-      { x: 10, y: 51, size: 15, color: 'rgba(255, 118, 40, 0.75)', period: 1.3 },
-      { x: 41, y: 50, size: 11, color: 'rgba(255, 118, 40, 0.7)', period: 1.1, delay: 0.4 },
-    ],
+    glows: [],
     sway: [
       // The storm clouds: between his axes, and over the rules box (clear of
       // the vine frame's hanging leaves).
@@ -409,25 +436,7 @@ const SPECS: Record<string, LivingArtSpec> = {
       // The fires, licking upward.
       {
         motion: 'rise',
-        areas: [
-          [
-            [7.6, 47.6],
-            [10, 46.6],
-            [12.8, 47.6],
-            [13.2, 50.5],
-            [12.6, 54.5],
-            [9.5, 55.6],
-            [7.6, 54],
-          ],
-          [
-            [38.6, 47.6],
-            [42, 46.7],
-            [43.6, 47.6],
-            [43.6, 51.8],
-            [40.5, 52.8],
-            [38.6, 51.4],
-          ],
-        ],
+        areas: RAGNAR_FIRES,
         period: 1.8,
         amount: 0.8,
         grain: [0.03, 0.014],
@@ -465,13 +474,14 @@ const SPECS: Record<string, LivingArtSpec> = {
       period: 11,
       strength: 1.9,
     },
-    motes: {
-      areas: [
-        // Embers rising off the fires (kept left of the rules box).
-        { area: { x: [6.5, 13.5], y: [44, 53] }, count: 8, rise: 22, wander: 4 },
-        { area: { x: [37.5, 42], y: [44, 50] }, count: 4, rise: 14, wander: 2 },
-      ],
-      colors: ['#ffb347', '#ff7a2e', '#ffd27a', '#ff5a1f'],
+    // The fires' own light, flaring.
+    heat: {
+      light: 'fire',
+      areas: RAGNAR_FIRES,
+      soften: 0.6,
+      strength: 1.45,
+      period: 2.6,
+      grain: 2,
     },
     fallers: [
       // Snow driving down across him, left of the rules.
@@ -484,6 +494,28 @@ const SPECS: Record<string, LivingArtSpec> = {
         size: [1.1, 1.1],
         colors: [['#f6f9ff', '#f6f9ff']],
         period: [6, 10],
+      },
+      // A few bigger flakes drifting slowly down either side of him, under
+      // his raised arms, melting away as they reach the fires.
+      {
+        shape: 'snow',
+        from: { x: [8, 19], y: [30, 37] },
+        count: 5,
+        fall: 24,
+        drift: [-2, 2],
+        size: [1.6, 1.6],
+        colors: [['#f6f9ff', '#f6f9ff']],
+        period: [8, 12],
+      },
+      {
+        shape: 'snow',
+        from: { x: [37.5, 41.5], y: [30, 36] },
+        count: 3,
+        fall: 22,
+        drift: [-2, 0],
+        size: [1.6, 1.6],
+        colors: [['#f6f9ff', '#f6f9ff']],
+        period: [8, 12],
       },
       // And through the sky above the rules box, gone before it.
       {

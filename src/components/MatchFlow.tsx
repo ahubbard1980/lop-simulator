@@ -21,6 +21,8 @@ import { restartRoom } from '../net/rooms';
 import { ASCEND_COLORS, ascendKind } from './ascendPalette';
 import { throwDice } from './diceThrow';
 import { SFX, hoverSoundFor, playSfx, preloadSfx } from '../audio/sfx';
+import { MUSIC, holdMusic, useMusic } from '../audio/music';
+import { GAME_VOLUME } from '../audio/volume';
 import { prefersReducedMotion } from './landFlight';
 import { LeylineBackdrop } from './LeylineBackdrop';
 import { preloadLeylineBackdrop } from './leylineVideo';
@@ -316,6 +318,18 @@ function SeatBadges({ match, viewer }: { match: MatchState; viewer: PlayerId }) 
 
 const SPARK_COUNT = 42;
 
+/**
+ * Triumph in a Flash, for the match's winner: from its start, alone (the
+ * board's music holds until the Victory screen closes). Its level sits a
+ * touch over the board's music (GAME_VOLUME * 0.45 for a track ~1.7x as
+ * loud), so the win lands.
+ */
+function VictoryMusic() {
+  useMusic(MUSIC.victory, GAME_VOLUME * 0.85, { fromStart: true, solo: true });
+  useEffect(() => holdMusic(), []);
+  return null;
+}
+
 function MatchOutro({ match, viewer, players, onDismiss }: { match: MatchState; viewer: PlayerId; players: Players; onDismiss: () => void }) {
   const champion = matchWinner(match)!;
   const won = champion === viewer;
@@ -347,6 +361,7 @@ function MatchOutro({ match, viewer, players, onDismiss }: { match: MatchState; 
 
   return createPortal(
     <div className="match-outro" style={{ '--outro': color } as CSSProperties}>
+      {won && <VictoryMusic />}
       <div className="match-outro-backdrop" />
       <LeylineBackdrop />
       <div className="match-outro-sparks" aria-hidden="true">

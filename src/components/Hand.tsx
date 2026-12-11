@@ -6,7 +6,7 @@ import { DroppableZone } from './DroppableZone';
 import { zoneDropId } from './dnd';
 import { useGameStore } from '../engine/store';
 import { BOARD_CARD_W, CARD_RATIO, boardCardScale, handHoverHeight, useBoardLayout } from './boardScale';
-import { ARRIVE_STAGGER_MS, drawSounds, handArrivals } from './handArrivals';
+import { ARRIVE_STAGGER_MS, drawSounds, handArrivals, openingHandover } from './handArrivals';
 import { SFX, cardDrawSound, playSfx, preloadSfx } from '../audio/sfx';
 
 /** Kept opening-hand cards (handArrivals) gliding from the mulligan window into their slots. */
@@ -269,84 +269,131 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
     if (!prev || !fanRef.current) return;
     const drawn = cards.filter((c) => prev.get(c.id) === 'deck');
     if (drawn.length === 0) return;
-    const deckEl = fanRef.current.closest('.player-area')?.querySelector('.pile-zone-deck .pile-stack');
-    if (!deckEl) return;
-    const from = deckEl.getBoundingClientRect();
-    const fromX = from.left + from.width / 2;
-    const fromY = from.top + from.height / 2;
-    const showsFace = faceUp;
-    // Where drawn cards are shown off: the middle of this player's field
-    // (the main column), side by side when several arrive together.
-    const stage = fanRef.current.closest('.player-area')?.querySelector('.main-column')?.getBoundingClientRect();
-    const showW = cardW * SHOWCASE_SCALE;
-    const showGap = stage ? Math.min(showW * 1.08, (stage.width * 0.92) / drawn.length) : 0;
-    drawn.forEach((card, n) => {
-      const slot = fanRef.current?.querySelector<HTMLElement>(`[data-hand-slot="${card.id}"]`);
-      const inner = slot?.querySelector<HTMLElement>('.hand-card-draw');
-      if (!slot || !inner) return;
-      // Measure the slot, not `inner`: on this first frame `inner` is still
-      // on the generic rise-in's opening keyframe (shifted down), which would
-      // throw the start point off the deck.
-      const to = slot.getBoundingClientRect();
-      const dxScreen = fromX - (to.left + to.width / 2);
-      const dyScreen = fromY - (to.top + to.height / 2);
-      // The flight is applied inside the slot, which is rotated by its fan
-      // angle (plus 180° for the opponent's upside-down hand) — rotate the
-      // screen-space offset into that frame so the card starts exactly on
-      // the deck.
-      const angle = (((isOpponent ? 180 : 0) + Number(slot.dataset.rot ?? 0)) * Math.PI) / 180;
-      const dx = dxScreen * Math.cos(angle) + dyScreen * Math.sin(angle);
-      const dy = -dxScreen * Math.sin(angle) + dyScreen * Math.cos(angle);
-      const startScale = BOARD_CARD_W.pile / BOARD_CARD_W.hand;
-      if (showsFace && stage) {
-        flyShowcase({
-          inner,
-          slot,
-          from: { x: fromX, y: fromY, scale: startScale },
-          show: { x: stage.left + stage.width / 2 + (n - (drawn.length - 1) / 2) * showGap, y: stage.top + stage.height / 2 },
-          bs: layout.s,
-          delay: n * SHOWCASE_STAGGER_MS,
-          // Swap the back for the face at the edge-on point of the flip.
-          onFlip: () =>
+    // Right after the opening hand is handed back: the mulligan's replacements
+    // fly in with the kept cards, and turn 1's draw waits until they're all in.
+    const ho = openingHandover;
+    let later: CardInstance[] = [];
+    let hold = 0;
+    if (ho.player === player && performance.now() - ho.at < 400) {
+      ho.player = null;
+      const byIndex = [...drawn].sort((x, y) => x.zoneIndex - y.zoneIndex);
+      later = byIndex.slice(ho.replacements);
+      const dropsEnd = ho.kept > 0 ? (ho.kept - 1) * ARRIVE_STAGGER_MS + ARRIVE_MS : 0;
+      const replacementsEnd = ho.replacements > 0 ? (ho.replacements - 1) * SHOWCASE_STAGGER_MS + SHOWCASE_MS : 0;
+      hold = Math.max(dropsEnd, replacementsEnd) + 200;
+      ho.holdFor = player;
+      ho.holdUntil = performance.now() + hold;
+    } else if (ho.holdFor === player && performance.now() < (ho.holdUntil ?? 0)) {
+      // A draw arriving while the handover is still landing waits for it.
+      later = drawn;
+      hold = (ho.holdUntil ?? 0) - performance.now();
+    }
+    const now = drawn.filter((c) => !later.includes(c));
+    const launch = (group: CardInstance[], loud: boolean) => {
+      const fan = fanRef.current;
+      if (!fan) return;
+      const deckEl = fan.closest('.player-area')?.querySelector('.pile-zone-deck .pile-stack');
+      if (!deckEl) return;
+      const from = deckEl.getBoundingClientRect();
+      const fromX = from.left + from.width / 2;
+      const fromY = from.top + from.height / 2;
+      const showsFace = faceUp;
+      // Where drawn cards are shown off: the middle of this player's field
+      // (the main column), side by side when several arrive together.
+      const stage = fan.closest('.player-area')?.querySelector('.main-column')?.getBoundingClientRect();
+      const showW = cardW * SHOWCASE_SCALE;
+      const showGap = stage ? Math.min(showW * 1.08, (stage.width * 0.92) / group.length) : 0;
+      group.forEach((card, n) => {
+        const slot = fanRef.current?.querySelector<HTMLElement>(`[data-hand-slot="${card.id}"]`);
+        const inner = slot?.querySelector<HTMLElement>('.hand-card-draw');
+        if (!slot || !inner) return;
+        // Measure the slot, not `inner`: on this first frame `inner` is still
+        // on the generic rise-in's opening keyframe (shifted down), which would
+        // throw the start point off the deck.
+        const to = slot.getBoundingClientRect();
+        const dxScreen = fromX - (to.left + to.width / 2);
+        const dyScreen = fromY - (to.top + to.height / 2);
+        // The flight is applied inside the slot, which is rotated by its fan
+        // angle (plus 180° for the opponent's upside-down hand) — rotate the
+        // screen-space offset into that frame so the card starts exactly on
+        // the deck.
+        const angle = (((isOpponent ? 180 : 0) + Number(slot.dataset.rot ?? 0)) * Math.PI) / 180;
+        const dx = dxScreen * Math.cos(angle) + dyScreen * Math.sin(angle);
+        const dy = -dxScreen * Math.sin(angle) + dyScreen * Math.cos(angle);
+        const startScale = BOARD_CARD_W.pile / BOARD_CARD_W.hand;
+        if (showsFace && stage) {
+          flyShowcase({
+            inner,
+            slot,
+            from: { x: fromX, y: fromY, scale: startScale },
+            show: { x: stage.left + stage.width / 2 + (n - (group.length - 1) / 2) * showGap, y: stage.top + stage.height / 2 },
+            bs: layout.s,
+            delay: n * SHOWCASE_STAGGER_MS,
+            // Swap the back for the face at the edge-on point of the flip.
+            onFlip: () =>
+              setFlyingFaceDown((cur) => {
+                const nextSet = new Set(cur);
+                nextSet.delete(card.id);
+                return nextSet;
+              }),
+          });
+          return;
+        }
+        const arc = 40 * layout.s;
+        inner.animate(
+          [
+            { transform: `perspective(900px) translate(${dx}px, ${dy}px) scale(${startScale}) rotateY(0deg)`, offset: 0 },
+            { transform: `perspective(900px) translate(${dx * 0.45}px, ${dy * 0.45 - arc}px) scale(1.12) rotateY(${showsFace ? 90 : 0}deg)`, offset: 0.5 },
+            { transform: `perspective(900px) translate(${dx * 0.45}px, ${dy * 0.45 - arc}px) scale(1.12) rotateY(${showsFace ? -90 : 0}deg)`, offset: 0.5001 },
+            { transform: 'perspective(900px) translate(0px, 0px) scale(1) rotateY(0deg)', offset: 1 },
+          ],
+          { duration: DRAW_MS, delay: n * DRAW_STAGGER_MS, easing: 'cubic-bezier(0.3, 0.7, 0.25, 1)', fill: 'backwards' },
+        );
+        if (showsFace) {
+          // Swap the back for the face at the edge-on midpoint of the flip.
+          window.setTimeout(() => {
             setFlyingFaceDown((cur) => {
               const nextSet = new Set(cur);
               nextSet.delete(card.id);
               return nextSet;
-            }),
-        });
-        return;
+            });
+          }, n * DRAW_STAGGER_MS + DRAW_MS * 0.5);
+        }
+      });
+      // One card sound per card drawn into your own hand, as each leaves the
+      // deck. The opponent's draws stay quiet, and so do a mulligan's
+      // replacements (the Mulligan window sounds those; see drawSounds) —
+      // but not turn 1's draw, held until after them (`loud`).
+      if (!isOpponent && (loud || performance.now() >= drawSounds.quietUntil)) {
+        const gap = showsFace && stage ? SHOWCASE_STAGGER_MS : DRAW_STAGGER_MS;
+        group.forEach((_, n) => window.setTimeout(() => playSfx(cardDrawSound(n, group.length)), n * gap));
       }
-      const arc = 40 * layout.s;
-      inner.animate(
-        [
-          { transform: `perspective(900px) translate(${dx}px, ${dy}px) scale(${startScale}) rotateY(0deg)`, offset: 0 },
-          { transform: `perspective(900px) translate(${dx * 0.45}px, ${dy * 0.45 - arc}px) scale(1.12) rotateY(${showsFace ? 90 : 0}deg)`, offset: 0.5 },
-          { transform: `perspective(900px) translate(${dx * 0.45}px, ${dy * 0.45 - arc}px) scale(1.12) rotateY(${showsFace ? -90 : 0}deg)`, offset: 0.5001 },
-          { transform: 'perspective(900px) translate(0px, 0px) scale(1) rotateY(0deg)', offset: 1 },
-        ],
-        { duration: DRAW_MS, delay: n * DRAW_STAGGER_MS, easing: 'cubic-bezier(0.3, 0.7, 0.25, 1)', fill: 'backwards' },
-      );
-      if (showsFace) {
-        // Swap the back for the face at the edge-on midpoint of the flip.
-        window.setTimeout(() => {
+    };
+    if (now.length) launch(now, false);
+    if (later.length) {
+      // Out of sight in their slots until their turn.
+      const waiting = later
+        .map((c) => fanRef.current?.querySelector<HTMLElement>(`[data-hand-slot="${c.id}"] .hand-card-draw`))
+        .filter((el): el is HTMLElement => !!el);
+      waiting.forEach((el) => (el.style.visibility = 'hidden'));
+      window.setTimeout(() => {
+        waiting.forEach((el) => (el.style.visibility = ''));
+        const still = later.filter((c) => fanRef.current?.querySelector(`[data-hand-slot="${c.id}"]`));
+        launch(still, true);
+        // One that left the hand meanwhile never flips face up: forget it,
+        // or it would show its back if it ever came back.
+        const gone = later.filter((c) => !still.includes(c)).map((c) => c.id);
+        if (gone.length)
           setFlyingFaceDown((cur) => {
             const nextSet = new Set(cur);
-            nextSet.delete(card.id);
+            gone.forEach((id) => nextSet.delete(id));
             return nextSet;
           });
-        }, n * DRAW_STAGGER_MS + DRAW_MS * 0.5);
-      }
-    });
-    // One card sound per card drawn into your own hand, as each leaves the
-    // deck. The opponent's draws stay quiet, and so do a mulligan's
-    // replacements (the Mulligan window sounds those; see drawSounds).
-    if (!isOpponent && performance.now() >= drawSounds.quietUntil) {
-      const gap = showsFace && stage ? SHOWCASE_STAGGER_MS : DRAW_STAGGER_MS;
-      drawn.forEach((_, n) => window.setTimeout(() => playSfx(cardDrawSound(n, drawn.length)), n * gap));
+      }, hold);
     }
     const ids = drawn.map((c) => c.id);
-    if (showsFace) setFlyingFaceDown((cur) => new Set([...cur, ...ids]));
     const inHand = new Set(cards.map((c) => c.id));
+    if (faceUp) setFlyingFaceDown((cur) => new Set([...[...cur].filter((id) => inHand.has(id)), ...ids]));
     setFromDeck((cur) => new Set([...[...cur].filter((id) => inHand.has(id)), ...ids]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playerCards]);
