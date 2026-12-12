@@ -3,7 +3,7 @@ import type { Action } from './actions';
 import type { CardInstance, GameState, HandReveal, LogEntry, ZoneName, PlayerId } from './types';
 import { seededShuffle, rollDie } from './rng';
 import { hasRush, isAscended } from './keywords';
-import { autoPasses, canConcentrate, quietAction } from './concentrate';
+import { canConcentrate, quietAction } from './concentrate';
 import { collectTurnTriggers } from './turnTriggers';
 import { gameDecided, hasSubmitted, isResplitOf, matchWinner, otherPlayer, sideboarding, winsOf } from './match';
 
@@ -133,26 +133,14 @@ export function reduce(state: GameState, action: Action): GameState {
   try {
     const next = pruneAttachments(pruneTurnTriggers(pruneHandReveal(produceFor(state, action))));
     if (next === state || quietAction(state, action)) return next;
-    const passes = autoPasses(state, action);
-    const closesBackUp = !!next.autoPassed && action.player === state.actionHolder && !action.auto;
     // Online, a pass is empty unless its player did something while they
     // held the Action — the other player resolving what they just did, or
     // answering it, doesn't count. Goldfish has one player doing everything.
     const counts = state.mode === 'goldfish' || action.player === state.actionHolder;
-    if ((next.actedSincePass || !counts) && !passes && !closesBackUp) return next;
+    if (next.actedSincePass || !counts) return next;
     return produce(next, (draft) => {
       // Doing anything between passes keeps the next pass from being empty.
-      if (counts) draft.actedSincePass = true;
-      // The other player acting ends the chance to back out of the last auto-pass.
-      if (closesBackUp) delete draft.autoPassed;
-      // Taking an action hands the Action over (concentrate.ts autoPasses).
-      if (passes) {
-        const to = otherPlayer(action.player);
-        draft.actionHolder = to;
-        draft.actedSincePass = false;
-        draft.autoPassed = { player: action.player, id: action.id };
-        pushLog(draft, action.player, `${playerName(draft, to)} now has the Action`);
-      }
+      draft.actedSincePass = true;
     });
   } finally {
     applying = null;
@@ -518,8 +506,6 @@ function produceFor(state: GameState, action: Action): GameState {
         const passer = draft.actionHolder;
         const to = otherPlayer(passer);
         draft.actionHolder = to;
-        delete draft.autoPassed;
-        if (draft.holdAction === passer) delete draft.holdAction;
         if (draft.concentrate) {
           pushLog(draft, action.player, `${playerName(draft, to)} now has the Action`);
           break;
@@ -568,20 +554,6 @@ function produceFor(state: GameState, action: Action): GameState {
         );
         break;
       }
-      case 'BACK_UP': {
-        const ap = draft.autoPassed;
-        if (!ap || (action.pass !== undefined && action.pass !== ap.id)) return;
-        // Online, only the player whose action passed it takes it back.
-        if (draft.mode !== 'goldfish' && action.player !== ap.player) return;
-        delete draft.autoPassed;
-        draft.actionHolder = ap.player;
-        // Until they pass it by hand — and what they did still stands, so
-        // that pass isn't an empty one.
-        draft.holdAction = ap.player;
-        draft.actedSincePass = true;
-        pushLog(draft, action.player, `${playerName(draft, ap.player)} backs up and has the Action again`);
-        break;
-      }
       case 'CHAT': {
         pushLog(draft, action.player, action.text, 'chat');
         break;
@@ -621,8 +593,6 @@ function produceFor(state: GameState, action: Action): GameState {
         // A new turn leaves Concentrate and starts passing over.
         delete draft.concentrate;
         delete draft.passedOut;
-        delete draft.autoPassed;
-        delete draft.holdAction;
         draft.actedSincePass = false;
         // Awaken: every card readies (Frost isn't tracked, so a frozen card
         // has to be exhausted again by hand), then both players draw.

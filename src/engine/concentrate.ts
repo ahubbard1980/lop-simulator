@@ -1,15 +1,13 @@
 import type { Action } from './actions';
 import type { CardInstance, GameState } from './types';
-import { gameDecided } from './match';
 
 // The Action Phase and the Concentrate phase after it.
 //
-// Taking an action hands the Action to the other player on its own (see
-// autoPasses) — Back Up (BACK_UP) takes it back, for a move that needs
-// undoing, and the player then passes by hand. Passing without having done
-// anything (an "empty" pass — see quietAction) passes for the rest of the
-// turn: the other player keeps the Action, acting as much as they like with
-// no auto-pass, until they pass too. That begins Concentrate: every card
+// Players pass the Action by hand (Pass Action). Only playing a card,
+// exhausting one, or spending Focus is an action (quietAction); passing
+// without having done one (an "empty" pass) passes for the rest of the
+// turn: the other player keeps the Action, acting as much as they like,
+// until they pass too. That begins Concentrate: every card
 // greys out except the Leylines each player can Concentrate with, and
 // exhausting one of those gives its owner 1 Focus on its own (reducer.ts,
 // TAP_CARD). New Turn ends the phase once both players have pressed it;
@@ -32,84 +30,39 @@ export function canConcentrate(state: GameState, card: CardInstance): boolean {
   return lord.affinity.toLowerCase() === card.affinity?.toLowerCase();
 }
 
+/** Zones a card is played from: casting it from the hand, or from the Dustrealm or Banished when a card allows it. */
+const PLAYED_FROM = new Set(['hand', 'dustrealm', 'banished']);
+
 /**
- * Does this action leave a pass "empty"? Playing a card, exhausting
- * anything but a Leyline, and any other effect (damage to a card, Focus
- * spent on an Edict, tokens, draws…) counts as doing something. Channeling
- * (exhausting Leylines, tracking Resonance), playing your Leyline — not an
- * Action in the rules — keeping your life total, clearing a resolved Chant
- * from the stack to the Dustrealm, rearranging cards within a zone, chat,
- * arrows and the setup before turn 1 don't.
+ * Is this a move in the game — something that makes a pass not "empty"?
+ * Only these are:
+ *  - playing a card: from the hand (or the Dustrealm/Banished) onto the
+ *    field or the Chants stack, or attaching one to a host;
+ *  - exhausting a card that isn't a Leyline: attacking, or an ability;
+ *  - spending Focus (an ability paid for with it).
+ * Everything else is bookkeeping: Channeling (exhausting
+ * Leylines), playing your Leyline, readying, life totals, Resonance, gaining
+ * Focus, damage and other counters, tokens, draws, mills, moving cards to the
+ * Dustrealm, Banished, hand or deck, reveals, dice, chat, arrows, setup.
  */
 export function quietAction(state: GameState, action: Action): boolean {
   switch (action.type) {
-    case 'PASS_ACTION':
-    case 'CHAT':
-    case 'CREATE_ARROW':
-    case 'REMOVE_ARROW':
-    case 'PEEK':
-    case 'READY_ALL':
-    case 'SETUP_GAME':
-    case 'CHOOSE_INITIATIVE':
-    case 'MULLIGAN':
-    case 'KEEP_HAND':
-    case 'NEW_TURN':
-    case 'SET_TURN':
-    case 'CONCENTRATE_BACK':
-    case 'RESOLVE_TRIGGER':
-    case 'BACK_UP':
-    // Closing your deck after looking through it shuffles it (ZoneOverlay).
-    case 'SHUFFLE_DECK':
-      return true;
-    case 'ADJUST_PLAYER_COUNTER':
-    case 'SET_PLAYER_COUNTER':
-      // Life totals follow from what was done (damage, life paid); changing
-      // one is never a move of its own, so it doesn't pass the Action.
-      return action.counter === 'resonance' || action.counter === 'health';
-    case 'TAP_CARD':
-      // Readying something is putting it right, not an action.
-      return !action.exhausted || state.cards[action.cardId]?.zone === 'leylineRow';
     case 'MOVE_CARD': {
       const card = state.cards[action.cardId];
       if (!card) return true;
-      if (card.zone === action.toZone && card.owner === action.toOwner) return true;
-      // Clearing a resolved Chant off the stack is tidying up after it.
-      if (card.zone === 'chants' && action.toZone === 'dustrealm') return true;
-      return card.zone === 'hand' && action.toZone === 'leylineRow';
+      return !(PLAYED_FROM.has(card.zone) && (action.toZone === 'field' || action.toZone === 'chants'));
     }
-    default:
+    case 'ATTACH_CARD':
       return false;
+    case 'TAP_CARD': {
+      const card = state.cards[action.cardId];
+      return !action.exhausted || !card || card.zone === 'leylineRow' || card.exhausted;
+    }
+    case 'ADJUST_PLAYER_COUNTER':
+      return action.counter !== 'focus' || action.delta >= 0;
+    case 'SET_PLAYER_COUNTER':
+      return action.counter !== 'focus' || action.value >= (state.players[action.targetPlayer]?.focus ?? 0);
+    default:
+      return true;
   }
-}
-
-/** Things that aren't a move in the game, even though they aren't quiet: they never pass the Action. */
-const NEVER_PASSES = new Set<Action['type']>([
-  'CONCEDE',
-  'SUBMIT_DECK',
-  'REVEAL_HAND',
-  'END_REVEAL',
-  'CONCEAL_HAND',
-  'REVEAL_CARD',
-  'ROLL_DICE',
-  'FLIP_CARD',
-  'DETACH_CARD',
-  'SET_CARD_COUNTER',
-]);
-
-/**
- * Does this action hand the Action to the other player on its own? When the
- * player holding it does something that isn't quiet, in the Action Phase of
- * a two-player game — unless the other player has already passed for the
- * turn (then this one acts freely until they pass), or this player backed up
- * out of an auto-pass this turn (they pass by hand). Only the first action
- * passes: what follows it — resolving its effects, the opponent answering —
- * is done by a player who no longer holds the Action.
- */
-export function autoPasses(state: GameState, action: Action): boolean {
-  if (action.auto || state.mode === 'goldfish' || NEVER_PASSES.has(action.type)) return false;
-  if (action.player !== state.actionHolder || state.passedOut || state.holdAction === action.player) return false;
-  if (state.concentrate || state.turnTriggers?.length) return false;
-  if (Object.values(state.players).some((p) => p.mulligan === 'pending')) return false;
-  if (state.match && (!state.match.first || gameDecided(state.match))) return false;
-  return !quietAction(state, action);
 }

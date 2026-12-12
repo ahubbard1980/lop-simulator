@@ -2732,22 +2732,6 @@ button {
     pass-ignite 1.3s ease-out,
     pass-breathe 2.8s ease-in-out 1.3s infinite;
 }
-/* Back Up (after the Action passed on its own) stands in the Pass button's
-   place, in the Concentrate banner's Back Up blue. */
-.back-up-btn {
-  color: #e3efff;
-  background: linear-gradient(180deg, #22324d, #0d1524);
-  border-color: rgba(200, 222, 255, 0.6);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 2px rgba(0, 0, 0, 0.45), 0 0 12px rgba(150, 190, 255, 0.35);
-}
-.back-up-btn:hover {
-  color: #ffffff;
-  border-color: #ffffff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 2px rgba(0, 0, 0, 0.45), 0 0 16px rgba(150, 190, 255, 0.6);
-}
-.back-up-btn:hover .btn-icon {
-  transform: rotate(-25deg);
-}
 /* Passed for the turn: dimmed further. */
 .pass-action-btn.is-passed {
   color: #6d6e76;

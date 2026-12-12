@@ -13,4 +13,7 @@
 // leaves play; casting onto a host pays for the card.
 // 9: changing a life total, or moving a Chant from the stack to the
 // Dustrealm, doesn't pass the Action, or make a pass not empty.
-export const ENGINE_PROTOCOL = 9;
+// 10: no auto-pass (and no Back Up out of one): players pass by hand. Only
+// playing a card, exhausting a non-Leyline, or spending Focus makes a pass
+// not empty; everything else is bookkeeping.
+export const ENGINE_PROTOCOL = 10;

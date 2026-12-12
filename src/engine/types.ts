@@ -172,16 +172,9 @@ export interface GameState {
   /** Whether anything that isn't quiet (concentrate.ts quietAction) has happened since the last pass. */
   actedSincePass?: boolean;
   /** The player who passed this turn without doing anything: the other
-   * keeps the Action (no auto-pass) until they pass too, which begins
+   * keeps the Action until they pass too, which begins
    * Concentrate (engine/concentrate.ts). Absent until someone has. */
   passedOut?: PlayerId;
-  /** The last automatic pass (taking an action hands the Action over): its
-   * player can Back Up out of it until the other player acts or passes.
-   * `id`: the action that passed it, so a late Back Up lands on nothing. */
-  autoPassed?: { player: PlayerId; id: string };
-  /** A player who backed up out of an auto-pass: they keep the Action,
-   * without auto-passing, until they pass it by hand. */
-  holdAction?: PlayerId;
   /** Present while the board is in the Concentrate phase. */
   concentrate?: ConcentrateState;
   /** This turn's start-of-turn triggers still to resolve, in order — the

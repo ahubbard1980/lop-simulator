@@ -37,9 +37,6 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
   const choosingHands = useGameStore((s) => !!s.state && mulliganPending(s.state));
   // Who has passed for the turn (the other player then acts until they pass).
   const passedOut = useGameStore((s) => s.state?.passedOut);
-  // The Action passed on its own when this player acted: they can take it back.
-  const autoPass = useGameStore((s) => s.state?.autoPassed);
-  const canBackUp = !!autoPass && autoPass.player === player && player === viewer;
   // In Concentrate the turn ends once both players press New Turn.
   const readyForTurn = useGameStore((s) => !!s.state?.concentrate?.ready?.includes(player));
   const waitsForBoth = useGameStore((s) => !!s.state?.concentrate && s.state.mode !== 'goldfish');
@@ -116,20 +113,6 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
           <Counter label="Health" value={playerState.health} onIncrement={() => adjust('health', 1)} onDecrement={() => adjust('health', -1)} onSetExact={(v) => setExact('health', v)} />
           <Counter label="Focus" kind="focus" value={playerState.focus} onIncrement={() => adjust('focus', 1)} onDecrement={() => adjust('focus', -1)} onSetExact={(v) => setExact('focus', v)} />
         </div>
-        {canBackUp ? (
-          <button
-            className="pass-action-btn back-up-btn"
-            title="Take the Action back to undo or finish what you did — then pass it yourself"
-            onPointerOver={hoverSoundFor}
-            onClick={() => {
-              playSfx(SFX.passAction);
-              dispatch({ type: 'BACK_UP', player: viewer, pass: autoPass.id });
-            }}
-          >
-            <BackUpIcon />
-            <span>Back Up</span>
-          </button>
-        ) : (
         <button
           className={`pass-action-btn${hasAction ? ' pass-action-btn-active' : ''}${passedOut === player && !hasAction ? ' is-passed' : ''}`}
           title={
@@ -155,7 +138,6 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
           <PassIcon />
           <span>{passedOut === player && !hasAction ? 'Passed' : passedOut && hasAction ? 'Pass · Concentrate' : 'Pass Action'}</span>
         </button>
-        )}
         {/* Global, not per-player — only shown on the viewer's own panel so
             it doesn't render twice (once per mirrored side). */}
         {player === viewer && turn !== undefined && (
@@ -205,15 +187,6 @@ function PassIcon() {
     <svg className="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 8h14M14 4l4 4-4 4" />
       <path d="M20 16H6M10 12l-4 4 4 4" />
-    </svg>
-  );
-}
-
-function BackUpIcon() {
-  return (
-    <svg className="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M9 14 4 9l5-5" />
-      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
     </svg>
   );
 }
