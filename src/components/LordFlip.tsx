@@ -114,8 +114,11 @@ export function LordFlip({ card, onPhase }: { card: CardInstance; onPhase: (phas
     const p = prev.current;
     prev.current = { id: card.id, flipped: card.isFlipped };
     if (!p || p.id !== card.id || p.flipped === card.isFlipped || catchingUp) return;
-    // A restart (same card ids, empty log) isn't a flip.
-    if (useGameStore.getState().log.length === 0) return;
+    // A restart (same card ids, empty log) isn't a flip. Online the log is
+    // the server's (confirmedLog) and my unsent actions, not `log`, which
+    // stays empty there — reading that skipped every flip in an online game.
+    const st = useGameStore.getState();
+    if ((st.netMode ? st.confirmedLog.length + st.pendingActions.length : st.log.length) === 0) return;
     // Ascending (not turning back) has its sound, with or without the flight.
     if (card.isFlipped) {
       playSfx(SFX.lordAscend);

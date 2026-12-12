@@ -1,9 +1,10 @@
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { useDndContext } from '@dnd-kit/core';
 import type { CardInstance, PlayerId } from '../engine/types';
 import { useUIStore } from '../engine/uiStore';
 import { useGameStore } from '../engine/store';
 import { DraggableCard } from './DraggableCard';
+import { placedSince } from './deckView';
 
 interface ZoneOverlayProps {
   cards: CardInstance[];
@@ -28,6 +29,10 @@ interface ZoneOverlayProps {
 // searching a deck does — so what you saw of its order is gone. A card you
 // put on top or bottom of it while the window was open ("search for a card
 // and put it on top") stays where you put it; the rest is shuffled.
+//
+// A card you do something with leaves the window: moved to another zone it's
+// simply no longer in this pile, and one put back on the deck (top, bottom or
+// shuffled in) is dealt with too, so it drops out of the deck's window.
 export function ZoneOverlay({ cards, player, zone, label, viewer }: ZoneOverlayProps) {
   const closeZone = useUIStore((s) => s.closeZone);
   const dispatch = useGameStore((s) => s.dispatch);
@@ -52,9 +57,15 @@ export function ZoneOverlay({ cards, player, zone, label, viewer }: ZoneOverlayP
     });
   };
   const dragging = !!useDndContext().active;
-  const sorted = cards.slice().sort((a, b) => a.zoneIndex - b.zoneIndex);
+  // Re-read whenever the game changes (the cards passed in are rebuilt then).
+  const putBack = useMemo(
+    () => (zone === 'deck' ? new Set(placedSince(openedAt.current, viewer, true).keys()) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cards, zone, viewer],
+  );
+  const sorted = cards.filter((c) => !putBack?.has(c.id)).sort((a, b) => a.zoneIndex - b.zoneIndex);
   const hidden = (card: CardInstance) => zone === 'deck' && player !== viewer && !card.revealedTo.includes(viewer);
-  const title = zone === 'deck' ? `${player === viewer ? 'Your deck' : `${player} — deck`} (${cards.length}) · top card first` : `${player} — ${label} (${cards.length})`;
+  const title = zone === 'deck' ? `${player === viewer ? 'Your deck' : `${player} — deck`} (${sorted.length}) · top card first` : `${player} — ${label} (${sorted.length})`;
 
   return (
     <div className={`zone-overlay-backdrop${dragging ? ' is-dragging-out' : ''}`} onClick={close}>
@@ -74,15 +85,3 @@ export function ZoneOverlay({ cards, player, zone, label, viewer }: ZoneOverlayP
   );
 }
 
-/** Cards this player put on top or bottom of a deck since `since`, by id — the last placement of each wins. */
-function placedSince(since: number, viewer: PlayerId): Map<string, 'top' | 'bottom'> {
-  const s = useGameStore.getState();
-  const actions = s.netMode ? [...s.confirmedLog.map((row) => row.action), ...s.pendingActions] : s.log.slice(0, s.pointer);
-  const placed = new Map<string, 'top' | 'bottom'>();
-  for (const a of actions) {
-    if (a.type !== 'MOVE_TO_DECK' || a.player !== viewer || a.timestamp < since) continue;
-    if (a.position === 'shuffle') placed.delete(a.cardId);
-    else placed.set(a.cardId, a.position);
-  }
-  return placed;
-}

@@ -343,6 +343,15 @@ button {
   width: 100%;
   height: 100%;
 }
+/* What turns over (useLordFlip): the card and its aura together. */
+.setup-hero-flip {
+  width: 100%;
+  height: 100%;
+  will-change: transform;
+}
+.setup-hero-flip.can-flip {
+  cursor: pointer;
+}
 /* The thin black edge of the Lord's in-game face (.card-front-art-nexus-lord). */
 .setup-hero-art {
   display: block;
@@ -364,6 +373,7 @@ button {
   position: absolute;
   inset: 0;
   z-index: 3;
+  pointer-events: none;
   background: linear-gradient(0deg, rgba(14, 15, 18, 0.95) 0%, transparent 45%);
 }
 .setup-hero-caption {
@@ -380,6 +390,63 @@ button {
   color: var(--gold-bright);
   text-shadow: 0 calc(2 * var(--su, 1px)) calc(8 * var(--su, 1px)) rgba(0, 0, 0, 0.8);
   text-align: center;
+}
+/* Clicks pass through the caption to the card; only its flip button takes them. */
+.setup-hero-caption {
+  pointer-events: none;
+}
+.setup-hero-name {
+  display: block;
+}
+/* "Ascended", on its own line under the name while the back is up. */
+.setup-hero-side {
+  display: block;
+  margin-top: calc(2 * var(--su, 1px));
+  color: #f3e4b0;
+  font-size: 0.72em;
+  font-weight: 500;
+  letter-spacing: calc(2 * var(--su, 1px));
+  text-transform: uppercase;
+}
+/* Turning the hero Lord over: a gold-edged pill above its name. */
+.setup-hero-flip-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(7 * var(--su, 1px));
+  margin: 0 auto calc(10 * var(--su, 1px));
+  padding: calc(6 * var(--su, 1px)) calc(14 * var(--su, 1px));
+  border-radius: 999px;
+  border: 1px solid rgba(232, 201, 119, 0.7);
+  background: rgba(14, 15, 18, 0.82);
+  color: var(--gold-bright);
+  font-family: 'Cinzel', serif;
+  font-size: calc(11.5 * var(--su, 1px));
+  font-weight: 600;
+  letter-spacing: calc(0.6 * var(--su, 1px));
+  text-shadow: none;
+  cursor: pointer;
+  box-shadow: 0 calc(3 * var(--su, 1px)) calc(12 * var(--su, 1px)) rgba(0, 0, 0, 0.55);
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+.setup-hero-flip-btn svg {
+  width: calc(14 * var(--su, 1px));
+  height: calc(14 * var(--su, 1px));
+  flex: none;
+  transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+.setup-hero-flip-btn:hover {
+  background: rgba(40, 34, 20, 0.92);
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 0 1px rgba(232, 201, 119, 0.35), 0 calc(4 * var(--su, 1px)) calc(16 * var(--su, 1px)) rgba(232, 201, 119, 0.25);
+  transform: translateY(-1px);
+}
+.setup-hero-flip-btn:hover svg,
+.setup-hero-flip-btn.is-back svg {
+  transform: rotate(180deg);
+}
+.setup-hero-flip-btn.is-back:hover svg {
+  transform: rotate(360deg);
 }
 .setup-hero-caption-divider {
   display: block;
@@ -427,6 +494,26 @@ button {
   }
   .setup-hero {
     flex: 0 0 calc(180 * var(--su, 1px));
+  }
+  /* The strip is too short for the flip button under the card: it moves to
+     the open space beside it. */
+  .setup-hero-flip-btn {
+    position: absolute;
+    right: calc(14 * var(--su, 1px));
+    bottom: calc(100% + 6 * var(--su, 1px));
+    margin: 0;
+    flex-direction: column;
+    gap: calc(4 * var(--su, 1px));
+    width: calc(96 * var(--su, 1px));
+    padding: calc(8 * var(--su, 1px)) calc(6 * var(--su, 1px));
+    border-radius: calc(10 * var(--su, 1px));
+    font-size: calc(10.5 * var(--su, 1px));
+    line-height: 1.25;
+    white-space: normal;
+  }
+  .setup-hero-flip-btn svg {
+    width: calc(18 * var(--su, 1px));
+    height: calc(18 * var(--su, 1px));
   }
   .setup-panel {
     padding: calc(24 * var(--su, 1px));
@@ -623,6 +710,16 @@ button {
   display: flex;
   gap: calc(10 * var(--su, 1px));
 }
+/* Each picker Lord: its pick button, with its flip button laid over it. */
+.lord-picker-cell {
+  flex: 1;
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.lord-picker-flip {
+  width: 100%;
+}
 .lord-picker-option {
   flex: 1;
   display: flex;
@@ -664,6 +761,35 @@ button {
   border: 1px solid #000;
   border-radius: calc(4 * var(--su, 1px));
   display: block;
+}
+/* The picker's flip button, over the art's top-right corner (below the
+   affinity badge printed there). */
+.lord-picker-flip-btn {
+  position: absolute;
+  top: 26%;
+  right: calc(12 * var(--su, 1px));
+  width: max(20px, calc(24 * var(--su, 1px)));
+  height: max(20px, calc(24 * var(--su, 1px)));
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(232, 201, 119, 0.75);
+  background: rgba(14, 15, 18, 0.8);
+  color: var(--gold-bright);
+  box-shadow: 0 calc(2 * var(--su, 1px)) calc(6 * var(--su, 1px)) rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  z-index: 2;
+  transition: background 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
+}
+.lord-picker-flip-btn svg {
+  width: 60%;
+  height: 60%;
+}
+.lord-picker-flip-btn:hover {
+  background: rgba(40, 34, 20, 0.95);
+  border-color: var(--gold-bright);
+  transform: scale(1.12);
 }
 .lord-picker-option span {
   font-size: calc(11 * var(--su, 1px));
@@ -2468,6 +2594,17 @@ button {
   visibility: hidden;
   pointer-events: none;
 }
+/* In Concentrate: pressed New Turn, waiting on the other player — and, on
+   the other player's panel, the spacer turns into their "Ready" sign. */
+.new-turn-btn.is-ready {
+  visibility: visible;
+  opacity: 0.7;
+  cursor: default;
+  filter: saturate(0.6);
+}
+.new-turn-btn.is-ready:hover {
+  transform: none;
+}
 /* LordZoom.tsx: the hovered Nexus Lord, popped out to hand-hover size. */
 .lord-zoom {
   position: fixed;
@@ -2594,6 +2731,27 @@ button {
   animation:
     pass-ignite 1.3s ease-out,
     pass-breathe 2.8s ease-in-out 1.3s infinite;
+}
+/* Back Up (after the Action passed on its own) stands in the Pass button's
+   place, in the Concentrate banner's Back Up blue. */
+.back-up-btn {
+  color: #e3efff;
+  background: linear-gradient(180deg, #22324d, #0d1524);
+  border-color: rgba(200, 222, 255, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 2px rgba(0, 0, 0, 0.45), 0 0 12px rgba(150, 190, 255, 0.35);
+}
+.back-up-btn:hover {
+  color: #ffffff;
+  border-color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 2px rgba(0, 0, 0, 0.45), 0 0 16px rgba(150, 190, 255, 0.6);
+}
+.back-up-btn:hover .btn-icon {
+  transform: rotate(-25deg);
+}
+/* Passed for the turn: dimmed further. */
+.pass-action-btn.is-passed {
+  color: #6d6e76;
+  font-style: italic;
 }
 .pass-action-btn-active:hover {
   color: #1d1408;

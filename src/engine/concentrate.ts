@@ -1,16 +1,21 @@
 import type { Action } from './actions';
 import type { CardInstance, GameState } from './types';
+import { gameDecided } from './match';
 
-// The Concentrate phase. Once both players pass in a row without doing
-// anything (an "empty" pass — see quietAction), the board goes to
-// Concentrate: every card greys out except the Leylines each player can
-// Concentrate with, and exhausting one of those gives its owner 1 Focus on
-// its own (reducer.ts, TAP_CARD). New Turn ends the phase; Back Up
-// (CONCENTRATE_BACK) undoes it — those Leylines ready again, the Focus they
-// gave is taken back, and the player who passed last has the Action again.
-
-/** Empty passes in a row that start the Concentrate phase: one by each player. */
-export const PASSES_TO_CONCENTRATE = 2;
+// The Action Phase and the Concentrate phase after it.
+//
+// Taking an action hands the Action to the other player on its own (see
+// autoPasses) — Back Up (BACK_UP) takes it back, for a move that needs
+// undoing, and the player then passes by hand. Passing without having done
+// anything (an "empty" pass — see quietAction) passes for the rest of the
+// turn: the other player keeps the Action, acting as much as they like with
+// no auto-pass, until they pass too. That begins Concentrate: every card
+// greys out except the Leylines each player can Concentrate with, and
+// exhausting one of those gives its owner 1 Focus on its own (reducer.ts,
+// TAP_CARD). New Turn ends the phase once both players have pressed it;
+// Back Up (CONCENTRATE_BACK) undoes it —
+// those Leylines ready again, the Focus they gave is taken back, and the
+// player who passed last has the Action again.
 
 /**
  * Can this card Concentrate? A Leyline in the Leyline Row that prints the
@@ -51,6 +56,7 @@ export function quietAction(state: GameState, action: Action): boolean {
     case 'SET_TURN':
     case 'CONCENTRATE_BACK':
     case 'RESOLVE_TRIGGER':
+    case 'BACK_UP':
     // Closing your deck after looking through it shuffles it (ZoneOverlay).
     case 'SHUFFLE_DECK':
       return true;
@@ -58,7 +64,8 @@ export function quietAction(state: GameState, action: Action): boolean {
     case 'SET_PLAYER_COUNTER':
       return action.counter === 'resonance';
     case 'TAP_CARD':
-      return state.cards[action.cardId]?.zone === 'leylineRow';
+      // Readying something is putting it right, not an action.
+      return !action.exhausted || state.cards[action.cardId]?.zone === 'leylineRow';
     case 'MOVE_CARD': {
       const card = state.cards[action.cardId];
       if (!card) return true;
@@ -68,4 +75,36 @@ export function quietAction(state: GameState, action: Action): boolean {
     default:
       return false;
   }
+}
+
+/** Things that aren't a move in the game, even though they aren't quiet: they never pass the Action. */
+const NEVER_PASSES = new Set<Action['type']>([
+  'CONCEDE',
+  'SUBMIT_DECK',
+  'REVEAL_HAND',
+  'END_REVEAL',
+  'CONCEAL_HAND',
+  'REVEAL_CARD',
+  'ROLL_DICE',
+  'FLIP_CARD',
+  'DETACH_CARD',
+  'SET_CARD_COUNTER',
+]);
+
+/**
+ * Does this action hand the Action to the other player on its own? When the
+ * player holding it does something that isn't quiet, in the Action Phase of
+ * a two-player game — unless the other player has already passed for the
+ * turn (then this one acts freely until they pass), or this player backed up
+ * out of an auto-pass this turn (they pass by hand). Only the first action
+ * passes: what follows it — resolving its effects, the opponent answering —
+ * is done by a player who no longer holds the Action.
+ */
+export function autoPasses(state: GameState, action: Action): boolean {
+  if (action.auto || state.mode === 'goldfish' || NEVER_PASSES.has(action.type)) return false;
+  if (action.player !== state.actionHolder || state.passedOut || state.holdAction === action.player) return false;
+  if (state.concentrate || state.turnTriggers?.length) return false;
+  if (Object.values(state.players).some((p) => p.mulligan === 'pending')) return false;
+  if (state.match && (!state.match.first || gameDecided(state.match))) return false;
+  return !quietAction(state, action);
 }

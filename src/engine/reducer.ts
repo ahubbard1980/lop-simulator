@@ -3,7 +3,7 @@ import type { Action } from './actions';
 import type { CardInstance, GameState, HandReveal, LogEntry, ZoneName, PlayerId } from './types';
 import { seededShuffle, rollDie } from './rng';
 import { hasRush, isAscended } from './keywords';
-import { PASSES_TO_CONCENTRATE, canConcentrate, quietAction } from './concentrate';
+import { autoPasses, canConcentrate, quietAction } from './concentrate';
 import { collectTurnTriggers } from './turnTriggers';
 import { gameDecided, hasSubmitted, isResplitOf, matchWinner, otherPlayer, sideboarding, winsOf } from './match';
 
@@ -131,14 +131,29 @@ function sendToDustrealm(draft: GameState, card: CardInstance): boolean {
 export function reduce(state: GameState, action: Action): GameState {
   applying = action;
   try {
-    const next = pruneTurnTriggers(pruneHandReveal(produceFor(state, action)));
-    // Doing anything between passes keeps the next pass from being empty.
-    if (next !== state && !next.actedSincePass && !quietAction(state, action)) {
-      return produce(next, (draft) => {
-        draft.actedSincePass = true;
-      });
-    }
-    return next;
+    const next = pruneAttachments(pruneTurnTriggers(pruneHandReveal(produceFor(state, action))));
+    if (next === state || quietAction(state, action)) return next;
+    const passes = autoPasses(state, action);
+    const closesBackUp = !!next.autoPassed && action.player === state.actionHolder && !action.auto;
+    // Online, a pass is empty unless its player did something while they
+    // held the Action — the other player resolving what they just did, or
+    // answering it, doesn't count. Goldfish has one player doing everything.
+    const counts = state.mode === 'goldfish' || action.player === state.actionHolder;
+    if ((next.actedSincePass || !counts) && !passes && !closesBackUp) return next;
+    return produce(next, (draft) => {
+      // Doing anything between passes keeps the next pass from being empty.
+      if (counts) draft.actedSincePass = true;
+      // The other player acting ends the chance to back out of the last auto-pass.
+      if (closesBackUp) delete draft.autoPassed;
+      // Taking an action hands the Action over (concentrate.ts autoPasses).
+      if (passes) {
+        const to = otherPlayer(action.player);
+        draft.actionHolder = to;
+        draft.actedSincePass = false;
+        draft.autoPassed = { player: action.player, id: action.id };
+        pushLog(draft, action.player, `${playerName(draft, to)} now has the Action`);
+      }
+    });
   } finally {
     applying = null;
   }
@@ -170,6 +185,26 @@ function pruneTurnTriggers(state: GameState): GameState {
   });
 }
 
+/** A card attached to a host that has left play falls off it (staying on the
+ * field, for its owner to deal with), and one riding a host that changed
+ * sides goes with it — otherwise neither would be drawn anywhere. */
+function pruneAttachments(state: GameState): GameState {
+  const loose = (c: CardInstance) => {
+    const host = c.attachedTo ? state.cards[c.attachedTo] : undefined;
+    if (!c.attachedTo) return false;
+    return !host || c.zone !== 'field' || (host.zone !== 'field' && host.zone !== 'nexusLord') || host.owner !== c.owner;
+  };
+  if (!Object.values(state.cards).some(loose)) return state;
+  return produce(state, (draft) => {
+    Object.values(draft.cards).forEach((c) => {
+      if (!loose(c)) return;
+      const host = draft.cards[c.attachedTo!];
+      if (host && c.zone === 'field' && (host.zone === 'field' || host.zone === 'nexusLord')) c.owner = host.owner;
+      else c.attachedTo = undefined;
+    });
+  });
+}
+
 /** After every action: a hand reveal keeps only its live cards, and ends when none are left. */
 function pruneHandReveal(state: GameState): GameState {
   const reveal = state.handReveal;
@@ -180,6 +215,40 @@ function pruneHandReveal(state: GameState): GameState {
     if (ids.length > 0) draft.handReveal!.cardIds = ids;
     else delete draft.handReveal;
   });
+}
+
+/**
+ * Auto-pay: casting a spell (from the hand onto the field, the Chants stack
+ * or a host) exhausts enough of the payer's Leylines to cover its cost,
+ * counting any they already exhausted beforehand toward that cost first.
+ */
+function payFor(draft: GameState, card: CardInstance, payer: PlayerId, by: Action['player']) {
+  if (typeof card.cost !== 'number' || card.cost <= 0) return;
+  const leylines = cardsInZone(draft, payer, 'leylineRow');
+  // A Leyline that entered exhausted this turn (resonanceLocked)
+  // hasn't legitimately produced any Resonance yet — it doesn't
+  // count toward what's "already paid".
+  const alreadyExhausted = leylines.filter((c) => c.exhausted && !c.resonanceLocked).length;
+  const shortfall = Math.max(0, card.cost - alreadyExhausted);
+  // Basic Leylines (no rarity emblem — just plain "Channel 1", no
+  // bespoke ability) get tapped before non-basic ones, which print
+  // an activated ability the player might still want to use
+  // manually later this turn. `.sort` is stable, so this only
+  // reorders across the basic/non-basic split — zoneIndex order
+  // (from cardsInZone above) is preserved within each group.
+  const untapped = leylines.filter((c) => !c.exhausted);
+  untapped.sort((a, b) => (a.rarity ? 1 : 0) - (b.rarity ? 1 : 0));
+  const toTap = untapped.slice(0, shortfall);
+  toTap.forEach((c) => {
+    draft.cards[c.id].exhausted = true;
+  });
+  if (toTap.length > 0 || alreadyExhausted > 0) {
+    pushLog(
+      draft,
+      by,
+      `${playerName(draft, payer)} pays for ${card.name}: ${alreadyExhausted} already exhausted, ${toTap.length} more tapped (cost ${card.cost})`,
+    );
+  }
 }
 
 function produceFor(state: GameState, action: Action): GameState {
@@ -223,9 +292,10 @@ function produceFor(state: GameState, action: Action): GameState {
               ? topZoneIndex(draft, action.toOwner, action.toZone)
               : nextZoneIndex(draft, action.toOwner, action.toZone));
         if (action.position) card.position = action.position;
-        // Leaving the field/attach state breaks any attachment.
+        // Moved anywhere, even along the field, it's off whatever it was
+        // attached to (attaching is ATTACH_CARD).
+        card.attachedTo = undefined;
         if (fromZone !== action.toZone) {
-          card.attachedTo = undefined;
           // Creatures enter exhausted by default when summoned to the field
           // from hand — unless they have Rush ("This enters the field ready").
           if (action.toZone === 'field' && fromZone === 'hand' && card.type !== 'Enchantment' && card.type !== 'Ancient Enchantment' && card.type !== 'Relic') {
@@ -242,36 +312,8 @@ function produceFor(state: GameState, action: Action): GameState {
           }
         }
         pushLog(draft, action.player, `${playerName(draft, action.player)} moves ${card.name} to ${zoneLabel(action.toZone)}`);
-        // Auto-pay: casting a spell (moving it from hand to field/chants)
-        // exhausts enough Leylines to cover its cost, counting any the
-        // player already exhausted beforehand toward that cost first.
-        if (fromZone === 'hand' && (action.toZone === 'field' || action.toZone === 'chants') && typeof card.cost === 'number' && card.cost > 0) {
-          const payer = action.toZone === 'chants' ? card.owner : action.toOwner;
-          const leylines = cardsInZone(draft, payer, 'leylineRow');
-          // A Leyline that entered exhausted this turn (resonanceLocked)
-          // hasn't legitimately produced any Resonance yet — it doesn't
-          // count toward what's "already paid".
-          const alreadyExhausted = leylines.filter((c) => c.exhausted && !c.resonanceLocked).length;
-          const shortfall = Math.max(0, card.cost - alreadyExhausted);
-          // Basic Leylines (no rarity emblem — just plain "Channel 1", no
-          // bespoke ability) get tapped before non-basic ones, which print
-          // an activated ability the player might still want to use
-          // manually later this turn. `.sort` is stable, so this only
-          // reorders across the basic/non-basic split — zoneIndex order
-          // (from cardsInZone above) is preserved within each group.
-          const untapped = leylines.filter((c) => !c.exhausted);
-          untapped.sort((a, b) => (a.rarity ? 1 : 0) - (b.rarity ? 1 : 0));
-          const toTap = untapped.slice(0, shortfall);
-          toTap.forEach((c) => {
-            draft.cards[c.id].exhausted = true;
-          });
-          if (toTap.length > 0 || alreadyExhausted > 0) {
-            pushLog(
-              draft,
-              action.player,
-              `${playerName(draft, payer)} pays for ${card.name}: ${alreadyExhausted} already exhausted, ${toTap.length} more tapped (cost ${card.cost})`,
-            );
-          }
+        if (fromZone === 'hand' && (action.toZone === 'field' || action.toZone === 'chants')) {
+          payFor(draft, card, action.toZone === 'chants' ? card.owner : action.toOwner, action.player);
         }
         break;
       }
@@ -357,12 +399,26 @@ function produceFor(state: GameState, action: Action): GameState {
       }
       case 'ATTACH_CARD': {
         const card = draft.cards[action.cardId];
-        const target = draft.cards[action.toCardId];
-        if (!card || !target) return;
-        if (card.zone === 'hand') card.revealedTo = [];
-        card.attachedTo = action.toCardId;
-        card.zone = target.zone;
+        // Dropped on another attachment, it joins that one's host.
+        const dropped = draft.cards[action.toCardId];
+        const target = dropped?.attachedTo ? draft.cards[dropped.attachedTo] : dropped;
+        if (!card || !target || target.id === card.id) return;
+        if (target.zone !== 'field' && target.zone !== 'nexusLord') return;
+        const fromZone = card.zone;
+        if (fromZone === 'hand') card.revealedTo = [];
+        card.attachedTo = target.id;
+        // On a Nexus Lord it's still a card on its controller's field — the
+        // Lord's slot holds only the Lord.
+        card.zone = 'field';
         card.owner = target.owner;
+        card.faceDown = false;
+        if (fromZone !== 'field') card.zoneIndex = nextZoneIndex(draft, target.owner, 'field');
+        // Whatever was attached to it goes along to the new host.
+        Object.values(draft.cards).forEach((c) => {
+          if (c.attachedTo === card.id) c.attachedTo = target.id;
+        });
+        // Cast from the hand straight onto its host, it's paid for like any spell.
+        if (fromZone === 'hand') payFor(draft, card, target.owner, action.player);
         pushLog(draft, action.player, `${playerName(draft, action.player)} attaches ${card.name} to ${target.name}`);
         break;
       }
@@ -460,16 +516,30 @@ function produceFor(state: GameState, action: Action): GameState {
         // The game hasn't begun while an opening hand is still being chosen.
         if (mulliganPending(draft)) return;
         const passer = draft.actionHolder;
-        draft.actionHolder = draft.actionHolder === 'p1' ? 'p2' : 'p1';
-        pushLog(draft, action.player, `${playerName(draft, draft.actionHolder)} now has the Action`);
-        if (draft.concentrate) break;
-        // Both players passing in a row without doing anything starts the
-        // Concentrate phase (concentrate.ts).
-        draft.quietPasses = draft.actedSincePass ? 0 : (draft.quietPasses ?? 0) + 1;
+        const to = otherPlayer(passer);
+        draft.actionHolder = to;
+        delete draft.autoPassed;
+        if (draft.holdAction === passer) delete draft.holdAction;
+        if (draft.concentrate) {
+          pushLog(draft, action.player, `${playerName(draft, to)} now has the Action`);
+          break;
+        }
+        const acted = !!draft.actedSincePass;
         draft.actedSincePass = false;
-        if (draft.quietPasses >= PASSES_TO_CONCENTRATE) {
+        // The other player has passed for the turn already: this pass ends
+        // the Action Phase (concentrate.ts).
+        if (draft.passedOut && draft.passedOut !== passer) {
           draft.concentrate = { id: action.id, resume: passer, tapped: [] };
-          pushLog(draft, action.player, 'Both players pass — Concentrate: exhaust a Concentrate Leyline to gain 1 Focus');
+          pushLog(draft, action.player, `${playerName(draft, passer)} passes too — Concentrate: exhaust a Concentrate Leyline to gain 1 Focus`);
+          break;
+        }
+        // Passing without doing anything passes for the turn: the other
+        // player acts as long as they like, until they pass.
+        if (!acted) {
+          draft.passedOut = passer;
+          pushLog(draft, action.player, `${playerName(draft, passer)} passes — ${playerName(draft, to)} has the Action until they pass`);
+        } else {
+          pushLog(draft, action.player, `${playerName(draft, to)} now has the Action`);
         }
         break;
       }
@@ -480,7 +550,7 @@ function produceFor(state: GameState, action: Action): GameState {
         if (action.phase !== undefined && c.id !== undefined && action.phase !== c.id) return;
         // Undo the phase: its Leylines ready again and give back their Focus,
         // and whoever passed into it has the Action again. The other
-        // player's empty pass still stands.
+        // player's pass (passedOut) still stands.
         c.tapped.forEach((id) => {
           const card = draft.cards[id];
           if (!card) return;
@@ -490,13 +560,26 @@ function produceFor(state: GameState, action: Action): GameState {
         });
         draft.actionHolder = c.resume;
         delete draft.concentrate;
-        draft.quietPasses = PASSES_TO_CONCENTRATE - 1;
         draft.actedSincePass = false;
         pushLog(
           draft,
           action.player,
           `${playerName(draft, action.player)} backs up out of Concentrate${c.tapped.length ? ` (${c.tapped.length} Focus returned)` : ''} — ${playerName(draft, c.resume)} has the Action`,
         );
+        break;
+      }
+      case 'BACK_UP': {
+        const ap = draft.autoPassed;
+        if (!ap || (action.pass !== undefined && action.pass !== ap.id)) return;
+        // Online, only the player whose action passed it takes it back.
+        if (draft.mode !== 'goldfish' && action.player !== ap.player) return;
+        delete draft.autoPassed;
+        draft.actionHolder = ap.player;
+        // Until they pass it by hand — and what they did still stands, so
+        // that pass isn't an empty one.
+        draft.holdAction = ap.player;
+        draft.actedSincePass = true;
+        pushLog(draft, action.player, `${playerName(draft, ap.player)} backs up and has the Action again`);
         break;
       }
       case 'CHAT': {
@@ -520,12 +603,26 @@ function produceFor(state: GameState, action: Action): GameState {
         // comes once the last hand is kept (afterMulligan), and an Awaken
         // draw now would put a card in a hand mid-mulligan and then draw again.
         if (mulliganPending(draft)) return;
+        // In Concentrate, both players press New Turn: the first press only
+        // says that player is done (Goldfish has no one else to wait for).
+        const conc = draft.concentrate;
+        if (conc && draft.mode !== 'goldfish') {
+          const ready = conc.ready ?? [];
+          if (!ready.includes(action.player)) ready.push(action.player);
+          conc.ready = ready;
+          if (!(['p1', 'p2'] as const).every((p) => ready.includes(p))) {
+            pushLog(draft, action.player, `${playerName(draft, action.player)} is ready for the next turn`);
+            return;
+          }
+        }
         draft.turn += 1;
         draft.initiative = draft.initiative === 'p1' ? 'p2' : 'p1';
         draft.actionHolder = draft.initiative;
-        // A new turn leaves Concentrate and starts the pass count over.
+        // A new turn leaves Concentrate and starts passing over.
         delete draft.concentrate;
-        draft.quietPasses = 0;
+        delete draft.passedOut;
+        delete draft.autoPassed;
+        delete draft.holdAction;
         draft.actedSincePass = false;
         // Awaken: every card readies (Frost isn't tracked, so a frozen card
         // has to be exhausted again by hand), then both players draw.

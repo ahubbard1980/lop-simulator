@@ -13,6 +13,8 @@ import { SiteHeader } from './components/SiteHeader';
 import { ZoneCorners } from './components/ZoneCorners';
 import { LordAuraFit } from './components/LordAura';
 import { ascendKind } from './components/ascendPalette';
+import { useLordFlip } from './components/useLordFlip';
+import { TransformIcon } from './components/icons';
 import type { Affinity } from './data/affinities';
 import { AFFINITIES } from './data/affinities';
 import { getNexusLordOptions as lordOptionsFor } from './data/cardPools';
@@ -58,6 +60,8 @@ interface LordPickerProps {
   onChange: (name: string) => void;
 }
 
+type LordOption = ReturnType<typeof lordOptionsFor>[number];
+
 function LordPicker({ label, affinity, value, onChange }: LordPickerProps) {
   const options = lordOptionsFor(affinity);
   return (
@@ -65,24 +69,85 @@ function LordPicker({ label, affinity, value, onChange }: LordPickerProps) {
       <label><RowIcon /> {label}</label>
       <div className="lord-picker">
         {options.map((o) => (
-          <button
-            key={o.name}
-            type="button"
-            className={`lord-picker-option${o.name === value ? ' active' : ''}`}
-            data-sfx="deckSelect"
-            onClick={() => onChange(o.name)}
-          >
-            {o.imageUrl && (
-              // The same living border the Lord wears in play (LordAura).
-              <LordAuraFit affinity={affinity} className="lord-picker-art">
-                <img src={o.imageUrl} alt={o.name} draggable={false} loading="lazy" />
-              </LordAuraFit>
-            )}
-            <span>{o.name}</span>
-          </button>
+          <LordPickerOption key={o.name} option={o} affinity={affinity} active={o.name === value} onPick={() => onChange(o.name)} />
         ))}
       </div>
     </div>
+  );
+}
+
+// One Lord in the picker. Its flip button sits beside the pick button, not
+// inside it (a button can't hold a button), over the art's top-right corner.
+function LordPickerOption({ option: o, affinity, active, onPick }: { option: LordOption; affinity: Affinity; active: boolean; onPick: () => void }) {
+  const { ref, back, flip, canFlip } = useLordFlip(o.backImageUrl);
+  return (
+    <div className="lord-picker-cell">
+      <button type="button" className={`lord-picker-option${active ? ' active' : ''}`} data-sfx="deckSelect" onClick={onPick}>
+        {o.imageUrl && (
+          <div ref={ref} className="lord-picker-flip">
+            {/* The same living border the Lord wears in play (LordAura). */}
+            <LordAuraFit affinity={affinity} className="lord-picker-art">
+              <img src={back && o.backImageUrl ? o.backImageUrl : o.imageUrl} alt={o.name} draggable={false} loading="lazy" />
+            </LordAuraFit>
+          </div>
+        )}
+        <span>{o.name}</span>
+      </button>
+      {canFlip && (
+        <button
+          type="button"
+          className={`lord-flip-btn lord-picker-flip-btn${back ? ' is-back' : ''}`}
+          data-sfx="cardHover"
+          onClick={flip}
+          title={back ? `Show ${o.name}'s front` : `Show ${o.name}'s Ascended side`}
+          aria-label={back ? `Show ${o.name}'s front` : `Show ${o.name}'s Ascended side`}
+        >
+          <TransformIcon />
+        </button>
+      )}
+    </div>
+  );
+}
+
+// The setup screen's big Lord. Keyed by the Lord's name, so a newly picked
+// Lord fades in front side up. Clicking the card or the button under it
+// turns it over to its Ascended side and back.
+function HeroLord({ lord, affinity }: { lord: LordOption | undefined; affinity: Affinity | undefined }) {
+  const { ref, back, flip, canFlip } = useLordFlip(lord?.backImageUrl);
+  const src = back && lord?.backImageUrl ? lord.backImageUrl : lord?.imageUrl;
+  return (
+    <>
+      {lord?.imageUrl && (
+        // The card itself, in a box exactly its size (see .setup-hero-card),
+        // wearing the same treatment as the Lord in play: its affinity's
+        // living border (LordAura) and the thin black edge of its in-game face.
+        <div className="setup-hero-card">
+          <div
+            ref={ref}
+            className={`setup-hero-flip${canFlip ? ' can-flip' : ''}`}
+            onClick={flip}
+            title={canFlip ? (back ? 'Click to see the front' : 'Click to see the Ascended side') : undefined}
+          >
+            <LordAuraFit affinity={affinity}>
+              <img className="setup-hero-art" src={src} alt={back ? `${lord.name}, Ascended` : lord.name} draggable={false} />
+            </LordAuraFit>
+          </div>
+        </div>
+      )}
+      <div className="setup-hero-caption">
+        {canFlip && (
+          <button type="button" className={`setup-hero-flip-btn${back ? ' is-back' : ''}`} data-sfx="cardHover" onClick={flip}>
+            <TransformIcon />
+            {back ? 'Show front' : 'Show Ascended side'}
+          </button>
+        )}
+        <span className="setup-hero-name">
+          {lord?.name}
+          {back && <span className="setup-hero-side">Ascended</span>}
+        </span>
+        <img className="setup-hero-caption-divider" src="/ornaments/divider-diamond.png" alt="" />
+      </div>
+    </>
   );
 }
 
@@ -205,20 +270,7 @@ function SetupScreen({ onOpenDeckBuilder, onOpenCardEditor }: SetupScreenProps) 
       <div className="setup-hero" data-affinity={ascendKind(heroAffinity) ?? undefined}>
         {/* A deep glow in the Lord's affinity colours behind the card. */}
         <div className="setup-hero-glow" />
-        {heroLord?.imageUrl && (
-          // The card itself, in a box exactly its size (see .setup-hero-card),
-          // wearing the same treatment as the Lord in play: its affinity's
-          // living border (LordAura) and the thin black edge of its in-game face.
-          <div key={heroLord.name} className="setup-hero-card">
-            <LordAuraFit affinity={heroAffinity}>
-              <img className="setup-hero-art" src={heroLord.imageUrl} alt={heroLord.name} draggable={false} />
-            </LordAuraFit>
-          </div>
-        )}
-        <div className="setup-hero-caption">
-          {heroLord?.name}
-          <img className="setup-hero-caption-divider" src="/ornaments/divider-diamond.png" alt="" />
-        </div>
+        <HeroLord key={heroLord?.name} lord={heroLord} affinity={heroAffinity} />
       </div>
 
       <div className="setup-panel">

@@ -22,7 +22,7 @@ import { prefersReducedMotion } from './landFlight';
 // Back Up is for when the last pass was a mistake. Either player can press
 // it; it readies the Leylines Concentrated with, takes back their Focus,
 // and gives the player who passed last the Action again. New Turn ends the
-// phase.
+// phase once both players have pressed it.
 
 const TITLE = 'Concentrate';
 /** The rune reaches its place in the plaque (the 92% keyframes of INTRO_MS). */
@@ -119,7 +119,7 @@ export function ConcentrateBanner() {
         <div className="concentrate-plaque">
           <div className="concentrate-banner-text">
             <span className="concentrate-banner-title">Concentrate</span>
-            <span className="concentrate-banner-hint">Exhaust a glowing Leyline: +1 Focus · New Turn to end</span>
+            <span className="concentrate-banner-hint">Exhaust a glowing Leyline: +1 Focus · both press New Turn to end</span>
           </div>
           <button
             type="button"

@@ -72,7 +72,11 @@ export function useFitScaleY<R extends HTMLElement = HTMLDivElement>(deps: unkno
 
     const recompute = () => {
       const containerH = container.clientHeight;
-      const naturalH = content.scrollHeight;
+      // The box's own layout height, not scrollHeight: that also counts
+      // whatever briefly spills past it — a Health change's floating "−3",
+      // its burst and the number's swell — and the whole Lord shrank and
+      // grew back with every change.
+      const naturalH = content.offsetHeight;
       setScale(containerH > 0 && naturalH > containerH ? (containerH / naturalH) * SAFETY : 1);
     };
 

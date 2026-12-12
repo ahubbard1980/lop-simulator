@@ -68,10 +68,10 @@ function mergedNexusLords(): Partial<Record<Affinity, NexusLordOption[]>> {
   return applyDraftsToNexusLords(NEXUS_LORD_CARDS);
 }
 
-export function getNexusLordOptions(affinity: Affinity): { name: string; imageUrl?: string }[] {
+export function getNexusLordOptions(affinity: Affinity): { name: string; imageUrl?: string; backImageUrl?: string }[] {
   const real = mergedNexusLords()[affinity];
   if (!real || real.length === 0) return [];
-  return real.map((o) => ({ name: o.name, imageUrl: o.front.imageUrl }));
+  return real.map((o) => ({ name: o.name, imageUrl: o.front.imageUrl, backImageUrl: o.back.imageUrl }));
 }
 
 function lordOptionToTemplate(o: NexusLordOption): CardTemplate {

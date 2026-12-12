@@ -40,6 +40,9 @@ export type Action = BaseAction &
     // has gone stale (the other player passed first) does nothing.
     | { type: 'PASS_ACTION'; from?: PlayerId }
     | { type: 'CHAT'; text: string }
+    /** Take the Action back after it passed automatically (GameState.autoPassed).
+     * `pass`: the auto-pass it backs out of — a late press does nothing. */
+    | { type: 'BACK_UP'; pass?: string }
     // Leave the Concentrate phase back to the Action Phase (concentrate.ts).
     /** `phase`: the Concentrate phase it backs out of (ConcentrateState.id) — a
      * late press that lands after that phase ended does nothing. */

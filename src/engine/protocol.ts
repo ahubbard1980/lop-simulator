@@ -7,4 +7,8 @@
 // of drifting apart silently.
 // 7: Awaken (New Turn readies everything, Lords included, and both players
 // draw), the opening-hand draw, the Concentrate phase, start-of-turn triggers.
-export const ENGINE_PROTOCOL = 7;
+// 8: taking an action passes the Action on its own (Back Up takes it back);
+// an empty pass passes for the turn, and the other player's pass after it
+// begins Concentrate; Armaments attach; attachments fall off a host that
+// leaves play; casting onto a host pays for the card.
+export const ENGINE_PROTOCOL = 8;

@@ -1,4 +1,4 @@
-import type { GameState, PlayerId } from './types';
+import type { CardInstance, GameState, PlayerId } from './types';
 
 // Keyword checks the reducer itself relies on, kept free of the card pools
 // (cardEffects.ts reads those) so the reducer stays a small, pure module.
@@ -16,6 +16,17 @@ export function splitAscended(text: string): { base: string; ascended: string | 
   const m = text.match(ASCENDED_RE);
   if (!m) return { base: text, ascended: null };
   return { base: text.replace(m[0], ''), ascended: m[1] };
+}
+
+/**
+ * Does this card attach to the one it's dropped on? A Sigil (a plain
+ * Enchantment — an Ancient one stands alone) or an Armament (a Relic that
+ * Arms: "Arm 2", "Armed creature gets…"), onto a creature, another
+ * permanent, or a Nexus Lord.
+ */
+export function isAttachment(card: Pick<CardInstance, 'type' | 'rulesText'>): boolean {
+  if (card.type === 'Enchantment') return true;
+  return card.type === 'Relic' && /\barm(?:ed)?\b/i.test(card.rulesText ?? '');
 }
 
 /** Whether `player`'s Nexus Lord is on its ascended (back) side. */

@@ -35,6 +35,7 @@ import { AscendedField } from './AscendedField';
 import { cardAwareCollisionDetection, parseCardTargetId, parseZoneDropId } from './dnd';
 import { BoardLayoutContext, DEFAULT_BOARD_LAYOUT, boardLayoutCssVars, computeBoardLayout, type BoardLayout } from './boardScale';
 import type { GameState, PlayerId } from '../engine/types';
+import { isAttachment } from '../engine/keywords';
 import type { ActionInput } from '../engine/actions';
 
 // A rubber-band selection needs a small movement threshold before it counts
@@ -70,7 +71,7 @@ function moveOneCard(
   if (cardTarget && cardTarget !== cardId) {
     const target = state.cards[cardTarget];
     if (!target) return;
-    if (allowAttach && card.type === 'Enchantment') {
+    if (allowAttach && isAttachment(card) && (target.zone === 'field' || target.zone === 'nexusLord')) {
       dispatch({ type: 'ATTACH_CARD', player: activeViewer, cardId, toCardId: cardTarget });
     } else if (isChantBeingPlayed(card.type, target.zone)) {
       dispatch({ type: 'MOVE_CARD', player: activeViewer, cardId, toZone: 'chants', toOwner: card.owner });

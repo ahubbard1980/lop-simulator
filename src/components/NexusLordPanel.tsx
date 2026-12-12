@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { CardInstance, PlayerId } from '../engine/types';
 import { DraggableCard } from './DraggableCard';
 import { DroppableZone } from './DroppableZone';
@@ -35,6 +35,20 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
   const triggersPending = useGameStore((s) => !!s.state?.turnTriggers?.length);
   // Nor can the game move on while an opening hand is still being chosen.
   const choosingHands = useGameStore((s) => !!s.state && mulliganPending(s.state));
+  // Who has passed for the turn (the other player then acts until they pass).
+  const passedOut = useGameStore((s) => s.state?.passedOut);
+  // The Action passed on its own when this player acted: they can take it back.
+  const autoPass = useGameStore((s) => s.state?.autoPassed);
+  const canBackUp = !!autoPass && autoPass.player === player && player === viewer;
+  // In Concentrate the turn ends once both players press New Turn.
+  const readyForTurn = useGameStore((s) => !!s.state?.concentrate?.ready?.includes(player));
+  const waitsForBoth = useGameStore((s) => !!s.state?.concentrate && s.state.mode !== 'goldfish');
+  // Armaments (and Sigils) attached to the Lord ride on its card.
+  const cards = useGameStore((s) => s.state?.cards);
+  const attached = useMemo(
+    () => (card && cards ? Object.values(cards).filter((c) => c.attachedTo === card.id).sort((a, b) => a.zoneIndex - b.zoneIndex) : []),
+    [card, cards],
+  );
   // The ascend/unascend flip lifts the card out of its slot (left empty
   // until it slams back down) — the hover zoom stays away meanwhile.
   const [flipPhase, setFlipPhase] = useState<LordFlipPhase>(null);
@@ -82,6 +96,17 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
               useUIStore.getState().openContextMenu(e.clientX, e.clientY, buildNexusLordMenuItems(card, viewer, dispatch));
             }}
           />
+          {attached.map((a, i) => (
+            <DraggableCard
+              key={a.id}
+              card={a}
+              size="sm"
+              scale={s}
+              className="attached-sigil card-land"
+              style={{ position: 'absolute', top: -14 * s, right: (-14 - i * 14) * s, zIndex: 5 + i }}
+              viewer={viewer}
+            />
+          ))}
           </LordAura>
         )}
         {card && <LordZoom card={card} suppressed={flipPhase !== null} />}
@@ -91,8 +116,22 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
           <Counter label="Health" value={playerState.health} onIncrement={() => adjust('health', 1)} onDecrement={() => adjust('health', -1)} onSetExact={(v) => setExact('health', v)} />
           <Counter label="Focus" kind="focus" value={playerState.focus} onIncrement={() => adjust('focus', 1)} onDecrement={() => adjust('focus', -1)} onSetExact={(v) => setExact('focus', v)} />
         </div>
+        {canBackUp ? (
+          <button
+            className="pass-action-btn back-up-btn"
+            title="Take the Action back to undo or finish what you did — then pass it yourself"
+            onPointerOver={hoverSoundFor}
+            onClick={() => {
+              playSfx(SFX.passAction);
+              dispatch({ type: 'BACK_UP', player: viewer, pass: autoPass.id });
+            }}
+          >
+            <BackUpIcon />
+            <span>Back Up</span>
+          </button>
+        ) : (
         <button
-          className={`pass-action-btn${hasAction ? ' pass-action-btn-active' : ''}`}
+          className={`pass-action-btn${hasAction ? ' pass-action-btn-active' : ''}${passedOut === player && !hasAction ? ' is-passed' : ''}`}
           title={
             choosingHands
               ? 'Waiting for opening hands to be kept'
@@ -100,7 +139,11 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
               ? 'Both players have passed: use Back Up to return to the Action Phase'
               : triggersPending
                 ? 'Resolve the start-of-turn triggers first'
-                : 'Pass the Action to the other player'
+                : passedOut && passedOut !== player
+                  ? 'The other player has passed for the turn: passing now begins Concentrate'
+                  : passedOut === player
+                    ? 'Passed for the turn: the other player acts until they pass'
+                    : 'Pass the Action to the other player — passing without having acted passes for the turn'
           }
           disabled={choosingHands || concentrating || triggersPending}
           onPointerOver={hoverSoundFor}
@@ -110,32 +153,46 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
           }}
         >
           <PassIcon />
-          <span>Pass Action</span>
+          <span>{passedOut === player && !hasAction ? 'Passed' : passedOut && hasAction ? 'Pass · Concentrate' : 'Pass Action'}</span>
         </button>
+        )}
         {/* Global, not per-player — only shown on the viewer's own panel so
             it doesn't render twice (once per mirrored side). */}
         {player === viewer && turn !== undefined && (
           <button
-            className="new-turn-btn"
-            title="Advance the turn, hand Initiative to the other player, and ready all permanents"
+            className={`new-turn-btn${readyForTurn ? ' is-ready' : ''}`}
+            title={
+              readyForTurn
+                ? 'Waiting for the other player to press New Turn'
+                : waitsForBoth
+                  ? 'Ready for the next turn — it begins once both players have pressed New Turn'
+                  : 'Advance the turn, hand Initiative to the other player, and ready all permanents'
+            }
             onPointerOver={hoverSoundFor}
-            disabled={choosingHands}
+            disabled={choosingHands || readyForTurn}
             onClick={() => {
-              playSfx(SFX.newTurn);
+              playSfx(waitsForBoth ? SFX.passAction : SFX.newTurn);
               dispatch({ type: 'NEW_TURN', player: viewer, fromTurn: turn });
             }}
           >
             <HourglassIcon />
-            <span>New Turn</span>
+            <span>{readyForTurn ? 'Waiting…' : 'New Turn'}</span>
           </button>
         )}
         {/* The other panel holds New Turn's space, unseen, so both stacks are
             the same height and fit-scale alike — otherwise the opponent's
             Lord came out larger than yours. */}
         {player !== viewer && turn !== undefined && (
-          <button className="new-turn-btn new-turn-spacer" type="button" tabIndex={-1} aria-hidden="true" disabled>
+          <button
+            className={`new-turn-btn new-turn-spacer${readyForTurn ? ' is-ready' : ''}`}
+            type="button"
+            tabIndex={-1}
+            aria-hidden={!readyForTurn}
+            title={readyForTurn ? 'Ready for the next turn' : undefined}
+            disabled
+          >
             <HourglassIcon />
-            <span>New Turn</span>
+            <span>{readyForTurn ? 'Ready' : 'New Turn'}</span>
           </button>
         )}
       </div>
@@ -148,6 +205,15 @@ function PassIcon() {
     <svg className="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 8h14M14 4l4 4-4 4" />
       <path d="M20 16H6M10 12l-4 4 4 4" />
+    </svg>
+  );
+}
+
+function BackUpIcon() {
+  return (
+    <svg className="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
     </svg>
   );
 }
