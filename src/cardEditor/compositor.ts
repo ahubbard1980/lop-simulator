@@ -1165,6 +1165,13 @@ export interface IconAsset {
   /** Multiplier on top of the automatic cap-height sizing — see
    * CardIcon.sizeScale. Defaults to 1 (no correction). */
   sizeScale: number;
+  /** Where a {key:value} number is centered across the icon, as a fraction
+   * of its drawn width (net/cardIcons.ts iconTraits). Defaults to 0.5. */
+  valueAnchorX?: number;
+  /** On a line by itself, the icon is centered across the text box, whatever
+   * the field's own alignment (net/cardIcons.ts iconTraits) — the Ascension
+   * plate heading a Nexus Lord's rules box. */
+  centerOwnLine?: boolean;
 }
 export type IconImages = Record<string, IconAsset>;
 type TextToken = { kind: 'word'; text: string; italic: boolean } | { kind: 'icon'; key: string; value?: string } | { kind: 'break' };
@@ -1478,8 +1485,9 @@ export function wrapAndFitText(
   lines.forEach((lineTokens, i) => {
     const widths = lineTokens.map((t) => tokenWidth(ctx, t, fontPx, iconMetrics.size, iconImages, layout));
     const lineWidth = widths.reduce((sum, w) => sum + w, 0) + spaceWidth * Math.max(0, lineTokens.length - 1);
+    const soloIcon = lineTokens.length === 1 && lineTokens[0].kind === 'icon' ? iconImages[lineTokens[0].key] : undefined;
     const startX =
-      layout.align === 'center'
+      layout.align === 'center' || soloIcon?.centerOwnLine
         ? layout.x + (layout.w - lineWidth) / 2
         : layout.align === 'right'
           ? layout.x + layout.w - lineWidth
@@ -1515,9 +1523,11 @@ export function wrapAndFitText(
         const iconY = y + (centerY - size / 2) + asset.yNudge;
         ctx.drawImage(asset.image, trim.x, trim.y, trim.w, trim.h, iconX, iconY, iconW, size);
         // {key:value} icons (cost pips, etc. — see CardIcon.hasValue) draw
-        // their value centered on top of the icon rather than as separate
-        // inline text, matching how this game's own cost circle already
-        // shows a number inside a badge.
+        // their value on top of the icon rather than as separate inline
+        // text, matching how this game's own cost circle already shows a
+        // number inside a badge — centered, or wherever the icon's art
+        // leaves room for it (valueAnchorX: the Ascension plates' number
+        // sits right of their divider).
         if (token.value) {
           const valueFontPx = Math.round(size * ICON_VALUE_FONT_RATIO);
           ctx.font = `900 ${valueFontPx}px ${layout.font}`;
@@ -1533,7 +1543,7 @@ export function wrapAndFitText(
           const vDescent = vm.actualBoundingBoxDescent || 0;
           const iconCenterY = iconY + size / 2;
           const baselineY = iconCenterY + (vAscent - vDescent) / 2;
-          ctx.fillText(token.value, iconX + iconW / 2, baselineY);
+          ctx.fillText(token.value, iconX + iconW * (asset.valueAnchorX ?? 0.5), baselineY);
           ctx.fillStyle = layout.color;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'top';

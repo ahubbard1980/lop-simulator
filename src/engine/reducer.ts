@@ -5,6 +5,7 @@ import { seededShuffle, rollDie } from './rng';
 import { hasRush, isAscended } from './keywords';
 import { canConcentrate, quietAction } from './concentrate';
 import { collectTurnTriggers } from './turnTriggers';
+import { SEATS, isLeylineCard, isSeated } from './leylineStep';
 import { gameDecided, hasSubmitted, isResplitOf, matchWinner, otherPlayer, sideboarding, winsOf } from './match';
 
 // The action reduce() is applying right now. Log entries take their id and
@@ -107,10 +108,54 @@ export function mulliganPending(state: GameState): boolean {
   return Object.values(state.players).some((pl) => pl.mulligan === 'pending');
 }
 
-/** Once the last opening hand is settled, turn 1's Awaken draw. */
+/** Once the last opening hand is settled, turn 1's Awaken draw and Leyline step. */
 function afterMulligan(draft: GameState, by: Action['player']) {
   if (mulliganPending(draft)) return;
   awakenDraw(draft, by);
+  beginLeylineStep(draft, by);
+}
+
+/** After the start-of-turn draw: the Leyline step (leylineStep.ts). Every
+ * seated player takes part, Leyline in hand or not — skipping the ones
+ * without would tell the other player what isn't in their hand. */
+function beginLeylineStep(draft: GameState, by: Action['player']) {
+  const done = SEATS.filter((p) => !isSeated(draft, p));
+  if (done.length === SEATS.length) {
+    delete draft.leylineStep;
+    queueTurnTriggers(draft, by);
+    return;
+  }
+  draft.leylineStep = { done };
+  pushLog(draft, by, 'Leyline step — play a Leyline from your hand, or decline');
+}
+
+/** A player is done with the Leyline step; once both are, the triggers line up. */
+function finishLeylineStep(draft: GameState, player: PlayerId, by: Action['player']) {
+  const step = draft.leylineStep;
+  if (!step || step.done.includes(player)) return;
+  step.done.push(player);
+  if (SEATS.every((p) => step.done.includes(p))) {
+    delete draft.leylineStep;
+    queueTurnTriggers(draft, by);
+  }
+}
+
+/** The start-of-turn triggers line up, Initiative's first (turnTriggers.ts). */
+function queueTurnTriggers(draft: GameState, by: Action['player']) {
+  const triggers = collectTurnTriggers(draft);
+  if (triggers.length === 0) {
+    delete draft.turnTriggers;
+    return;
+  }
+  draft.turnTriggers = triggers;
+  const names = (p: PlayerId) =>
+    triggers
+      .filter((t) => t.player === p)
+      .map((t) => draft.cards[t.cardId].name)
+      .join(', ');
+  const first = triggers[0].player;
+  const second = first === 'p1' ? 'p2' : 'p1';
+  pushLog(draft, by, `Start-of-turn triggers — ${playerName(draft, first)}: ${names(first)}${names(second) ? `; then ${playerName(draft, second)}: ${names(second)}` : ''}`);
 }
 
 /** Put a card on top of its owner's Dustrealm (a token just ceases to exist). Returns false for a token. */
@@ -253,6 +298,7 @@ function produceFor(state: GameState, action: Action): GameState {
           break;
         }
         const fromZone = card.zone;
+        const fromOwner = card.owner;
         card.zone = action.toZone;
         // A card is face-down purely because it's sitting in a deck (hidden
         // from both players) — every other zone-entering action (DRAW,
@@ -302,6 +348,10 @@ function produceFor(state: GameState, action: Action): GameState {
         pushLog(draft, action.player, `${playerName(draft, action.player)} moves ${card.name} to ${zoneLabel(action.toZone)}`);
         if (fromZone === 'hand' && (action.toZone === 'field' || action.toZone === 'chants')) {
           payFor(draft, card, action.toZone === 'chants' ? card.owner : action.toOwner, action.player);
+        }
+        // Playing a Leyline is that player's go in the Leyline step.
+        if (fromZone === 'hand' && action.toZone === 'leylineRow' && isLeylineCard(card)) {
+          finishLeylineStep(draft, fromOwner, action.player);
         }
         break;
       }
@@ -501,8 +551,9 @@ function produceFor(state: GameState, action: Action): GameState {
         // and straight back. `from` is who held it when this was pressed;
         // if it has already moved on, this press is stale — drop it.
         if (action.from && draft.actionHolder !== action.from) return;
-        // The game hasn't begun while an opening hand is still being chosen.
-        if (mulliganPending(draft)) return;
+        // The game hasn't begun while an opening hand is still being chosen,
+        // and the Action Phase waits for the Leyline step.
+        if (mulliganPending(draft) || draft.leylineStep) return;
         const passer = draft.actionHolder;
         const to = otherPlayer(passer);
         draft.actionHolder = to;
@@ -593,6 +644,7 @@ function produceFor(state: GameState, action: Action): GameState {
         // A new turn leaves Concentrate and starts passing over.
         delete draft.concentrate;
         delete draft.passedOut;
+        delete draft.leylineStep;
         draft.actedSincePass = false;
         // Awaken: every card readies (Frost isn't tracked, so a frozen card
         // has to be exhausted again by hand), then both players draw.
@@ -614,25 +666,16 @@ function produceFor(state: GameState, action: Action): GameState {
         }
         pushLog(draft, action.player, `Turn ${draft.turn} begins — ${playerName(draft, draft.initiative)} has Initiative, all permanents ready`);
         awakenDraw(draft, action.player);
-        // Then the start-of-turn triggers line up, Initiative's first.
-        const triggers = collectTurnTriggers(draft);
-        if (triggers.length > 0) {
-          draft.turnTriggers = triggers;
-          const names = (p: PlayerId) =>
-            triggers
-              .filter((t) => t.player === p)
-              .map((t) => draft.cards[t.cardId].name)
-              .join(', ');
-          const first = triggers[0].player;
-          const second = first === 'p1' ? 'p2' : 'p1';
-          pushLog(
-            draft,
-            action.player,
-            `Start-of-turn triggers — ${playerName(draft, first)}: ${names(first)}${names(second) ? `; then ${playerName(draft, second)}: ${names(second)}` : ''}`,
-          );
-        } else {
-          delete draft.turnTriggers;
-        }
+        // Then the Leyline step, and after it the start-of-turn triggers.
+        delete draft.turnTriggers;
+        beginLeylineStep(draft, action.player);
+        break;
+      }
+      case 'DECLINE_LEYLINE': {
+        if (!draft.leylineStep || draft.leylineStep.done.includes(action.player)) return;
+        if (action.turn !== undefined && action.turn !== draft.turn) return;
+        pushLog(draft, action.player, `${playerName(draft, action.player)} declines to play a Leyline`);
+        finishLeylineStep(draft, action.player, action.player);
         break;
       }
       case 'RESOLVE_TRIGGER': {

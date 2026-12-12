@@ -18,6 +18,7 @@ import { CardView, type CardSize } from './CardView';
 import { ArrowLayer } from './ArrowLayer';
 import { InitiativeIndicator } from './InitiativeIndicator';
 import { ConcentrateBanner } from './ConcentrateBanner';
+import { LeylineStepBanner } from './LeylineStepBanner';
 import { ConcentrateOrbs } from './ConcentrateOrbs';
 import { ConcentrateAmbience } from './ConcentrateAmbience';
 import { TurnFx } from './TurnFx';
@@ -536,7 +537,7 @@ export function Board() {
       onDragCancel={clearActiveDrag}
     >
       <BoardLayoutContext.Provider value={layout}>
-      <div className={`board-root${activeDrag ? ' dragging-active' : ''}${state?.concentrate ? ' is-concentrating' : ''}`} style={boardLayoutCssVars(layout) as React.CSSProperties}>
+      <div className={`board-root${activeDrag ? ' dragging-active' : ''}${state?.concentrate ? ' is-concentrating' : ''}${state?.leylineStep ? ' is-leyline-step' : ''}`} style={boardLayoutCssVars(layout) as React.CSSProperties}>
         <div ref={surfaceRef} className="board-play-surface" onContextMenu={onBoardContextMenu}>
           <div className="board-half board-half-top">
             <AscendedField player={topPlayer} half="top" />
@@ -545,6 +546,7 @@ export function Board() {
           <div className="board-divider">
             <InitiativeIndicator />
             <ConcentrateBanner />
+            <LeylineStepBanner />
             <TurnTriggers />
           </div>
           <div className="board-half board-half-bottom">

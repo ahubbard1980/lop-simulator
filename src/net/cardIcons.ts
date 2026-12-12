@@ -43,6 +43,28 @@ export interface CardIcon {
   sizeScale: number;
 }
 
+// How some icon sets lay out, by category:
+//  - valueAnchorX: where a {key:value} icon's number is centered across its
+//    artwork, as a fraction of its (trimmed) width — the middle, unless its
+//    art leaves a space for the number somewhere else;
+//  - centerOwnLine: on a line by itself, it's centered across the text box.
+// The Nexus Lord Ascension plates ("ascension" category) print
+// "Ascension | " with the number's space right of the divider — centered
+// between it (~71%) and the plate's right end (~90%) — and head their
+// rules box as a centered banner.
+export interface IconTraits {
+  valueAnchorX: number;
+  centerOwnLine: boolean;
+}
+const TRAITS_BY_CATEGORY: Record<string, Partial<IconTraits>> = {
+  ascension: { valueAnchorX: 0.81, centerOwnLine: true },
+};
+
+export function iconTraits(icon: Pick<CardIcon, 'category'>): IconTraits {
+  const traits = TRAITS_BY_CATEGORY[icon.category?.trim().toLowerCase() ?? ''] ?? {};
+  return { valueAnchorX: traits.valueAnchorX ?? 0.5, centerOwnLine: traits.centerOwnLine ?? false };
+}
+
 interface CardIconRow {
   id: string;
   key: string;

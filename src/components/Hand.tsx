@@ -5,6 +5,7 @@ import { DraggableCard } from './DraggableCard';
 import { DroppableZone } from './DroppableZone';
 import { zoneDropId } from './dnd';
 import { useGameStore } from '../engine/store';
+import { choosingLeyline, isLeylineCard } from '../engine/leylineStep';
 import { BOARD_CARD_W, CARD_RATIO, boardCardScale, handHoverHeight, useBoardLayout } from './boardScale';
 import { ARRIVE_STAGGER_MS, drawSounds, handArrivals, openingHandover } from './handArrivals';
 import { SFX, cardDrawSound, playSfx, preloadSfx } from '../audio/sfx';
@@ -223,6 +224,10 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
   // Only the viewer's own face-up hand pops cards out — the opponent's
   // hand is face-down (nothing to read) and sits upside down along the top.
   const interactive = !isOpponent && faceUp;
+  // In the Leyline step, the Leylines you can play light up and the rest of
+  // your hand greys out (only in your own view: the opponent's hand stays
+  // a row of backs, so it gives nothing away).
+  const choosingStep = useGameStore((st) => !!st.state && choosingLeyline(st.state, player));
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   useDndMonitor({
     onDragStart: () => setHoveredId(null),
@@ -474,7 +479,7 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
               key={card.id}
               data-hand-slot={card.id}
               data-rot={rot}
-              className={`hand-card-slot${isHovered ? ' is-hovered' : ''}${isShown ? ' is-revealed' : ''}`}
+              className={`hand-card-slot${isHovered ? ' is-hovered' : ''}${isShown ? ' is-revealed' : ''}${interactive && choosingStep && isLeylineCard(card) ? ' ls-playable' : ''}`}
               style={{
                 width: cardW,
                 height: cardH,

@@ -12,7 +12,7 @@ import { listCardDrafts, saveCardDraft, deleteCardDraft, getCardDraft, updateDra
 import { listSecondaryTypes, ensureSecondaryTypes } from '../net/secondaryTypes';
 import { listCardFrames, findCardFrame, type CardFrame } from '../net/cardFrames';
 import { listRarityEmblems, type RarityEmblem } from '../net/rarityEmblems';
-import { listCardIcons, type CardIcon } from '../net/cardIcons';
+import { iconTraits, listCardIcons, type CardIcon } from '../net/cardIcons';
 import { loadAllNlStatIcons } from '../net/nlStatIcons';
 import { loadNlRulesBoxImage } from '../net/nlRulesBoxes';
 import { uploadAsset, getAssetUrl } from '../net/storageAssets';
@@ -706,7 +706,14 @@ export function CardEditor() {
           const image = await loadImage(url);
           return [
             icon.key,
-            { image, trim: computeIconTrim(image), valueColor: icon.valueColor, yNudge: icon.yNudge, sizeScale: icon.sizeScale },
+            {
+              image,
+              trim: computeIconTrim(image),
+              valueColor: icon.valueColor,
+              yNudge: icon.yNudge,
+              sizeScale: icon.sizeScale,
+              ...iconTraits(icon),
+            },
           ] as const;
         } catch {
           return null;

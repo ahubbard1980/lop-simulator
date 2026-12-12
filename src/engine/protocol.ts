@@ -16,4 +16,6 @@
 // 10: no auto-pass (and no Back Up out of one): players pass by hand. Only
 // playing a card, exhausting a non-Leyline, or spending Focus makes a pass
 // not empty; everything else is bookkeeping.
-export const ENGINE_PROTOCOL = 10;
+// 11: the start-of-turn Leyline step (leylineStep.ts) between the draw and
+// the start-of-turn triggers; DECLINE_LEYLINE.
+export const ENGINE_PROTOCOL = 11;

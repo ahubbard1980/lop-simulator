@@ -60,6 +60,9 @@ export type Action = BaseAction &
     // `fromTurn` isn't that: it's only the turn this press means to end, so
     // two presses for the same turn (both players, at once) advance it once.
     | { type: 'NEW_TURN'; fromTurn?: number }
+    /** Pass on playing a Leyline in the start-of-turn Leyline step (leylineStep.ts).
+     * `turn`: the turn it's for, so a late press lands on nothing. */
+    | { type: 'DECLINE_LEYLINE'; turn?: number }
     | { type: 'MOVE_TO_DECK'; cardId: string; position: 'top' | 'bottom' | 'shuffle' }
     | { type: 'PEEK'; targetPlayer: PlayerId; count: number }
     | { type: 'ROLL_DICE'; sides: number }

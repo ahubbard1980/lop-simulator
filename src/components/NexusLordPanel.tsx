@@ -37,6 +37,10 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
   const choosingHands = useGameStore((s) => !!s.state && mulliganPending(s.state));
   // Who has passed for the turn (the other player then acts until they pass).
   const passedOut = useGameStore((s) => s.state?.passedOut);
+  // The start-of-turn Leyline step: Decline stands in for Pass Action.
+  const leylineDone = useGameStore((s) => s.state?.leylineStep?.done);
+  const inLeylineStep = !!leylineDone;
+  const choosingLeyline = inLeylineStep && !leylineDone.includes(player);
   // In Concentrate the turn ends once both players press New Turn.
   const readyForTurn = useGameStore((s) => !!s.state?.concentrate?.ready?.includes(player));
   const waitsForBoth = useGameStore((s) => !!s.state?.concentrate && s.state.mode !== 'goldfish');
@@ -113,6 +117,27 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
           <Counter label="Health" value={playerState.health} onIncrement={() => adjust('health', 1)} onDecrement={() => adjust('health', -1)} onSetExact={(v) => setExact('health', v)} />
           <Counter label="Focus" kind="focus" value={playerState.focus} onIncrement={() => adjust('focus', 1)} onDecrement={() => adjust('focus', -1)} onSetExact={(v) => setExact('focus', v)} />
         </div>
+        {inLeylineStep ? (
+          <button
+            className={`pass-action-btn decline-leyline-btn${choosingLeyline && player === viewer ? ' pass-action-btn-active' : ''}${choosingLeyline ? '' : ' is-passed'}`}
+            title={
+              !choosingLeyline
+                ? 'Done with the Leyline step'
+                : player === viewer
+                  ? 'Play no Leyline this turn'
+                  : 'Choosing whether to play a Leyline'
+            }
+            disabled={player !== viewer || !choosingLeyline}
+            onPointerOver={hoverSoundFor}
+            onClick={() => {
+              playSfx(SFX.passAction);
+              dispatch({ type: 'DECLINE_LEYLINE', player: viewer, turn });
+            }}
+          >
+            <DeclineIcon />
+            <span>{!choosingLeyline ? 'Leyline Done' : player === viewer ? 'Decline' : 'Choosing…'}</span>
+          </button>
+        ) : (
         <button
           className={`pass-action-btn${hasAction ? ' pass-action-btn-active' : ''}${passedOut === player && !hasAction ? ' is-passed' : ''}`}
           title={
@@ -138,6 +163,7 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
           <PassIcon />
           <span>{passedOut === player && !hasAction ? 'Passed' : passedOut && hasAction ? 'Pass · Concentrate' : 'Pass Action'}</span>
         </button>
+        )}
         {/* Global, not per-player — only shown on the viewer's own panel so
             it doesn't render twice (once per mirrored side). */}
         {player === viewer && turn !== undefined && (
@@ -151,7 +177,7 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
                   : 'Advance the turn, hand Initiative to the other player, and ready all permanents'
             }
             onPointerOver={hoverSoundFor}
-            disabled={choosingHands || readyForTurn}
+            disabled={choosingHands || readyForTurn || inLeylineStep}
             onClick={() => {
               playSfx(waitsForBoth ? SFX.passAction : SFX.newTurn);
               dispatch({ type: 'NEW_TURN', player: viewer, fromTurn: turn });
@@ -187,6 +213,15 @@ function PassIcon() {
     <svg className="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 8h14M14 4l4 4-4 4" />
       <path d="M20 16H6M10 12l-4 4 4 4" />
+    </svg>
+  );
+}
+
+function DeclineIcon() {
+  return (
+    <svg className="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="8" />
+      <path d="M6.5 17.5l11-11" />
     </svg>
   );
 }

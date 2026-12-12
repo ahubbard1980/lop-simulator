@@ -175,6 +175,9 @@ export interface GameState {
    * keeps the Action until they pass too, which begins
    * Concentrate (engine/concentrate.ts). Absent until someone has. */
   passedOut?: PlayerId;
+  /** Present during the Leyline step after the start-of-turn draw: each
+   * player plays a Leyline or declines, then the triggers line up. */
+  leylineStep?: LeylineStepState;
   /** Present while the board is in the Concentrate phase. */
   concentrate?: ConcentrateState;
   /** This turn's start-of-turn triggers still to resolve, in order — the
@@ -185,6 +188,12 @@ export interface GameState {
 export interface TurnTrigger {
   cardId: string;
   player: PlayerId;
+}
+
+/** The Leyline step at the start of a turn (engine/leylineStep.ts). */
+export interface LeylineStepState {
+  /** Players who have played their Leyline, declined, or had none to play. */
+  done: PlayerId[];
 }
 
 /** The Concentrate phase in progress — what Back Up needs to undo it. */

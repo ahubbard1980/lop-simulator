@@ -5,6 +5,7 @@ import { ZoneCorners } from './ZoneCorners';
 import { zoneDropId } from './dnd';
 import { useGameStore } from '../engine/store';
 import { canConcentrate } from '../engine/concentrate';
+import { choosingLeyline } from '../engine/leylineStep';
 import { useFitScale } from './useFitScale';
 import { useLandFlights } from './landFlight';
 import { BOARD_CARD_W, CARD_RATIO, LEYLINE_STACK_DX, LEYLINE_STACK_DY, boardCardScale, useBoardLayout } from './boardScale';
@@ -44,6 +45,9 @@ export function LeylineRow({ player, cards, viewer, isOpponent, pendingPaymentLe
     return concentrate.tapped.includes(card.id) ? ' concentrate-spent' : '';
   };
 
+  // In the Leyline step, the row waits for this player's Leyline.
+  const awaitingLeyline = useGameStore((s) => !!s.state && choosingLeyline(s.state, player));
+
   const sorted = cards.slice().sort((a, b) => a.zoneIndex - b.zoneIndex);
   const groupOrder: string[] = [];
   const groupsByName = new Map<string, CardInstance[]>();
@@ -82,7 +86,7 @@ export function LeylineRow({ player, cards, viewer, isOpponent, pendingPaymentLe
   const dy = LEYLINE_STACK_DY * s;
 
   return (
-    <DroppableZone id={zoneDropId(player, 'leylineRow')} className="leyline-row-zone">
+    <DroppableZone id={zoneDropId(player, 'leylineRow')} className={`leyline-row-zone${awaitingLeyline ? ' ls-open' : ''}`}>
       <ZoneCorners />
       <div ref={containerRef} className="leyline-row-measure">
         <div ref={contentRef} className="leyline-row" style={{ transform: `scale(${scale})`, gap: 10 * s }}>

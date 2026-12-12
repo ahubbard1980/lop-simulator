@@ -10514,6 +10514,104 @@ button {
   }
 }
 
+/* ---------- Leyline step (engine/leylineStep.ts) ----------
+   After the start-of-turn draw, each player may play a Leyline. Like
+   Concentrate, the board drains to grey — everything but the Nexus Lords,
+   the Leylines in your hand you can play (lit gold, .ls-playable) and the
+   Leyline Row waiting for one (.ls-open). Decline stands in for Pass. */
+.board-root.is-leyline-step .field-row,
+.board-root.is-leyline-step .pile-column,
+.board-root.is-leyline-step .chants-column,
+.board-root.is-leyline-step .nexus-lord-name,
+.board-root.is-leyline-step .nexus-lord-counters,
+.board-root.is-leyline-step .ascended-field-canvas,
+.board-root.is-leyline-step .leyline-card,
+.board-root.is-leyline-step .new-turn-btn,
+.board-root.is-leyline-step .hand-card-slot:not(.ls-playable) {
+  filter: grayscale(1) brightness(0.34) contrast(1.1);
+}
+.board-root.is-leyline-step .initiative-indicator {
+  opacity: 0;
+}
+.hand-card-slot.ls-playable .card-face {
+  box-shadow: 0 0 0 2px #f4dc96, 0 0 18px rgba(244, 220, 150, 0.7);
+  animation: ls-playable-glow 1.6s ease-in-out infinite alternate;
+}
+@keyframes ls-playable-glow {
+  from {
+    box-shadow: 0 0 0 2px #f4dc96, 0 0 10px rgba(244, 220, 150, 0.45);
+  }
+  to {
+    box-shadow: 0 0 0 2px #fff3c8, 0 0 22px rgba(244, 220, 150, 0.9);
+  }
+}
+.leyline-row-zone.ls-open {
+  background: rgba(232, 196, 104, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(244, 220, 150, 0.55), inset 0 0 26px rgba(232, 196, 104, 0.22);
+  animation: ls-open-breathe 2.4s ease-in-out infinite alternate;
+}
+@keyframes ls-open-breathe {
+  from {
+    box-shadow: inset 0 0 0 1px rgba(244, 220, 150, 0.35), inset 0 0 16px rgba(232, 196, 104, 0.12);
+  }
+  to {
+    box-shadow: inset 0 0 0 1px rgba(244, 220, 150, 0.75), inset 0 0 30px rgba(232, 196, 104, 0.3);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hand-card-slot.ls-playable .card-face,
+  .leyline-row-zone.ls-open {
+    animation: none;
+  }
+}
+/* The step's sign, in the middle of the divider (LeylineStepBanner.tsx). */
+.leyline-step-banner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 13;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.leyline-step-plate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: calc(6px * var(--bs, 1)) calc(16px * var(--bs, 1));
+  border-radius: calc(6px * var(--bs, 1));
+  background: linear-gradient(180deg, rgba(30, 24, 12, 0.94), rgba(10, 8, 4, 0.94));
+  border: 1px solid rgba(232, 196, 104, 0.75);
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.55), 0 0 18px rgba(232, 196, 104, 0.3), 0 8px 20px rgba(0, 0, 0, 0.6);
+  text-align: center;
+  white-space: nowrap;
+  animation: leyline-step-in 0.45s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+@keyframes leyline-step-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+.leyline-step-title {
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: calc(14px * var(--bs, 1));
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #f4dc96;
+  text-shadow: 0 0 8px rgba(232, 196, 104, 0.6), 0 1px 0 #000;
+}
+.leyline-step-hint {
+  font-size: calc(11px * var(--bs, 1));
+  color: #e8dcc0;
+}
+.leyline-step-next {
+  font-size: calc(10px * var(--bs, 1));
+  letter-spacing: 0.04em;
+  color: #a8987a;
+}
+
 /* ---------- Concentrate phase (engine/concentrate.ts) ----------
    The moment each Nexus Lord digs deep. Its half of the board drains into
    a cold dark — every card, pile and the hand — while the Lord itself, its
