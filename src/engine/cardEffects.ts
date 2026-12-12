@@ -58,10 +58,11 @@ function matchToken(words: string[], power: number | null, toughness: number | n
     const nameWords = tmpl.name.split(' ');
     if (nameWords.length > words.length || !nameWords.every((w, i) => sameWord(words[i], w))) continue;
     // Longest name first ("Elf Captain" over "Elf"), then matching stats
-    // (the 2/2 Ursari over the 1/1; the X/X Spawn art for an X/X), then
-    // matching affinity.
+    // (the 2/2 Ursari over the 1/1; for an X/X, the printing with X in its
+    // stat boxes over one with them blank), then matching affinity.
     const statsMatch = power === null ? tmpl.power === undefined : tmpl.power === power && tmpl.toughness === toughness;
-    const score = nameWords.length * 100 + (statsMatch ? 10 : 0) + (affinity && tmpl.affinity === affinity ? 1 : 0);
+    const printedX = power === null && tmpl.xStats;
+    const score = nameWords.length * 100 + (statsMatch ? 10 : 0) + (printedX ? 5 : 0) + (affinity && tmpl.affinity === affinity ? 1 : 0);
     if (score > bestScore) {
       best = tmpl;
       bestScore = score;

@@ -11,6 +11,9 @@ export interface CardTemplate {
   power?: number;
   /** Defense. */
   toughness?: number;
+  /** Printed X for its stats (an X/X token): power and toughness stay unset,
+   * but it's the printing to use for an "X/X" conjure (cardEffects.ts). */
+  xStats?: boolean;
   rulesText?: string;
   flavorText?: string;
   rarity?: Rarity;

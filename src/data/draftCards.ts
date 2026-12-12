@@ -96,6 +96,7 @@ function draftToTemplate(entry: CardDraftSnapshotEntry): CardTemplate | null {
   // existing X/X token (Chaos Spawn), whose rules text carries the meaning.
   if (typeof entry.power === 'number') template.power = entry.power;
   if (typeof entry.toughness === 'number') template.toughness = entry.toughness;
+  if (entry.power === 'X' || entry.toughness === 'X') template.xStats = true;
   if (entry.rulesText) template.rulesText = entry.rulesText;
   if (entry.flavorText && entry.showFlavorText) template.flavorText = entry.flavorText;
   if (entry.set) template.set = entry.set;
