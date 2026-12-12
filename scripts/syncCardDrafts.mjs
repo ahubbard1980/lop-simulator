@@ -6,7 +6,11 @@
 // the editor's Publish/Mark Ready render pass) is downloaded into
 // public/cards/published/ — that directory is wiped and rebuilt every run
 // so it exactly mirrors what's published, and the snapshot entries carry
-// the resulting imageUrl.
+// the resulting imageUrl, fingerprinted with the image's content hash
+// ("…/Khaz-Warlord-of-Bone.webp?v=3f9a1c2e"). A re-published card keeps its
+// file name, and browsers keep /cards/ images cached (vercel.json), so
+// without the fingerprint players kept seeing the old render; a changed
+// image now gets a new URL, an unchanged one keeps its cache.
 //
 // Usage:
 //   node scripts/syncCardDrafts.mjs            # snapshot published drafts (+ their renders)
@@ -21,6 +25,7 @@
 // commit it; .env.local is covered by the *.local gitignore rule.
 
 import { readFileSync, writeFileSync, existsSync, rmSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -139,8 +144,10 @@ async function downloadRender(row) {
   let file = `${base}.webp`;
   for (let n = 2; usedRenderFiles.has(file); n += 1) file = `${base}-${n}.webp`;
   usedRenderFiles.add(file);
-  writeFileSync(join(PUBLISHED_IMG_DIR, file), Buffer.from(await res.arrayBuffer()));
-  return `/cards/published/${file}`;
+  const bytes = Buffer.from(await res.arrayBuffer());
+  writeFileSync(join(PUBLISHED_IMG_DIR, file), bytes);
+  const version = createHash('sha256').update(bytes).digest('hex').slice(0, 8);
+  return `/cards/published/${file}?v=${version}`;
 }
 
 const args = new Set(process.argv.slice(2));
