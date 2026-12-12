@@ -11,4 +11,6 @@
 // an empty pass passes for the turn, and the other player's pass after it
 // begins Concentrate; Armaments attach; attachments fall off a host that
 // leaves play; casting onto a host pays for the card.
-export const ENGINE_PROTOCOL = 8;
+// 9: changing a life total, or moving a Chant from the stack to the
+// Dustrealm, doesn't pass the Action, or make a pass not empty.
+export const ENGINE_PROTOCOL = 9;

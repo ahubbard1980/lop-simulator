@@ -34,11 +34,12 @@ export function canConcentrate(state: GameState, card: CardInstance): boolean {
 
 /**
  * Does this action leave a pass "empty"? Playing a card, exhausting
- * anything but a Leyline, and any other effect (damage, Focus spent on an
- * Edict, tokens, draws…) counts as doing something. Channeling (exhausting
- * Leylines, tracking Resonance), playing your Leyline — not an Action in
- * the rules — rearranging cards within a zone, chat, arrows and the setup
- * before turn 1 don't.
+ * anything but a Leyline, and any other effect (damage to a card, Focus
+ * spent on an Edict, tokens, draws…) counts as doing something. Channeling
+ * (exhausting Leylines, tracking Resonance), playing your Leyline — not an
+ * Action in the rules — keeping your life total, clearing a resolved Chant
+ * from the stack to the Dustrealm, rearranging cards within a zone, chat,
+ * arrows and the setup before turn 1 don't.
  */
 export function quietAction(state: GameState, action: Action): boolean {
   switch (action.type) {
@@ -62,7 +63,9 @@ export function quietAction(state: GameState, action: Action): boolean {
       return true;
     case 'ADJUST_PLAYER_COUNTER':
     case 'SET_PLAYER_COUNTER':
-      return action.counter === 'resonance';
+      // Life totals follow from what was done (damage, life paid); changing
+      // one is never a move of its own, so it doesn't pass the Action.
+      return action.counter === 'resonance' || action.counter === 'health';
     case 'TAP_CARD':
       // Readying something is putting it right, not an action.
       return !action.exhausted || state.cards[action.cardId]?.zone === 'leylineRow';
@@ -70,6 +73,8 @@ export function quietAction(state: GameState, action: Action): boolean {
       const card = state.cards[action.cardId];
       if (!card) return true;
       if (card.zone === action.toZone && card.owner === action.toOwner) return true;
+      // Clearing a resolved Chant off the stack is tidying up after it.
+      if (card.zone === 'chants' && action.toZone === 'dustrealm') return true;
       return card.zone === 'hand' && action.toZone === 'leylineRow';
     }
     default:
