@@ -124,11 +124,38 @@ export function allowedSpellAffinities(primary: Affinity, splash: Affinity | nul
   return splash ? [...new Set<Affinity>([primary, splash, SPLASH_FREE_AFFINITY])] : AFFINITIES;
 }
 
-// Which affinities are legal for spells right now. With no Nexus Lord
-// chosen yet there's no primary affinity, so nothing is legal.
+/**
+ * The affinities of the deck's spells (main deck and sideboard), in the
+ * order they first appear — Leylines and Prismatic spells don't have one in
+ * this sense. At most two in a legal deck: the Lord's and its splash.
+ */
+export function deckSpellAffinities(deck: Deck, index: Map<string, CardTemplate>): Affinity[] {
+  const seen: Affinity[] = [];
+  for (const entry of allEntries(deck)) {
+    const tmpl = index.get(entry.key);
+    if (!tmpl || tmpl.type === 'Leyline' || tmpl.type === 'NexusLord' || tmpl.affinity === SPLASH_FREE_AFFINITY) continue;
+    if (!seen.includes(tmpl.affinity)) seen.push(tmpl.affinity);
+  }
+  return seen;
+}
+
+// Which affinities are legal for spells right now. With a Nexus Lord: its
+// affinity plus the splash, as above. Without one yet, cards can still go
+// in — from any affinity until two are in the deck, then just those two
+// (and Prismatic); the Lord picked later has to be one of them.
 export function getAllowedSpellAffinities(deck: Deck, index: Map<string, CardTemplate>): Affinity[] {
-  if (!deck.affinity) return [];
-  return allowedSpellAffinities(deck.affinity, getSplashAffinity(deck, index));
+  if (deck.affinity) return allowedSpellAffinities(deck.affinity, getSplashAffinity(deck, index));
+  const affs = deckSpellAffinities(deck, index);
+  return affs.length >= 2 ? [affs[0], affs[1], SPLASH_FREE_AFFINITY] : AFFINITIES;
+}
+
+// Which affinities a Nexus Lord can be picked from: one that matches the
+// deck — an affinity its spells already use, or the current Lord's. With no
+// spells in it yet, any Lord.
+export function getAllowedLordAffinities(deck: Deck, index: Map<string, CardTemplate>): Affinity[] {
+  const affs = deckSpellAffinities(deck, index);
+  if (affs.length === 0) return AFFINITIES;
+  return [...new Set<Affinity>([...(deck.affinity ? [deck.affinity] : []), ...affs])];
 }
 
 // Cheap subsequence-based fuzzy match: every character of the query must

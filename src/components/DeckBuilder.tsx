@@ -3,7 +3,16 @@ import type { CardTemplate } from '../data/placeholderCards';
 import { allEntries, emptyDeck, sideboardOf } from '../deck/types';
 import type { Deck, DeckEntry, DeckPart } from '../deck/types';
 import { validateDeck, MAX_COPIES, SIDEBOARD_MAX } from '../deck/validate';
-import { cardKey, getSplashAffinity, getUniversalCardIndex, isBasicLeyline, printedKey } from '../deck/cardPool';
+import {
+  cardKey,
+  deckSpellAffinities,
+  getAllowedLordAffinities,
+  getAllowedSpellAffinities,
+  getSplashAffinity,
+  getUniversalCardIndex,
+  isBasicLeyline,
+  printedKey,
+} from '../deck/cardPool';
 import { listSavedDecks, saveDeck, deleteDeck, parseDeckText, downloadDeck } from '../deck/storage';
 import { listCloudDecks, saveCloudDeck, deleteCloudDeck } from '../net/cloudDecks';
 import { useAuthStore } from '../net/authStore';
@@ -60,6 +69,11 @@ export function DeckBuilder() {
   // plus a splash (see getSplashAffinity).
   const index = useMemo(() => getUniversalCardIndex(), []);
   const splashAffinity = useMemo(() => getSplashAffinity(deck, index), [deck, index]);
+  // Cards can go in before a Lord is picked, and a Lord can be picked (or
+  // changed) at any point — as long as it matches an affinity in the deck.
+  const spellAffinities = useMemo(() => deckSpellAffinities(deck, index), [deck, index]);
+  const allowedSpells = useMemo(() => getAllowedSpellAffinities(deck, index), [deck, index]);
+  const allowedLords = useMemo(() => getAllowedLordAffinities(deck, index), [deck, index]);
 
   // Copies in the deck and sideboard together — the copy limit covers both.
   const copyCounts = useMemo(() => {
@@ -135,28 +149,25 @@ export function DeckBuilder() {
 
   const setNexusLord = (tmpl: CardTemplate) => {
     const newAffinity = tmpl.affinity;
-    if (deck.affinity && deck.affinity !== newAffinity && allEntries(deck).length > 0) {
-      const ok = window.confirm(
-        `Switching to a ${newAffinity} Nexus Lord clears this deck's cards (they're built around ${deck.affinity}). Continue?`,
-      );
-      if (!ok) return;
+    // The Lord has to match the deck (the browser only offers ones that do).
+    if (!allowedLords.includes(newAffinity)) {
+      flash(`A ${newAffinity} Nexus Lord doesn't match this deck's affinities (${allowedLords.join(', ')}).`);
+      return;
     }
     // Choosing a Lord sounds its affinity's Ascend (the forest for Primal,
     // the surge for Chaos — see ASCEND_AMBIENCE); affinities without one
     // yet stay quiet, and pick theirs up when it's added there.
     const ascend = ascendAmbienceFor(newAffinity);
     if (ascend) playSfx(ascend);
-    setDeck((d) => ({
-      ...d,
-      nexusLordName: tmpl.name,
-      affinity: newAffinity,
-      entries: d.affinity === newAffinity ? d.entries : [],
-      sideboard: d.affinity === newAffinity ? sideboardOf(d) : [],
-    }));
+    // The deck's cards stay: the Lord's affinity is one they already use,
+    // and the other one (if any) becomes the splash.
+    setDeck((d) => ({ ...d, nexusLordName: tmpl.name, affinity: newAffinity }));
     setCategory('creatures');
   };
 
-  const clearLord = () => setDeck((d) => ({ ...d, nexusLordName: null }));
+  // Taking the Lord out takes its affinity with it: the deck's cards then
+  // decide which Lords fit (getAllowedLordAffinities).
+  const clearLord = () => setDeck((d) => ({ ...d, nexusLordName: null, affinity: null }));
   const renameDeck = (name: string) => setDeck((d) => ({ ...d, name }));
 
   const startOver = () => {
@@ -343,6 +354,9 @@ export function DeckBuilder() {
         <DeckCardBrowser
           affinity={deck.affinity}
           splashAffinity={splashAffinity}
+          spellAffinities={spellAffinities}
+          allowedSpells={allowedSpells}
+          allowedLords={allowedLords}
           category={category}
           onCategoryChange={setCategory}
           search={search}

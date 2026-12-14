@@ -74,11 +74,15 @@ export function validateDeck(deck: Deck): DeckValidation {
     if (count > MAX_COPIES) errors.push(`${name}: only ${MAX_COPIES} copies allowed across deck and sideboard (has ${count}).`);
   });
 
-  if (deck.affinity) spellAffinities.delete(deck.affinity);
   spellAffinities.delete(SPLASH_FREE_AFFINITY); // Prismatic never counts as a splash
-
-  if (spellAffinities.size > 1) {
-    errors.push(`Spells can only come from your Nexus Lord's affinity plus one splash — found extra: ${[...spellAffinities].join(', ')}.`);
+  if (deck.affinity) {
+    spellAffinities.delete(deck.affinity);
+    if (spellAffinities.size > 1) {
+      errors.push(`Spells can only come from your Nexus Lord's affinity plus one splash — found extra: ${[...spellAffinities].join(', ')}.`);
+    }
+  } else if (spellAffinities.size > 2) {
+    // No Lord yet: up to two affinities, one of which the Lord will be.
+    errors.push(`Spells can only come from two affinities — found ${[...spellAffinities].join(', ')}.`);
   }
 
   const totalCount = spellCount + leylineCount;

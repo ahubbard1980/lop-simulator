@@ -12,7 +12,6 @@ import { templateToPreviewCard } from '../deck/preview';
 import type { DeckPart } from '../deck/types';
 import {
   CATEGORY_LABELS,
-  allowedSpellAffinities,
   cardKey,
   fuzzyMatch,
   getAllLeylines,
@@ -81,6 +80,12 @@ interface DeckCardBrowserProps {
   affinity: Affinity | null;
   /** Locked-in second affinity for spells, or null if none locked yet. */
   splashAffinity: Affinity | null;
+  /** The affinities the deck's spells use (deckSpellAffinities). */
+  spellAffinities: Affinity[];
+  /** Affinities spells can be added from right now (getAllowedSpellAffinities). */
+  allowedSpells: Affinity[];
+  /** Affinities a Nexus Lord can be picked from (getAllowedLordAffinities). */
+  allowedLords: Affinity[];
   category: BrowseTab;
   onCategoryChange: (c: BrowseTab) => void;
   search: string;
@@ -94,6 +99,9 @@ interface DeckCardBrowserProps {
 export function DeckCardBrowser({
   affinity,
   splashAffinity,
+  spellAffinities,
+  allowedSpells,
+  allowedLords,
   category,
   onCategoryChange,
   search,
@@ -139,17 +147,14 @@ export function DeckCardBrowser({
     });
   };
 
-  // Before a Nexus Lord (and therefore a primary affinity) is chosen, only
-  // the Nexus Lords tab has anything to show. Once one's picked: Leylines
-  // are never affinity-restricted, spells are restricted to the primary
-  // affinity plus at most one splash (locked in by whichever off-primary
-  // spell gets added first — see getSplashAffinity).
+  // Every tab browses whether or not a Nexus Lord is picked yet. Lords are
+  // offered from the affinities that match the deck; Leylines are never
+  // affinity-restricted; spells come from the Lord's affinity plus at most
+  // one splash — or, with no Lord yet, from at most two affinities (see
+  // getAllowedSpellAffinities).
   const pool: CardTemplate[] = useMemo(() => {
-    if (category === 'nexusLords') {
-      return affinity ? getNexusLordTemplates(affinity) : AFFINITIES.flatMap((a) => getNexusLordTemplates(a));
-    }
-    if (!affinity) return [];
-    const allowed = allowedSpellAffinities(affinity, splashAffinity);
+    if (category === 'nexusLords') return allowedLords.flatMap((a) => getNexusLordTemplates(a));
+    const allowed = allowedSpells;
     if (category === 'leylines') return getAllLeylines();
     if (category === 'all') {
       return [
@@ -160,7 +165,7 @@ export function DeckCardBrowser({
       ];
     }
     return getSpellPoolFiltered(allowed, category);
-  }, [affinity, splashAffinity, category]);
+  }, [allowedLords, allowedSpells, category]);
 
   // Which affinities actually have a card in the current pool — used to dim
   // out icon filters that would show nothing (e.g. a locked splash leaves
@@ -199,12 +204,23 @@ export function DeckCardBrowser({
     return () => window.removeEventListener('keydown', onKey);
   }, [artPickerFor]);
 
+  const lordChoices = allowedLords.length === 1 ? allowedLords[0] : `${allowedLords.slice(0, -1).join(', ')} or ${allowedLords.at(-1)}`;
   const spellHint =
-    category !== 'nexusLords' && category !== 'leylines' && affinity
-      ? splashAffinity
-        ? `Spells: ${affinity} + ${splashAffinity} (splash) + Prismatic. Remove all ${splashAffinity} cards to splash a different affinity.`
-        : `Spells: ${affinity}. Adding a card from another affinity locks it in as your splash — Prismatic cards fit any deck.`
-      : null;
+    category === 'nexusLords'
+      ? spellAffinities.length > 0
+        ? `Nexus Lords that match this deck: ${lordChoices}.`
+        : null
+      : category === 'leylines'
+        ? null
+        : affinity
+          ? splashAffinity
+            ? `Spells: ${affinity} + ${splashAffinity} (splash) + Prismatic. Remove all ${splashAffinity} cards to splash a different affinity.`
+            : `Spells: ${affinity}. Adding a card from another affinity locks it in as your splash — Prismatic cards fit any deck.`
+          : spellAffinities.length >= 2
+            ? `Spells: ${spellAffinities[0]} + ${spellAffinities[1]} + Prismatic. Your Nexus Lord will need to be ${spellAffinities[0]} or ${spellAffinities[1]}.`
+            : spellAffinities.length === 1
+              ? `Spells: ${spellAffinities[0]}, plus one more affinity if you add one — Prismatic fits any deck. Your Nexus Lord will need to match one of them.`
+              : `No Nexus Lord yet: add cards from up to two affinities (Prismatic fits any deck), then pick a Lord that matches one of them — or pick one now.`;
 
   return (
     <div className="deck-browser">
@@ -289,51 +305,46 @@ export function DeckCardBrowser({
       <div className="deck-browser-grid">
         <ZoneCorners />
         <div className={`deck-browser-grid-scroll${category === 'nexusLords' ? ' deck-browser-grid-lords' : ''}`}>
-          {!affinity && category !== 'nexusLords' && (
-            <div className="deck-browser-empty">Pick a Nexus Lord first — it sets this deck's affinity.</div>
-          )}
-          {affinity !== null || category === 'nexusLords' ? (
-            results.length === 0 ? (
-              <div className="deck-browser-empty">No cards match.</div>
-            ) : (
-              results.map((tmpl) => {
-                const key = cardKey(tmpl);
-                const printed = printedKey(tmpl);
-                const artCount = printings.get(printed)?.length ?? 1;
-                const count = totalCopies(printed);
-                const atCap = tmpl.type !== 'NexusLord' && !isBasicLeyline(tmpl) && count >= MAX_COPIES;
-                if (tmpl.type === 'NexusLord') {
-                  return (
-                    <div key={key} className="deck-browser-card-wrap">
-                      <NexusLordFlipCard tmpl={tmpl} size="xl" scale={1.3} className="deck-browser-card" onClick={() => onSetNexusLord(tmpl)} />
-                    </div>
-                  );
-                }
-                const preview = templateToPreviewCard(tmpl, key);
+          {results.length === 0 ? (
+            <div className="deck-browser-empty">No cards match.</div>
+          ) : (
+            results.map((tmpl) => {
+              const key = cardKey(tmpl);
+              const printed = printedKey(tmpl);
+              const artCount = printings.get(printed)?.length ?? 1;
+              const count = totalCopies(printed);
+              const atCap = tmpl.type !== 'NexusLord' && !isBasicLeyline(tmpl) && count >= MAX_COPIES;
+              if (tmpl.type === 'NexusLord') {
                 return (
                   <div key={key} className="deck-browser-card-wrap">
-                    <CardView
-                      card={preview}
-                      size="lg"
-                      scale={1.4}
-                      className={`deck-browser-card${atCap ? ' deck-browser-card-capped' : ''}`}
-                      onClick={() => {
-                        if (artCount > 1) setPicker({ printed, part: 'main' });
-                        else if (!atCap) onAddCard(tmpl, 'main');
-                      }}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        if (artCount > 1) setPicker({ printed, part: 'side' });
-                        else if (!atCap) onAddCard(tmpl, 'side');
-                      }}
-                    />
-                    {count > 0 && <span className="deck-browser-card-count">×{count}</span>}
-                    {artCount > 1 && <span className="deck-browser-art-badge">{artCount} arts</span>}
+                    <NexusLordFlipCard tmpl={tmpl} size="xl" scale={1.3} className="deck-browser-card" onClick={() => onSetNexusLord(tmpl)} />
                   </div>
                 );
-              })
-            )
-          ) : null}
+              }
+              const preview = templateToPreviewCard(tmpl, key);
+              return (
+                <div key={key} className="deck-browser-card-wrap">
+                  <CardView
+                    card={preview}
+                    size="lg"
+                    scale={1.4}
+                    className={`deck-browser-card${atCap ? ' deck-browser-card-capped' : ''}`}
+                    onClick={() => {
+                      if (artCount > 1) setPicker({ printed, part: 'main' });
+                      else if (!atCap) onAddCard(tmpl, 'main');
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      if (artCount > 1) setPicker({ printed, part: 'side' });
+                      else if (!atCap) onAddCard(tmpl, 'side');
+                    }}
+                  />
+                  {count > 0 && <span className="deck-browser-card-count">×{count}</span>}
+                  {artCount > 1 && <span className="deck-browser-art-badge">{artCount} arts</span>}
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
 
