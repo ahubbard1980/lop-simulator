@@ -137,6 +137,12 @@ export const SFX = {
   // book thump, played at 75% speed (about five semitones deeper), at the
   // enter-play swoosh's loudness.
   cardLand: { src: '/audio/sfx/select-book.mp3', start: 0.28, gain: 3.5, rate: 0.75 },
+  // A card going into the deck or sideboard in the Deck Builder, or a copy
+  // coming out of it (DeckBuilder.tsx): a short card placement, 0.7s, sounding from its first
+  // moment and peaking at ~0.15s. Quiet (peaks ~0.19), lifted to the card
+  // hover's level, which it usually follows. Extra voices so rapid adds
+  // each sound.
+  deckAdd: { src: '/audio/sfx/deck-add.mp3', gain: 1.2, voices: 6 },
 } satisfies Record<string, Sound>;
 
 export type SfxName = keyof typeof SFX;

@@ -32,7 +32,16 @@ export const MUSIC = {
    * end, so the seam is soft); ~40% quieter than The Watchful D.
    */
   victory: '/audio/music/triumph-in-a-flash.mp3',
+  /**
+   * The Deck Builder (DeckBuilder.tsx), looped: Silent Resolve, 3:00. Played
+   * ~15% down (DECK_BUILDER_MUSIC_GAIN) so it sits at the setup theme's
+   * level, the screen you come from.
+   */
+  deckBuilder: '/audio/music/silent-resolve.mp3',
 } as const;
+
+/** Silent Resolve against the setup theme (Unease in the Loop): ~15% louder as recorded. */
+export const DECK_BUILDER_MUSIC_GAIN = 0.85;
 
 /** A track in a playlist, with how loud it is against the others (1 = as is). */
 export interface Track {

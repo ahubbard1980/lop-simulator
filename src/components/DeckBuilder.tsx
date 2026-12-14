@@ -9,6 +9,11 @@ import { listCloudDecks, saveCloudDeck, deleteCloudDeck } from '../net/cloudDeck
 import { useAuthStore } from '../net/authStore';
 import { DeckCardBrowser, type BrowseTab } from './DeckCardBrowser';
 import { DeckList } from './DeckList';
+import { DECK_BUILDER_MUSIC_GAIN, MUSIC, useMusic } from '../audio/music';
+import { GAME_VOLUME } from '../audio/volume';
+import { useCardHoverSound } from '../audio/useCardHoverSound';
+import { SFX, playSfx, preloadSfx } from '../audio/sfx';
+import { ASCEND_AMBIENCE, ascendAmbienceFor } from '../audio/voices';
 
 const OTHER_PART: Record<DeckPart, DeckPart> = { main: 'side', side: 'main' };
 
@@ -41,6 +46,15 @@ export function DeckBuilder() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const user = useAuthStore((s) => s.user);
 
+  // The Deck Builder's own theme, and the board's card flick as the mouse
+  // moves onto a card in the browser grid or the art picker.
+  useMusic(MUSIC.deckBuilder, GAME_VOLUME * DECK_BUILDER_MUSIC_GAIN);
+  useCardHoverSound('.deck-browser-card-wrap');
+  useEffect(() => {
+    Object.values(ASCEND_AMBIENCE).forEach(preloadSfx);
+    preloadSfx(SFX.deckAdd);
+  }, []);
+
   // Every printed card, keyed by affinity+name — computed once, not
   // affinity-dependent, since deck entries can span the primary affinity
   // plus a splash (see getSplashAffinity).
@@ -67,16 +81,22 @@ export function DeckBuilder() {
       flash(`The sideboard is full (${SIDEBOARD_MAX} cards).`);
       return;
     }
+    // The copy cap covers every art of the card, deck and sideboard together.
+    const atCap = (d: Deck) => {
+      if (isBasicLeyline(tmpl)) return false;
+      const printed = printedKey(tmpl);
+      const owned = allEntries(d).reduce((n, e) => {
+        const card = index.get(e.key);
+        return card && printedKey(card) === printed ? n + e.count : n;
+      }, 0);
+      return owned >= MAX_COPIES;
+    };
+    // The add sound, only for a copy that will actually go in — checked
+    // against the deck as rendered, since a sound can't go inside setDeck's
+    // updater (which may run twice).
+    if (!atCap(deck)) playSfx(SFX.deckAdd);
     setDeck((d) => {
-      // The copy cap covers every art of the card, deck and sideboard together.
-      if (!isBasicLeyline(tmpl)) {
-        const printed = printedKey(tmpl);
-        const owned = allEntries(d).reduce((n, e) => {
-          const card = index.get(e.key);
-          return card && printedKey(card) === printed ? n + e.count : n;
-        }, 0);
-        if (owned >= MAX_COPIES) return d;
-      }
+      if (atCap(d)) return d;
       if (part === 'side' && countOf(sideboardOf(d)) >= SIDEBOARD_MAX) return d;
       return withList(d, part, bump(listOf(d, part), key, 1));
     });
@@ -84,6 +104,9 @@ export function DeckBuilder() {
 
   /** Takes one copy out of `part` — or, given none, out of the main deck if it's there, else the sideboard. */
   const removeCard = (key: string, part?: DeckPart) => {
+    // The add sound again, for a copy that's actually there to take out.
+    const fromNow = part ?? (listOf(deck, 'main').some((e) => e.key === key) ? 'main' : 'side');
+    if (listOf(deck, fromNow).some((e) => e.key === key && e.count > 0)) playSfx(SFX.deckAdd);
     setDeck((d) => {
       const from = part ?? (listOf(d, 'main').some((e) => e.key === key) ? 'main' : 'side');
       return withList(d, from, bump(listOf(d, from), key, -1));
@@ -118,6 +141,11 @@ export function DeckBuilder() {
       );
       if (!ok) return;
     }
+    // Choosing a Lord sounds its affinity's Ascend (the forest for Primal,
+    // the surge for Chaos — see ASCEND_AMBIENCE); affinities without one
+    // yet stay quiet, and pick theirs up when it's added there.
+    const ascend = ascendAmbienceFor(newAffinity);
+    if (ascend) playSfx(ascend);
     setDeck((d) => ({
       ...d,
       nexusLordName: tmpl.name,

@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CardTemplate } from '../data/placeholderCards';
 import type { CardSize } from './CardView';
 import { CardView, getCardDims } from './CardView';
 import { TransformIcon } from './icons';
 import { templateToPreviewCard } from '../deck/preview';
 import { cardKey } from '../deck/cardPool';
+import { SFX, playSfx, preloadSfx } from '../audio/sfx';
 
 interface NexusLordFlipCardProps {
   tmpl: CardTemplate;
@@ -25,6 +26,9 @@ export function NexusLordFlipCard({ tmpl, size, scale = 1, className, onClick }:
   const [flipped, setFlipped] = useState(false);
   const { w, h } = getCardDims(size, scale);
   const canFlip = !!tmpl.backImageUrl;
+  useEffect(() => {
+    if (canFlip) preloadSfx(SFX.enterPlay);
+  }, [canFlip]);
 
   const key = cardKey(tmpl);
   const frontCard = templateToPreviewCard(tmpl, `${key}-front`);
@@ -38,6 +42,8 @@ export function NexusLordFlipCard({ tmpl, size, scale = 1, className, onClick }:
           className="nl-flip-btn"
           onClick={(e) => {
             e.stopPropagation();
+            // The board's enter-play swoosh, under the card turning over.
+            playSfx(SFX.enterPlay);
             setFlipped((f) => !f);
           }}
           title={flipped ? 'Show front side' : 'Show ascended side'}
