@@ -35,7 +35,8 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
   const triggersPending = useGameStore((s) => !!s.state?.turnTriggers?.length);
   // Nor can the game move on while an opening hand is still being chosen.
   const choosingHands = useGameStore((s) => !!s.state && mulliganPending(s.state));
-  // Who has passed for the turn (the other player then acts until they pass).
+  // Who passed without acting, if nothing has been done since: the other
+  // player passing without acting too begins Concentrate.
   const passedOut = useGameStore((s) => s.state?.passedOut);
   // The start-of-turn Leyline step: Decline stands in for Pass Action.
   const leylineDone = useGameStore((s) => s.state?.leylineStep?.done);
@@ -148,10 +149,10 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
               : triggersPending
                 ? 'Resolve the start-of-turn triggers first'
                 : passedOut && passedOut !== player
-                  ? 'The other player has passed for the turn: passing now begins Concentrate'
+                  ? 'The other player passed without acting: passing now without acting begins Concentrate'
                   : passedOut === player
-                    ? 'Passed for the turn: the other player acts until they pass'
-                    : 'Pass the Action to the other player — passing without having acted passes for the turn'
+                    ? 'Passed without acting: if the other player passes too, Concentrate begins; if they act, the Action comes back to you'
+                    : 'Pass the Action to the other player — if both players pass in a row without acting, Concentrate begins'
           }
           disabled={choosingHands || concentrating || triggersPending}
           onPointerOver={hoverSoundFor}

@@ -184,8 +184,11 @@ export function reduce(state: GameState, action: Action): GameState {
     const counts = state.mode === 'goldfish' || action.player === state.actionHolder;
     if (next.actedSincePass || !counts) return next;
     return produce(next, (draft) => {
-      // Doing anything between passes keeps the next pass from being empty.
+      // Doing anything between passes keeps the next pass from being empty,
+      // and answers the other player's empty pass: they get the Action
+      // back, to respond, the next time it's passed.
       draft.actedSincePass = true;
+      delete draft.passedOut;
     });
   } finally {
     applying = null;
@@ -563,19 +566,21 @@ function produceFor(state: GameState, action: Action): GameState {
         }
         const acted = !!draft.actedSincePass;
         draft.actedSincePass = false;
-        // The other player has passed for the turn already: this pass ends
-        // the Action Phase (concentrate.ts).
-        if (draft.passedOut && draft.passedOut !== passer) {
+        // Both players passing in a row without acting ends the Action
+        // Phase (concentrate.ts). passedOut is the other player's empty pass,
+        // still standing: anything done since would have cleared it.
+        if (!acted && draft.passedOut && draft.passedOut !== passer) {
           draft.concentrate = { id: action.id, resume: passer, tapped: [] };
           pushLog(draft, action.player, `${playerName(draft, passer)} passes too — Concentrate: exhaust a Concentrate Leyline to gain 1 Focus`);
           break;
         }
-        // Passing without doing anything passes for the turn: the other
-        // player acts as long as they like, until they pass.
+        // An empty pass doesn't lock its player out: if the other player
+        // acts, the Action comes back to them as usual.
         if (!acted) {
           draft.passedOut = passer;
-          pushLog(draft, action.player, `${playerName(draft, passer)} passes — ${playerName(draft, to)} has the Action until they pass`);
+          pushLog(draft, action.player, `${playerName(draft, passer)} passes — if ${playerName(draft, to)} passes too without acting, Concentrate begins`);
         } else {
+          delete draft.passedOut;
           pushLog(draft, action.player, `${playerName(draft, to)} now has the Action`);
         }
         break;

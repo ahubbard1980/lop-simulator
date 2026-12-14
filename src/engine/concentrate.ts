@@ -4,10 +4,11 @@ import type { CardInstance, GameState } from './types';
 // The Action Phase and the Concentrate phase after it.
 //
 // Players pass the Action by hand (Pass Action). Only playing a card,
-// exhausting one, or spending Focus is an action (quietAction); passing
-// without having done one (an "empty" pass) passes for the rest of the
-// turn: the other player keeps the Action, acting as much as they like,
-// until they pass too. That begins Concentrate: every card
+// exhausting one, or spending Focus is an action (quietAction). Both
+// players passing in a row without having done one (two "empty" passes)
+// ends the Action Phase. One empty pass locks no one out: if the other
+// player acts instead, the Action comes back to the first player as usual,
+// to respond. Two empty passes in a row begin Concentrate: every card
 // greys out except the Leylines each player can Concentrate with, and
 // exhausting one of those gives its owner 1 Focus on its own (reducer.ts,
 // TAP_CARD). New Turn ends the phase once both players have pressed it;

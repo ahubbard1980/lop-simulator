@@ -171,9 +171,10 @@ export interface GameState {
   match?: MatchState;
   /** Whether anything that isn't quiet (concentrate.ts quietAction) has happened since the last pass. */
   actedSincePass?: boolean;
-  /** The player who passed this turn without doing anything: the other
-   * keeps the Action until they pass too, which begins
-   * Concentrate (engine/concentrate.ts). Absent until someone has. */
+  /** The player whose pass was empty (nothing done since the pass before),
+   * as long as nothing has been done since: the other player passing without
+   * acting too begins Concentrate (engine/concentrate.ts). Cleared by any
+   * action, and by a pass that isn't empty. */
   passedOut?: PlayerId;
   /** Present during the Leyline step after the start-of-turn draw: each
    * player plays a Leyline or declines, then the triggers line up. */

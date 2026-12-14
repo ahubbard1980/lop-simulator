@@ -18,4 +18,6 @@
 // not empty; everything else is bookkeeping.
 // 11: the start-of-turn Leyline step (leylineStep.ts) between the draw and
 // the start-of-turn triggers; DECLINE_LEYLINE.
-export const ENGINE_PROTOCOL = 11;
+// 12: Concentrate takes both players passing in a row without acting; an
+// empty pass no longer passes for the turn, and acting clears it.
+export const ENGINE_PROTOCOL = 12;

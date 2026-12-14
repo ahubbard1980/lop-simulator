@@ -2732,7 +2732,7 @@ button {
     pass-ignite 1.3s ease-out,
     pass-breathe 2.8s ease-in-out 1.3s infinite;
 }
-/* Passed for the turn: dimmed further. */
+/* Passed without acting, and nothing done since: dimmed further. */
 .pass-action-btn.is-passed {
   color: #6d6e76;
   font-style: italic;
