@@ -5,7 +5,7 @@ import { ZoneCorners } from './ZoneCorners';
 import { zoneDropId } from './dnd';
 import { useGameStore } from '../engine/store';
 import { canConcentrate } from '../engine/concentrate';
-import { choosingLeyline } from '../engine/leylineStep';
+import { choosingLeyline, hasLeylineInHand, lateLeyline } from '../engine/leylineStep';
 import { useFitScale } from './useFitScale';
 import { useLandFlights } from './landFlight';
 import { BOARD_CARD_W, CARD_RATIO, LEYLINE_STACK_DX, LEYLINE_STACK_DY, boardCardScale, useBoardLayout } from './boardScale';
@@ -45,8 +45,14 @@ export function LeylineRow({ player, cards, viewer, isOpponent, pendingPaymentLe
     return concentrate.tapped.includes(card.id) ? ' concentrate-spent' : '';
   };
 
-  // In the Leyline step, the row waits for this player's Leyline.
-  const awaitingLeyline = useGameStore((s) => !!s.state && choosingLeyline(s.state, player));
+  // In the Leyline step, the row waits for this player's Leyline. In
+  // Concentrate it does too if you have one left to play — only in your own
+  // view, since it says there's a Leyline in your hand.
+  const awaitingLeyline = useGameStore(
+    (s) =>
+      !!s.state &&
+      (choosingLeyline(s.state, player) || (player === viewer && lateLeyline(s.state, player) && hasLeylineInHand(s.state, player))),
+  );
 
   const sorted = cards.slice().sort((a, b) => a.zoneIndex - b.zoneIndex);
   const groupOrder: string[] = [];

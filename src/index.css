@@ -1509,11 +1509,15 @@ button {
   top: 0;
   transform-origin: 50% 100%;
   /* A slight overshoot so cards settle into place with a little weight. */
-  transition: transform 0.34s cubic-bezier(0.22, 1.18, 0.36, 1);
+  transition:
+    transform 0.34s cubic-bezier(0.22, 1.18, 0.36, 1),
+    filter 0.8s ease;
   will-change: transform;
 }
 .hand-card-slot.is-hovered {
-  transition: transform 0.26s cubic-bezier(0.2, 1.25, 0.4, 1);
+  transition:
+    transform 0.26s cubic-bezier(0.2, 1.25, 0.4, 1),
+    filter 0.8s ease;
 }
 .hand-card .card-face {
   box-shadow:
@@ -10663,7 +10667,6 @@ button {
    divider turns to white fire, and ConcentrateBanner.tsx opens with the
    title sweeping in, then settles into a plaque with Back Up. */
 .field-row,
-.hand-row,
 .pile-column,
 .chants-column,
 .nexus-lord-name,
@@ -10671,8 +10674,10 @@ button {
 .ascended-field-canvas {
   transition: filter 0.8s ease;
 }
+/* The hand greys card by card: a Leyline still to play this turn stays lit
+   (.ls-playable, as in the Leyline step). */
 .board-root.is-concentrating .field-row,
-.board-root.is-concentrating .hand-row,
+.board-root.is-concentrating .hand-card-slot:not(.ls-playable),
 .board-root.is-concentrating .pile-column,
 .board-root.is-concentrating .chants-column,
 .board-root.is-concentrating .nexus-lord-name,
@@ -10686,7 +10691,6 @@ button {
   pointer-events: none;
 }
 .board-root.is-concentrating .field-row,
-.board-root.is-concentrating .hand-row,
 .board-root.is-concentrating .pile-column,
 .board-root.is-concentrating .chants-column {
   will-change: filter;

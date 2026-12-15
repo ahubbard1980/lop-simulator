@@ -20,4 +20,6 @@
 // the start-of-turn triggers; DECLINE_LEYLINE.
 // 12: Concentrate takes both players passing in a row without acting; an
 // empty pass no longer passes for the turn, and acting clears it.
-export const ENGINE_PROTOCOL = 12;
+// 13: the state keeps the Leyline each player has played this turn
+// (leylinePlayed), so one can still be played in the Concentrate phase.
+export const ENGINE_PROTOCOL = 13;

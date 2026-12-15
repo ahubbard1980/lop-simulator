@@ -14,6 +14,11 @@ import type { CardInstance, GameState, PlayerId } from './types';
 //
 // The Action Phase waits for all of it: Pass is held until the step and the
 // triggers are over.
+//
+// A player who hasn't played their Leyline by the end of the turn gets one
+// more chance, in the Concentrate phase (concentrate.ts): their Leylines in
+// hand light up again, and the one they play can Concentrate right away if
+// it's ready and eligible.
 
 export const SEATS: readonly PlayerId[] = ['p1', 'p2'];
 
@@ -33,7 +38,12 @@ export function choosingLeyline(state: GameState, player: PlayerId): boolean {
   return !!state.leylineStep && !state.leylineStep.done.includes(player);
 }
 
-/** Can this card be played in the Leyline step right now? */
-export function playableInLeylineStep(state: GameState, card: CardInstance): boolean {
-  return card.zone === 'hand' && isLeylineCard(card) && choosingLeyline(state, card.owner);
+/** In the Concentrate phase, with this turn's Leyline still to play? */
+export function lateLeyline(state: GameState, player: PlayerId): boolean {
+  return !!state.concentrate && !state.leylinePlayed?.[player];
+}
+
+/** Is it time for this player to play a Leyline — in the Leyline step, or late, in Concentrate? */
+export function canPlayLeyline(state: GameState, player: PlayerId): boolean {
+  return choosingLeyline(state, player) || lateLeyline(state, player);
 }

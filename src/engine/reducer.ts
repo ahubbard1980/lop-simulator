@@ -354,7 +354,11 @@ function produceFor(state: GameState, action: Action): GameState {
         }
         // Playing a Leyline is that player's go in the Leyline step.
         if (fromZone === 'hand' && action.toZone === 'leylineRow' && isLeylineCard(card)) {
+          (draft.leylinePlayed ??= {})[fromOwner] ??= card.id;
           finishLeylineStep(draft, fromOwner, action.player);
+        } else if (action.toZone === 'hand' && draft.leylinePlayed?.[fromOwner] === card.id) {
+          // Taken back into the hand: it's still to play.
+          delete draft.leylinePlayed[fromOwner];
         }
         break;
       }
@@ -650,6 +654,7 @@ function produceFor(state: GameState, action: Action): GameState {
         delete draft.concentrate;
         delete draft.passedOut;
         delete draft.leylineStep;
+        delete draft.leylinePlayed;
         draft.actedSincePass = false;
         // Awaken: every card readies (Frost isn't tracked, so a frozen card
         // has to be exhausted again by hand), then both players draw.

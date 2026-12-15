@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useGameStore } from '../engine/store';
+import { hasLeylineInHand, lateLeyline } from '../engine/leylineStep';
 import { useUIStore } from '../engine/uiStore';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import { SFX, hoverSoundFor, playSfx, preloadSfx } from '../audio/sfx';
@@ -37,6 +38,8 @@ export function ConcentrateBanner() {
   const phase = useGameStore((s) => s.state?.concentrate?.id);
   const dispatch = useGameStore((s) => s.dispatch);
   const viewer = useUIStore((s) => s.activeViewer);
+  // You can still play this turn's Leyline (and have one to play).
+  const canPlayLate = useGameStore((s) => !!s.state && lateLeyline(s.state, viewer) && hasLeylineInHand(s.state, viewer));
   useEffect(() => preloadSfx(SFX.concentrateBurst), []);
 
   // The opening plays only when the phase begins while you watch — not on
@@ -119,7 +122,9 @@ export function ConcentrateBanner() {
         <div className="concentrate-plaque">
           <div className="concentrate-banner-text">
             <span className="concentrate-banner-title">Concentrate</span>
-            <span className="concentrate-banner-hint">Exhaust a glowing Leyline: +1 Focus · both press New Turn to end</span>
+            <span className="concentrate-banner-hint">
+              {canPlayLate && 'Play a Leyline from your hand · '}Exhaust a glowing Leyline: +1 Focus · both press New Turn to end
+            </span>
           </div>
           <button
             type="button"

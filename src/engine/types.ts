@@ -179,6 +179,10 @@ export interface GameState {
   /** Present during the Leyline step after the start-of-turn draw: each
    * player plays a Leyline or declines, then the triggers line up. */
   leylineStep?: LeylineStepState;
+  /** The Leyline each player has played from their hand this turn (its card
+   * id). Only a guide: a player without one is shown they can still play
+   * theirs in the Concentrate phase (leylineStep.ts canPlayLeyline). */
+  leylinePlayed?: Partial<Record<PlayerId, string>>;
   /** Present while the board is in the Concentrate phase. */
   concentrate?: ConcentrateState;
   /** This turn's start-of-turn triggers still to resolve, in order — the

@@ -11,7 +11,9 @@ import type { CardInstance, GameState } from './types';
 // to respond. Two empty passes in a row begin Concentrate: every card
 // greys out except the Leylines each player can Concentrate with, and
 // exhausting one of those gives its owner 1 Focus on its own (reducer.ts,
-// TAP_CARD). New Turn ends the phase once both players have pressed it;
+// TAP_CARD). A player who hasn't played a Leyline this turn can still play
+// one here, and Concentrate with it if it's eligible and entered ready
+// (leylineStep.ts). New Turn ends the phase once both players have pressed it;
 // Back Up (CONCENTRATE_BACK) undoes it —
 // those Leylines ready again, the Focus they gave is taken back, and the
 // player who passed last has the Action again.
