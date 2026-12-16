@@ -858,7 +858,7 @@
 }
 @media (min-width:1700px) {
   .pl-theatre {
-    grid-template-columns: 1fr 1.32fr 1fr;
+    grid-template-columns: minmax(0,1fr) minmax(0,1.32fr) minmax(0,1fr);
   }
   .pl-setup {
     width: 96%;
