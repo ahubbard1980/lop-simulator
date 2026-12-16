@@ -1,0 +1,478 @@
+/* The tutorial (TutorialLayer.tsx). Sits over the board and under the card
+   previews (2000+), so reading a card up close still works mid-step. */
+
+.tut-dim {
+  position: fixed;
+  inset: 0;
+  z-index: 1900;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  fill: rgba(5, 6, 10, 0.45);
+  animation: tut-fade 0.3s ease-out both;
+  transition: opacity 0.2s ease;
+}
+.tut-ring {
+  position: fixed;
+  z-index: 1901;
+  pointer-events: none;
+  border-radius: 12px;
+  border: 2px solid rgba(244, 220, 150, 0.75);
+  box-shadow: 0 0 16px rgba(232, 196, 104, 0.35), inset 0 0 10px rgba(232, 196, 104, 0.15);
+  animation: tut-fade 0.3s ease-out both;
+  transition: opacity 0.2s ease;
+}
+.tut-ring.is-asking {
+  animation: tut-fade 0.3s ease-out both, tut-ask 1.5s ease-in-out 0.3s infinite;
+}
+@keyframes tut-ask {
+  0%, 100% {
+    border-color: rgba(244, 220, 150, 0.7);
+    box-shadow: 0 0 12px rgba(232, 196, 104, 0.35), inset 0 0 8px rgba(232, 196, 104, 0.15);
+  }
+  50% {
+    border-color: #fff3cf;
+    box-shadow: 0 0 30px 4px rgba(244, 214, 130, 0.75), inset 0 0 16px rgba(232, 196, 104, 0.35);
+  }
+}
+@keyframes tut-fade {
+  from { opacity: 0; }
+}
+
+/* The gesture. */
+.tut-pointer {
+  position: fixed;
+  z-index: 2540;
+  width: 34px;
+  height: 34px;
+  pointer-events: none;
+}
+.tut-pointer svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: #fff8e0;
+  stroke: #2e2412;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.7)) drop-shadow(0 0 8px rgba(244, 214, 130, 0.8));
+}
+.tut-pointer-drag {
+  animation: tut-drag 2.4s cubic-bezier(0.45, 0, 0.3, 1) infinite;
+}
+@keyframes tut-drag {
+  0% { opacity: 0; transform: translate(0, 0) scale(1.2); }
+  14% { opacity: 1; transform: translate(0, 0) scale(1); }
+  70% { opacity: 1; transform: translate(var(--tut-dx), var(--tut-dy)) scale(1); }
+  84% { opacity: 0; transform: translate(var(--tut-dx), var(--tut-dy)) scale(1.2); }
+  100% { opacity: 0; transform: translate(0, 0) scale(1.2); }
+}
+.tut-pointer-tap {
+  animation: tut-tap 1.3s ease-in-out infinite;
+}
+@keyframes tut-tap {
+  0%, 100% { transform: translate(8px, 10px) scale(1.08); }
+  45% { transform: translate(0, 0) scale(0.9); }
+}
+
+/* Once the player has hold of something, the help steps back. */
+body:has(.board-root.dragging-active) .tut-dim,
+body:has(.board-root.dragging-active) .tut-pointer {
+  opacity: 0;
+  animation: none;
+}
+
+/* Curasais speaking. */
+.tut-bubble {
+  position: fixed;
+  z-index: 2550;
+  width: min(410px, calc(100vw - 24px));
+  pointer-events: none;
+}
+.tut-bubble-body {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  padding: 14px 18px 14px 14px;
+  border-radius: 16px;
+  border: 2px solid #d1a352;
+  background: linear-gradient(170deg, #fbf3dc, #eeddb4);
+  color: #2b2115;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6), 0 0 26px rgba(232, 196, 104, 0.35), inset 0 0 0 3px rgba(255, 255, 255, 0.45);
+  animation: tut-bubble-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+@keyframes tut-bubble-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+}
+.tut-bubble-body.is-nudged {
+  animation: tut-nudge 0.42s ease-in-out;
+}
+@keyframes tut-nudge {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-9px); }
+  45% { transform: translateX(8px); }
+  70% { transform: translateX(-5px); }
+  88% { transform: translateX(3px); }
+}
+/* The tail: a square corner turned toward what's being talked about. */
+.tut-tail {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  background: #f4e8c8;
+  border: solid #d1a352;
+  border-width: 0 2px 2px 0;
+}
+.tut-tail-top { top: 100%; transform: rotate(45deg); background: #efdfb8; }
+.tut-tail-bottom { top: 0; transform: rotate(225deg); background: #fbf3dc; }
+.tut-tail-left { left: 100%; transform: rotate(-45deg); }
+.tut-tail-right { left: 0; transform: rotate(135deg); }
+
+/* Their face, out of the card's own art. */
+.tut-face {
+  flex: 0 0 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 2px solid #b3873a;
+  background-color: #1a1b1f;
+  background-size: 436%;
+  background-position: 23% 17.5%;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4), inset 0 0 0 2px rgba(0, 0, 0, 0.35);
+}
+.tut-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.tut-title {
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  color: #7a4f12;
+}
+.tut-words p {
+  margin: 4px 0 10px;
+  font-size: 15.5px;
+  line-height: 1.45;
+}
+.tut-words p b {
+  font-weight: 800;
+  color: #8a3c0a;
+}
+.tut-next {
+  align-self: flex-end;
+  pointer-events: auto;
+  padding: 8px 20px;
+  font-size: 13px;
+}
+.tut-cue {
+  align-self: flex-end;
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: #8a6420;
+}
+.is-nudged .tut-cue {
+  color: #a8330e;
+}
+
+/* Damage, and bonuses. */
+.tut-pop {
+  position: fixed;
+  z-index: 2560;
+  pointer-events: none;
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: 46px;
+  line-height: 1;
+  white-space: nowrap;
+  -webkit-text-stroke: 1.5px rgba(0, 0, 0, 0.7);
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.8);
+  animation: tut-pop 1.45s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+.tut-pop-hurt { color: #ff5436; }
+.tut-pop-boost { color: #ffe08a; font-size: 36px; }
+@keyframes tut-pop {
+  0% { opacity: 0; transform: translate(-50%, -20%) scale(0.4); }
+  18% { opacity: 1; transform: translate(-50%, -60%) scale(1.25); }
+  32% { transform: translate(-50%, -60%) scale(1); }
+  70% { opacity: 1; transform: translate(-50%, -110%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -190%) scale(1); }
+}
+
+/* The opening hand is kept here: no sending cards back. */
+.tut-active .mulligan-btn-mull,
+.tut-active .mulligan-tally,
+.tut-active .mulligan-hint {
+  visibility: hidden;
+}
+.tut-active .mulligan-card {
+  pointer-events: none;
+}
+
+/* Sidebar, in place of the button bar. */
+.tut-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-top: 1px solid var(--sidebar-border);
+}
+.tut-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tut-panel-title {
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--gold-bright);
+}
+.tut-panel-settings {
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+  border-radius: 6px;
+  border: 1px solid var(--sidebar-border);
+  background: #26272c;
+  color: var(--sidebar-fg);
+}
+.tut-panel-settings svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.tut-pips {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tut-pips li {
+  flex: 1;
+  padding: 4px 0;
+  border-radius: 5px;
+  border: 1px solid var(--sidebar-border);
+  background: #1a1b1f;
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: 12px;
+  text-align: center;
+  color: #77736a;
+}
+.tut-pips .is-done {
+  border-color: rgba(209, 163, 82, 0.5);
+  color: var(--gold-bright);
+}
+.tut-pips .is-now {
+  border-color: var(--gold-bright);
+  background: linear-gradient(165deg, var(--gold-bright), var(--gold));
+  color: #241f1a;
+}
+.tut-panel-actions {
+  display: flex;
+  gap: 8px;
+}
+.tut-panel-actions button {
+  flex: 1;
+  padding: 8px 4px;
+  border-radius: 6px;
+  border: 1px solid var(--sidebar-border);
+  background: #26272c;
+  color: var(--sidebar-fg);
+  font-size: 12px;
+  white-space: nowrap;
+  transition: border-color 0.15s ease;
+}
+.tut-panel-actions button:hover,
+.tut-panel-settings:hover {
+  border-color: var(--gold-bright);
+}
+
+/* The closing screen. */
+.tut-outro-card {
+  width: min(620px, calc(100vw - 40px));
+  max-height: calc(100vh - 24px);
+  overflow: hidden;
+  padding: 26px 34px 24px;
+}
+.tut-outro-card .match-outro-title {
+  font-size: clamp(38px, 7vh, 58px);
+}
+/* Curasais's congratulations. */
+.tut-congrats {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 12px 0 2px;
+  text-align: left;
+  animation: init-rise 0.6s ease-out 0.8s both;
+}
+.tut-congrats-words {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 16px 11px;
+  border-radius: 14px;
+  border: 2px solid #d1a352;
+  background: linear-gradient(170deg, #fbf3dc, #eeddb4);
+  color: #2b2115;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 22px rgba(232, 196, 104, 0.3);
+}
+/* Its tail, toward their face. */
+.tut-congrats-words::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -2px;
+  width: 14px;
+  height: 14px;
+  margin: -8px 0 0 -8px;
+  background: #f6eaca;
+  border: solid #d1a352;
+  border-width: 0 0 2px 2px;
+  transform: rotate(45deg);
+}
+.tut-congrats-words p {
+  margin: 2px 0 0;
+  font-size: 15px;
+  line-height: 1.42;
+}
+.tut-learned {
+  width: 100%;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+.tut-learned li {
+  display: flex;
+  flex-direction: column;
+  padding-left: 14px;
+  border-left: 2px solid rgba(232, 201, 119, 0.6);
+  animation: init-rise 0.5s ease-out both;
+}
+.tut-learned b {
+  font-family: 'Cinzel', serif;
+  font-size: 14px;
+  color: #f6e2a6;
+}
+.tut-learned span {
+  font-size: 13.5px;
+  color: #d8cfbd;
+}
+.tut-byhand {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 12px 0 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(232, 201, 119, 0.09);
+  text-align: left;
+  font-size: 13.5px;
+  color: #e0d6c2;
+  animation: init-rise 0.5s ease-out 1.5s both;
+}
+.tut-byhand p {
+  margin: 4px 0 0;
+  line-height: 1.45;
+}
+.tut-byhand b {
+  color: #f6e2a6;
+}
+
+/* Short screens: what you learned goes two across. */
+@media (max-height: 760px) {
+  .tut-outro-card {
+    width: min(760px, calc(100vw - 40px));
+    padding: 16px 30px 18px;
+  }
+  .tut-learned {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 18px;
+  }
+}
+/* Too short even for that: scrolls. */
+@media (max-height: 640px), (max-height: 760px) and (max-width: 800px) {
+  .tut-outro-card {
+    overflow: hidden auto;
+    justify-content: flex-start;
+  }
+}
+
+/* The way in, on the setup screen. */
+.setup-tutorial {
+  display: flex;
+  align-items: center;
+  gap: calc(14 * var(--su, 1px));
+  width: 100%;
+  margin-bottom: calc(14 * var(--su, 1px));
+  padding: calc(8 * var(--su, 1px)) calc(14 * var(--su, 1px));
+  border-radius: calc(8 * var(--su, 1px));
+  border: 1px solid rgba(232, 201, 119, 0.55);
+  background: linear-gradient(120deg, rgba(209, 163, 82, 0.22), rgba(209, 163, 82, 0.06));
+  color: var(--sidebar-fg);
+  text-align: left;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.setup-tutorial:hover,
+.setup-tutorial:focus-visible {
+  border-color: #f4dc96;
+  box-shadow: 0 0 calc(18 * var(--su, 1px)) rgba(232, 201, 119, 0.3);
+}
+.setup-tutorial svg {
+  flex-shrink: 0;
+  width: calc(22 * var(--su, 1px));
+  height: calc(22 * var(--su, 1px));
+  color: var(--gold-bright);
+}
+.setup-tutorial > span {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 calc(12 * var(--su, 1px));
+}
+.setup-tutorial b {
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: calc(14 * var(--su, 1px));
+  color: var(--gold-bright);
+}
+.setup-tutorial span > span {
+  font-size: calc(12.5 * var(--su, 1px));
+  color: #c6c5cc;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tut-dim,
+  .tut-ring,
+  .tut-ring.is-asking,
+  .tut-bubble-body,
+  .tut-bubble-body.is-nudged,
+  .tut-pointer-tap,
+  .tut-learned li,
+  .tut-congrats,
+  .tut-byhand {
+    animation: none;
+  }
+}
+
+/* The Leyline step greys out the Life and Focus the first bubble is about. */
+.tut-active .board-root.is-leyline-step .nexus-lord-counters {
+  filter: none;
+}

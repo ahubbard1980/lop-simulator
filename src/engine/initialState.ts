@@ -26,7 +26,7 @@ function nextId(prefix: string) {
   return `${prefix}_${idCounter}`;
 }
 
-function makeCard(owner: PlayerId, zone: ZoneName, zoneIndex: number, tmpl: CardTemplate): CardInstance {
+export function makeCard(owner: PlayerId, zone: ZoneName, zoneIndex: number, tmpl: CardTemplate): CardInstance {
   return {
     id: nextId('card'),
     name: tmpl.name,

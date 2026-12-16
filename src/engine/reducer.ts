@@ -2,7 +2,7 @@ import { produce } from 'immer';
 import type { Action } from './actions';
 import type { CardInstance, GameState, HandReveal, LogEntry, ZoneName, PlayerId } from './types';
 import { seededShuffle, rollDie } from './rng';
-import { hasRush, isAscended } from './keywords';
+import { arrivesReady, isAscended } from './keywords';
 import { canConcentrate, quietAction } from './concentrate';
 import { collectTurnTriggers } from './turnTriggers';
 import { SEATS, isLeylineCard, isSeated } from './leylineStep';
@@ -334,9 +334,9 @@ function produceFor(state: GameState, action: Action): GameState {
         card.attachedTo = undefined;
         if (fromZone !== action.toZone) {
           // Creatures enter exhausted by default when summoned to the field
-          // from hand — unless they have Rush ("This enters the field ready").
+          // from hand — unless they have Rush or Prepared ("This enters ready…").
           if (action.toZone === 'field' && fromZone === 'hand' && card.type !== 'Enchantment' && card.type !== 'Ancient Enchantment' && card.type !== 'Relic') {
-            card.exhausted = !hasRush(card.rulesText, isAscended(draft, card.owner));
+            card.exhausted = !arrivesReady(card.rulesText, isAscended(draft, card.owner));
           }
           if (action.toZone === 'leylineRow') {
             // Most Leylines enter ready; some print "This enters the field
@@ -534,7 +534,7 @@ function produceFor(state: GameState, action: Action): GameState {
           zone: action.zone,
           position: action.position ?? { x: 50, y: 50 },
           zoneIndex: nextZoneIndex(draft, action.targetPlayer, action.zone),
-          exhausted: action.zone === 'field' && !action.ready && !hasRush(action.rulesText, isAscended(draft, action.targetPlayer)),
+          exhausted: action.zone === 'field' && !action.ready && !arrivesReady(action.rulesText, isAscended(draft, action.targetPlayer)),
           faceDown: false,
           revealedTo: [],
           isFlipped: false,

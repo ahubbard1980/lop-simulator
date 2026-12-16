@@ -14,6 +14,18 @@ export interface ConfirmedRow {
   action: Action;
 }
 
+/**
+ * The tutorial's hold on the board (src/tutorial): while one is set, every
+ * move the player makes goes through it first and only happens if it
+ * returns true, and undo, redo and restart do nothing. Never set outside
+ * the tutorial.
+ */
+export type DispatchGate = (action: ActionInput) => boolean;
+let gate: DispatchGate | null = null;
+export function setDispatchGate(next: DispatchGate | null) {
+  gate = next;
+}
+
 interface StoreState {
   baseState: GameState | null;
   log: Action[];
@@ -113,6 +125,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   dispatch: (input) => {
     const { baseState, log, pointer, remoteSink, pendingActions, state } = get();
     if (!baseState) return;
+    if (gate && !input.auto && !gate(input)) return;
     const action: Action = { ...input, id: nanoid(10), timestamp: Date.now() } as Action;
 
     if (remoteSink && state) {
@@ -178,7 +191,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
 
   undo: () => {
     const { baseState, log, pointer } = get();
-    if (!baseState || pointer <= 0) return;
+    if (gate || !baseState || pointer <= 0) return;
     // Automatic follow-ups (a summoned card's focus/tokens) go with the
     // action that caused them — one undo takes back the lot.
     let newPointer = pointer - 1;
@@ -188,7 +201,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
 
   redo: () => {
     const { baseState, log, pointer } = get();
-    if (!baseState || pointer >= log.length) return;
+    if (gate || !baseState || pointer >= log.length) return;
     let newPointer = pointer + 1;
     while (newPointer < log.length && log[newPointer].auto) newPointer += 1;
     set({ pointer: newPointer, state: recompute(baseState, log, newPointer) });
@@ -201,7 +214,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const { baseState, netMode } = get();
     // Online, "the same decks" is a fresh board both players must agree on —
     // that's restartNetGame (net/matchHandshake.ts), never a local reset.
-    if (!baseState || netMode) return;
+    if (gate || !baseState || netMode) return;
     set({ log: [], pointer: 0, state: baseState });
   },
 

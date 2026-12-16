@@ -125,6 +125,9 @@ function useRetryingSrc(url: string | undefined): { src: string | undefined; onE
   return { src, onError };
 }
 
+/** Change the number with the picture: browsers keep the old one for a while otherwise (vercel.json). */
+const CARD_BACK = '/cards/card-back.webp?v=2';
+
 export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardView(
   { card, size = 'md', scale = 1, faceDown, style, className, onClick, onContextMenu, showCounters = true, dimmed, flipped180, forceUpright, arrowButton, onArrowPointerDown, ...rest },
   ref,
@@ -142,7 +145,7 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
   const art = useRetryingSrc(displayImageUrl);
   // An Ascended Lord's painting comes alive (LivingArt.tsx).
   const livingArt = isFaceDown ? null : livingArtFor(card);
-  const back = useRetryingSrc('/cards/card-back.webp');
+  const back = useRetryingSrc(CARD_BACK);
 
   // Tap/untap plays a short lift-and-glow on the card face (see
   // .card-tap-anim in index.css) on top of the eased rotation itself — only

@@ -8,6 +8,9 @@ import type { CardInstance, GameState, PlayerId } from './types';
 const ASCENDED_RE = /\{a[a-z]*ded[a-z]*\}([^\n]*)/i;
 // Reminder text: "Rush*(This enters the field ready and isn't Bound.)*".
 const REMINDER_RE = /\*?\([^)]*\)\*?/g;
+// A reminder with the card's next sentence straight after it, on the same
+// line: "Prepared *(…)* When you cast a divine card, gain 1 life."
+const REMINDER_END_RE = /\*?\([^)]*\)\*?(?=[ \t]*[A-Z])/g;
 // "{ascendedchaos}This has Rush." — the whole clause, nothing conditional.
 const ASCENDED_RUSH_RE = /^\s*This (?:has|gains) Rush\s*(?:\.|$)/i;
 
@@ -39,7 +42,7 @@ export function isAscended(state: GameState, player: PlayerId): boolean {
  * "Rush*(This enters the field ready…)*", or (older text) "Rush. When …".
  */
 function keywordLine(text: string): string[] {
-  const first = text.replace(REMINDER_RE, '').split(/\n|\./)[0];
+  const first = text.replace(REMINDER_END_RE, '\n').replace(REMINDER_RE, '').split(/\n|\./)[0];
   return first.split(',').map((k) => k.trim().toLowerCase());
 }
 
@@ -55,4 +58,13 @@ export function hasRush(rulesText: string | undefined, ascended: boolean): boole
   const { base, ascended: clause } = splitAscended(rulesText);
   if (keywordLine(base).includes('rush')) return true;
   return ascended && clause !== null && ASCENDED_RUSH_RE.test(clause.replace(REMINDER_RE, ''));
+}
+
+/**
+ * Whether a creature comes into play ready: it has Rush, or prints Prepared
+ * ("This enters ready and is Bound."). Being Bound is the players' to keep.
+ * Prepared granted by another card is left to them too.
+ */
+export function arrivesReady(rulesText: string | undefined, ascended: boolean): boolean {
+  return hasRush(rulesText, ascended) || (!!rulesText && keywordLine(splitAscended(rulesText).base).includes('prepared'));
 }

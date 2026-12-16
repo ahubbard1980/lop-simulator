@@ -22,4 +22,5 @@
 // empty pass no longer passes for the turn, and acting clears it.
 // 13: the state keeps the Leyline each player has played this turn
 // (leylinePlayed), so one can still be played in the Concentrate phase.
-export const ENGINE_PROTOCOL = 13;
+// 14: creatures with Prepared enter the field ready, like those with Rush.
+export const ENGINE_PROTOCOL = 14;

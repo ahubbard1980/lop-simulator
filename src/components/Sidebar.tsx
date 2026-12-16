@@ -3,10 +3,13 @@ import { useMultiplayerStore } from '../net/multiplayerStore';
 import { ChatLog } from './ChatLog';
 import { MatchInfo } from './MatchInfo';
 import { ButtonBar } from './ButtonBar';
+import { TutorialPanel } from '../tutorial/TutorialLayer';
+import { useTutorialStore } from '../tutorial/tutorialStore';
 
 export function Sidebar() {
   const leaveGame = useGameStore((s) => s.leaveGame);
   const mySeat = useMultiplayerStore((s) => s.mySeat);
+  const inTutorial = useTutorialStore((s) => s.active);
   // Leaving a networked match must also tear down its Realtime
   // subscriptions (leaveNetGame does that, then calls leaveGame itself) —
   // plain leaveGame would leave stale channels open.
@@ -16,7 +19,7 @@ export function Sidebar() {
     <div className="sidebar">
       <ChatLog />
       <MatchInfo />
-      <ButtonBar onLeave={handleLeave} netMode={!!mySeat} />
+      {inTutorial ? <TutorialPanel /> : <ButtonBar onLeave={handleLeave} netMode={!!mySeat} />}
     </div>
   );
 }

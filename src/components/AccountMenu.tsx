@@ -49,12 +49,13 @@ const SENT_COPY: Record<Sent, { title: string; text: (email: string) => ReactNod
   },
 };
 
-export function AccountMenu() {
-  const user = useAuthStore((s) => s.user);
-  const initialized = useAuthStore((s) => s.initialized);
+/**
+ * Signing in, creating an account, and the emailed links, on one panel. Shown
+ * in a dropdown by AccountMenu and in a window by play/AccountDialog.tsx.
+ */
+export function SignInPanel({ onDone }: { onDone: () => void }) {
   const auth = useAuthStore.getState;
 
-  const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>('signin');
   const [sent, setSent] = useState<Sent>('verify');
   const [email, setEmail] = useState('');
@@ -67,7 +68,6 @@ export function AccountMenu() {
   const [cooldown, setCooldown] = useState(0);
   const [captcha, setCaptcha] = useState<string | null>(null);
   const [captchaReset, setCaptchaReset] = useState(0);
-  const wrapRef = useRef<HTMLDivElement>(null);
 
   // Count the resend cooldown down.
   useEffect(() => {
@@ -75,35 +75,6 @@ export function AccountMenu() {
     const t = window.setTimeout(() => setCooldown((c) => c - 1), 1000);
     return () => window.clearTimeout(t);
   }, [cooldown]);
-
-  // Click outside or Escape closes the panel.
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  if (!isSupabaseConfigured || !initialized) return null;
-
-  if (user) {
-    return (
-      <div className="account-signed-in" title={user.email}>
-        <UserIcon className="account-user-icon" />
-        <span className="account-email">{user.email}</span>
-        <button onClick={() => void auth().signOut()}>Sign Out</button>
-      </div>
-    );
-  }
 
   const go = (next: View) => {
     setView(next);
@@ -142,13 +113,13 @@ export function AccountMenu() {
       setUnconfirmed(false);
       void run(() => auth().signInWithPassword(cleanEmail, password, token)).then((r) => {
         setUnconfirmed(r.unconfirmed);
-        if (!r.error) setOpen(false);
+        if (!r.error) onDone();
       });
     } else if (view === 'signup') {
       void run(() => auth().signUpWithPassword(cleanEmail, password, token)).then((r) => {
         if (r.error) return;
         if (r.needsVerification) showSent('verify');
-        else setOpen(false);
+        else onDone();
       });
     } else if (view === 'forgot') {
       void run(() => auth().sendPasswordReset(cleanEmail, token)).then((r) => !r.error && showSent('reset'));
@@ -310,13 +281,57 @@ export function AccountMenu() {
     );
   }
 
+  return body;
+}
+
+/** The site header's account button: Sign In with its dropdown, or who's signed in. */
+export function AccountMenu() {
+  const user = useAuthStore((s) => s.user);
+  const initialized = useAuthStore((s) => s.initialized);
+  const auth = useAuthStore.getState;
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  // Click outside or Escape closes the panel.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  if (!isSupabaseConfigured || !initialized) return null;
+
+  if (user) {
+    return (
+      <div className="account-signed-in" title={user.email}>
+        <UserIcon className="account-user-icon" />
+        <span className="account-email">{user.email}</span>
+        <button onClick={() => void auth().signOut()}>Sign Out</button>
+      </div>
+    );
+  }
+
   return (
     <div className="account-wrap" ref={wrapRef}>
       <button className="account-signin-btn" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <UserIcon className="account-user-icon" />
         Sign In
       </button>
-      {open && <div className="account-panel">{body}</div>}
+      {open && (
+        <div className="account-panel">
+          <SignInPanel onDone={() => setOpen(false)} />
+        </div>
+      )}
     </div>
   );
 }

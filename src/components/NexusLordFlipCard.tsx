@@ -13,6 +13,8 @@ interface NexusLordFlipCardProps {
   scale?: number;
   className?: string;
   onClick: () => void;
+  /** Called as it's turned over: true for the Ascended side. */
+  onFlip?: (flipped: boolean) => void;
 }
 
 // A dedicated wrapper (rather than teaching CardView about 3D flips) since
@@ -22,7 +24,7 @@ interface NexusLordFlipCardProps {
 // player can freely click through. Renders both faces stacked in a
 // perspective/preserve-3d container and rotates the whole stack on click,
 // same technique as a CSS flip-card.
-export function NexusLordFlipCard({ tmpl, size, scale = 1, className, onClick }: NexusLordFlipCardProps) {
+export function NexusLordFlipCard({ tmpl, size, scale = 1, className, onClick, onFlip }: NexusLordFlipCardProps) {
   const [flipped, setFlipped] = useState(false);
   const { w, h } = getCardDims(size, scale);
   const canFlip = !!tmpl.backImageUrl;
@@ -40,11 +42,13 @@ export function NexusLordFlipCard({ tmpl, size, scale = 1, className, onClick }:
         <button
           type="button"
           className="nl-flip-btn"
+          data-sfx="none"
           onClick={(e) => {
             e.stopPropagation();
             // The board's enter-play swoosh, under the card turning over.
             playSfx(SFX.enterPlay);
-            setFlipped((f) => !f);
+            setFlipped(!flipped);
+            onFlip?.(!flipped);
           }}
           title={flipped ? 'Show front side' : 'Show ascended side'}
         >

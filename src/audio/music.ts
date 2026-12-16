@@ -32,16 +32,7 @@ export const MUSIC = {
    * end, so the seam is soft); ~40% quieter than The Watchful D.
    */
   victory: '/audio/music/triumph-in-a-flash.mp3',
-  /**
-   * The Deck Builder (DeckBuilder.tsx), looped: Silent Resolve, 3:00. Played
-   * ~15% down (DECK_BUILDER_MUSIC_GAIN) so it sits at the setup theme's
-   * level, the screen you come from.
-   */
-  deckBuilder: '/audio/music/silent-resolve.mp3',
 } as const;
-
-/** Silent Resolve against the setup theme (Unease in the Loop): ~15% louder as recorded. */
-export const DECK_BUILDER_MUSIC_GAIN = 0.85;
 
 /** A track in a playlist, with how loud it is against the others (1 = as is). */
 export interface Track {
@@ -62,6 +53,17 @@ export const GAME_TRACKS: readonly Track[] = [
   { src: '/audio/music/the-war-cry.mp3', gain: 1.2 },
   { src: '/audio/music/heavenly-clash.mp3', gain: 1.35 },
   { src: '/audio/music/the-half-step-above.mp3', gain: 1.45 },
+];
+
+/**
+ * The Deck Builder's music (DeckBuilder.tsx), played like the board's: a
+ * random one first, then another each time one ends. Gains here are against
+ * the setup theme (Unease in the Loop), the screen you come from: Silent
+ * Resolve is ~15% louder as recorded, Quiet Light Rising ~30% louder.
+ */
+export const DECK_BUILDER_TRACKS: readonly Track[] = [
+  { src: '/audio/music/silent-resolve.mp3', gain: 0.85 },
+  { src: '/audio/music/quiet-light-rising.mp3', gain: 0.75 },
 ];
 
 let holds = 0;

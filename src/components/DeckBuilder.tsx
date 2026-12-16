@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { CardTemplate } from '../data/placeholderCards';
 import { allEntries, emptyDeck, sideboardOf } from '../deck/types';
 import type { Deck, DeckEntry, DeckPart } from '../deck/types';
-import { validateDeck, MAX_COPIES, SIDEBOARD_MAX } from '../deck/validate';
+import { DECK_TARGET, MAX_COPIES, SIDEBOARD_MAX, validateDeck } from '../deck/validate';
 import {
   cardKey,
   deckSpellAffinities,
@@ -10,21 +10,32 @@ import {
   getAllowedSpellAffinities,
   getSplashAffinity,
   getUniversalCardIndex,
+  groupPrintings,
   isBasicLeyline,
   printedKey,
 } from '../deck/cardPool';
-import { listSavedDecks, saveDeck, deleteDeck, parseDeckText, downloadDeck } from '../deck/storage';
-import { listCloudDecks, saveCloudDeck, deleteCloudDeck } from '../net/cloudDecks';
-import { useAuthStore } from '../net/authStore';
-import { DeckCardBrowser, type BrowseTab } from './DeckCardBrowser';
-import { DeckList } from './DeckList';
-import { DECK_BUILDER_MUSIC_GAIN, MUSIC, useMusic } from '../audio/music';
-import { GAME_VOLUME } from '../audio/volume';
+import { downloadDeck, parseDeckText, saveDeck } from '../deck/storage';
+import { saveCloudDeck } from '../net/cloudDecks';
+import { DECK_BUILDER_TRACKS, useMusicPlaylist } from '../audio/music';
 import { useCardHoverSound } from '../audio/useCardHoverSound';
-import { SFX, playSfx, preloadSfx } from '../audio/sfx';
+import { useSoundSettings } from '../audio/settings';
+import { SFX, clickSoundFor, hoverSoundFor, playSfx, preloadSfx } from '../audio/sfx';
 import { ASCEND_AMBIENCE, ascendAmbienceFor } from '../audio/voices';
+import { LordInspector } from '../play/LordInspector';
+import { lordByName } from '../play/lords';
+import { usePlayStore } from '../play/playStore';
+import { SettingsDialog } from '../play/SettingsDialog';
+import { Icon, Symbols, type IconName } from '../play/Symbols';
+import { useMotion } from '../play/useMedia';
+import { useMyDecks } from '../play/useMyDecks';
+import { ArtPicker, CardDetail } from './DeckCardDialogs';
+import { DeckCardBrowser, NO_FILTERS, type BrowseTab, type CardFilters } from './DeckCardBrowser';
+import { DeckLayer } from './DeckLayer';
+import { DeckList } from './DeckList';
+import { DeckShelf } from './DeckShelf';
 
 const OTHER_PART: Record<DeckPart, DeckPart> = { main: 'side', side: 'main' };
+const UNDO_LIMIT = 150;
 
 function listOf(deck: Deck, part: DeckPart): DeckEntry[] {
   return part === 'main' ? deck.entries : sideboardOf(deck);
@@ -44,36 +55,77 @@ function bump(list: DeckEntry[], key: string, delta: 1 | -1): DeckEntry[] {
 
 const countOf = (list: DeckEntry[]) => list.reduce((n, e) => n + e.count, 0);
 
-export function DeckBuilder() {
-  const [deck, setDeck] = useState<Deck>(emptyDeck());
-  const [category, setCategory] = useState<BrowseTab>('nexusLords');
-  const [search, setSearch] = useState('');
-  const [openMenuOpen, setOpenMenuOpen] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [cloudDecks, setCloudDecks] = useState<Deck[]>([]);
-  const [cloudDecksLoading, setCloudDecksLoading] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const user = useAuthStore((s) => s.user);
+/** The deck being built, with the steps back and forward. Its name isn't part of them. */
+interface Work {
+  deck: Deck;
+  past: Deck[];
+  future: Deck[];
+}
 
-  // The Deck Builder's own theme, and the board's card flick as the mouse
-  // moves onto a card in the browser grid or the art picker.
-  useMusic(MUSIC.deckBuilder, GAME_VOLUME * DECK_BUILDER_MUSIC_GAIN);
-  useCardHoverSound('.deck-browser-card-wrap');
+/** The window open over the builder, if any. */
+type Layer =
+  | { kind: 'shelf' }
+  | { kind: 'options' }
+  | { kind: 'settings' }
+  | { kind: 'card'; key: string }
+  | { kind: 'arts'; printed: string; part: DeckPart }
+  | { kind: 'confirm'; text: string; yes: string; run: () => void };
+
+interface DeckBuilderProps {
+  /** The deck to open with; none starts a new one. */
+  initial: Deck | null;
+  /** Back to the setup screen. */
+  onExit: () => void;
+}
+
+export function DeckBuilder({ initial, onExit }: DeckBuilderProps) {
+  const [work, setWork] = useState<Work>(() => ({ deck: initial ?? emptyDeck(), past: [], future: [] }));
+  const { deck } = work;
+  // The deck as last saved or opened, to know when there's something to lose.
+  const [clean, setClean] = useState(() => JSON.stringify(work.deck));
+  const dirty = JSON.stringify(deck) !== clean;
+
+  const [category, setCategory] = useState<BrowseTab>(deck.nexusLordName ? 'all' : 'nexusLords');
+  const [filters, setFilters] = useState<CardFilters>(NO_FILTERS);
+  /** Where a left click puts a card, and which list is on show. */
+  const [part, setPart] = useState<DeckPart>('main');
+  const [layer, setLayer] = useState<Layer | null>(null);
+  /** On a phone the cards and the deck take turns. */
+  const [showDeck, setShowDeck] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const messageTimer = useRef<number | undefined>(undefined);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const shelf = useMyDecks();
+  const { ownerId } = shelf;
+  const moving = useMotion();
+  const muted = useSoundSettings((s) => s.muted);
+
+  // The Deck Builder's own music, and the board's card flick as the mouse
+  // moves onto a card in the browser grid, the art picker or the deck list.
+  // Buttons click and swoosh as on the setup screen (clickSoundFor,
+  // hoverSoundFor); one whose press has its own sound is marked data-sfx="none".
+  useMusicPlaylist(DECK_BUILDER_TRACKS);
+  useCardHoverSound('.ed-tile, .ed-art-option, .ed-line');
   useEffect(() => {
     Object.values(ASCEND_AMBIENCE).forEach(preloadSfx);
-    preloadSfx(SFX.deckAdd);
+    [SFX.deckAdd, SFX.click, SFX.hover, SFX.deckSelect].forEach(preloadSfx);
+    return () => window.clearTimeout(messageTimer.current);
   }, []);
 
   // Every printed card, keyed by affinity+name — computed once, not
   // affinity-dependent, since deck entries can span the primary affinity
   // plus a splash (see getSplashAffinity).
   const index = useMemo(() => getUniversalCardIndex(), []);
+  const printings = useMemo(() => groupPrintings(index.values()), [index]);
   const splashAffinity = useMemo(() => getSplashAffinity(deck, index), [deck, index]);
   // Cards can go in before a Lord is picked, and a Lord can be picked (or
   // changed) at any point — as long as it matches an affinity in the deck.
   const spellAffinities = useMemo(() => deckSpellAffinities(deck, index), [deck, index]);
   const allowedSpells = useMemo(() => getAllowedSpellAffinities(deck, index), [deck, index]);
   const allowedLords = useMemo(() => getAllowedLordAffinities(deck, index), [deck, index]);
+  const lord = lordByName(deck.nexusLordName) ?? null;
 
   // Copies in the deck and sideboard together — the copy limit covers both.
   const copyCounts = useMemo(() => {
@@ -85,66 +137,86 @@ export function DeckBuilder() {
 
   const flash = (text: string) => {
     setMessage(text);
-    window.setTimeout(() => setMessage((m) => (m === text ? null : m)), 2500);
+    window.clearTimeout(messageTimer.current);
+    messageTimer.current = window.setTimeout(() => setMessage(null), 4200);
   };
 
+  // ---- Changing the deck ----
+  const change = useCallback((fn: (d: Deck) => Deck) => {
+    setWork((w) => {
+      const next = fn(w.deck);
+      return next === w.deck ? w : { deck: next, past: [...w.past.slice(1 - UNDO_LIMIT), w.deck], future: [] };
+    });
+  }, []);
+  const undo = () =>
+    setWork((w) => {
+      const to = w.past.at(-1);
+      return to ? { deck: { ...to, name: w.deck.name }, past: w.past.slice(0, -1), future: [w.deck, ...w.future] } : w;
+    });
+  const redo = () =>
+    setWork((w) => {
+      const [to, ...rest] = w.future;
+      return to ? { deck: { ...to, name: w.deck.name }, past: [...w.past, w.deck], future: rest } : w;
+    });
+  const renameDeck = (name: string) => setWork((w) => ({ ...w, deck: { ...w.deck, name } }));
+
+  // The copy cap covers every art of the card, deck and sideboard together.
+  const atCap = (d: Deck, tmpl: CardTemplate) => {
+    if (isBasicLeyline(tmpl)) return false;
+    const printed = printedKey(tmpl);
+    const owned = allEntries(d).reduce((n, e) => {
+      const card = index.get(e.key);
+      return card && printedKey(card) === printed ? n + e.count : n;
+    }, 0);
+    return owned >= MAX_COPIES;
+  };
+  const sideFull = (d: Deck) => countOf(sideboardOf(d)) >= SIDEBOARD_MAX;
+
   /** Adds one copy to the main deck or the sideboard. */
-  const addCard = (tmpl: CardTemplate, part: DeckPart = 'main') => {
-    const key = cardKey(tmpl);
-    if (part === 'side' && countOf(sideboardOf(deck)) >= SIDEBOARD_MAX) {
+  const addCard = (tmpl: CardTemplate, to: DeckPart) => {
+    if (atCap(deck, tmpl)) {
+      flash(`${MAX_COPIES} copies of ${tmpl.name} are already in this deck and its sideboard.`);
+      return;
+    }
+    if (to === 'side' && sideFull(deck)) {
       flash(`The sideboard is full (${SIDEBOARD_MAX} cards).`);
       return;
     }
-    // The copy cap covers every art of the card, deck and sideboard together.
-    const atCap = (d: Deck) => {
-      if (isBasicLeyline(tmpl)) return false;
-      const printed = printedKey(tmpl);
-      const owned = allEntries(d).reduce((n, e) => {
-        const card = index.get(e.key);
-        return card && printedKey(card) === printed ? n + e.count : n;
-      }, 0);
-      return owned >= MAX_COPIES;
-    };
-    // The add sound, only for a copy that will actually go in — checked
-    // against the deck as rendered, since a sound can't go inside setDeck's
-    // updater (which may run twice).
-    if (!atCap(deck)) playSfx(SFX.deckAdd);
-    setDeck((d) => {
-      if (atCap(d)) return d;
-      if (part === 'side' && countOf(sideboardOf(d)) >= SIDEBOARD_MAX) return d;
-      return withList(d, part, bump(listOf(d, part), key, 1));
-    });
+    // Only for a copy that will actually go in — checked against the deck as
+    // rendered, since a sound can't go inside a state updater (which may run
+    // twice).
+    playSfx(SFX.deckAdd);
+    change((d) => (atCap(d, tmpl) || (to === 'side' && sideFull(d)) ? d : withList(d, to, bump(listOf(d, to), cardKey(tmpl), 1))));
   };
 
-  /** Takes one copy out of `part` — or, given none, out of the main deck if it's there, else the sideboard. */
-  const removeCard = (key: string, part?: DeckPart) => {
-    // The add sound again, for a copy that's actually there to take out.
-    const fromNow = part ?? (listOf(deck, 'main').some((e) => e.key === key) ? 'main' : 'side');
-    if (listOf(deck, fromNow).some((e) => e.key === key && e.count > 0)) playSfx(SFX.deckAdd);
-    setDeck((d) => {
-      const from = part ?? (listOf(d, 'main').some((e) => e.key === key) ? 'main' : 'side');
-      return withList(d, from, bump(listOf(d, from), key, -1));
-    });
+  /** Takes one copy out of a list. */
+  const removeCard = (key: string, from: DeckPart) => {
+    if (!listOf(deck, from).some((e) => e.key === key)) return;
+    playSfx(SFX.deckAdd);
+    change((d) => (listOf(d, from).some((e) => e.key === key) ? withList(d, from, bump(listOf(d, from), key, -1)) : d));
   };
 
   /** Moves one copy between the main deck and the sideboard. */
   const moveCard = (key: string, from: DeckPart) => {
     const to = OTHER_PART[from];
-    if (to === 'side' && countOf(sideboardOf(deck)) >= SIDEBOARD_MAX) {
+    if (to === 'side' && sideFull(deck)) {
       flash(`The sideboard is full (${SIDEBOARD_MAX} cards).`);
       return;
     }
-    setDeck((d) => {
+    if (listOf(deck, from).some((e) => e.key === key)) playSfx(SFX.deckAdd);
+    change((d) => {
       if (!listOf(d, from).some((e) => e.key === key)) return d;
-      if (to === 'side' && countOf(sideboardOf(d)) >= SIDEBOARD_MAX) return d;
+      if (to === 'side' && sideFull(d)) return d;
       const taken = withList(d, from, bump(listOf(d, from), key, -1));
       return withList(taken, to, bump(listOf(taken, to), key, 1));
     });
   };
 
-  const addCardByKey = (key: string, part: DeckPart) => {
-    const tmpl = index.get(key);
-    if (tmpl) addCard(tmpl, part);
+  /** A card picked in the browser. One printed in several arts asks which first. */
+  const pickCard = (tmpl: CardTemplate, to: DeckPart) => {
+    const printed = printedKey(tmpl);
+    if ((printings.get(printed)?.length ?? 0) > 1) setLayer({ kind: 'arts', printed, part: to });
+    else addCard(tmpl, to);
   };
 
   const setNexusLord = (tmpl: CardTemplate) => {
@@ -155,227 +227,330 @@ export function DeckBuilder() {
       return;
     }
     // Choosing a Lord sounds its affinity's Ascend (the forest for Primal,
-    // the surge for Chaos — see ASCEND_AMBIENCE); affinities without one
-    // yet stay quiet, and pick theirs up when it's added there.
-    const ascend = ascendAmbienceFor(newAffinity);
-    if (ascend) playSfx(ascend);
+    // the surge for Chaos, and so on — see ASCEND_AMBIENCE); affinities without one
+    // yet get the setup screen's select thump, and pick theirs up when it's added there.
+    playSfx(ascendAmbienceFor(newAffinity) ?? SFX.deckSelect);
     // The deck's cards stay: the Lord's affinity is one they already use,
     // and the other one (if any) becomes the splash.
-    setDeck((d) => ({ ...d, nexusLordName: tmpl.name, affinity: newAffinity }));
+    change((d) => ({ ...d, nexusLordName: tmpl.name, affinity: newAffinity }));
+    setFilters(NO_FILTERS);
     setCategory('creatures');
   };
 
   // Taking the Lord out takes its affinity with it: the deck's cards then
   // decide which Lords fit (getAllowedLordAffinities).
-  const clearLord = () => setDeck((d) => ({ ...d, nexusLordName: null, affinity: null }));
-  const renameDeck = (name: string) => setDeck((d) => ({ ...d, name }));
-
-  const startOver = () => {
-    if (allEntries(deck).length > 0 || deck.nexusLordName) {
-      if (!window.confirm('Start a new deck? Unsaved changes will be lost.')) return;
-    }
-    setDeck(emptyDeck());
+  const clearLord = () => change((d) => ({ ...d, nexusLordName: null, affinity: null }));
+  const browseLords = () => {
+    setFilters(NO_FILTERS);
     setCategory('nexusLords');
+    setShowDeck(false);
   };
 
-  const ownerId = user?.id ?? null;
+  // ---- Opening, saving, leaving ----
+  /** Puts another deck on the table. `unsaved`: one that exists nowhere yet (an uploaded file). */
+  const openDeck = (next: Deck, unsaved = false) => {
+    setWork({ deck: next, past: [], future: [] });
+    setClean(unsaved ? '' : JSON.stringify(next));
+    setCategory(next.nexusLordName ? 'all' : 'nexusLords');
+    setFilters(NO_FILTERS);
+    setPart('main');
+    setShowDeck(false);
+    setLayer(null);
+  };
 
-  const handleSave = () => {
-    saveDeck(deck, ownerId);
-    if (user) {
-      saveCloudDeck(user.id, deck)
-        .then(() => flash(`Saved "${deck.name}" (synced to your account).`))
-        .catch((err: unknown) => flash(err instanceof Error ? err.message : 'Saved locally, but the cloud save failed.'));
-    } else {
-      flash(`Saved "${deck.name}".`);
+  /** Does `run`, asking first if there are changes to lose. */
+  const unlessDirty = (run: () => void, text = 'Leave without saving your latest changes?') => {
+    if (dirty) setLayer({ kind: 'confirm', text, yes: 'Discard changes', run });
+    else run();
+  };
+  const exit = () => unlessDirty(onExit);
+  const startOver = () => unlessDirty(() => openDeck(emptyDeck()), 'Start a new deck and discard the current changes?');
+
+  /** Saves to this browser, and to the account when signed in. False if it didn't all go through. */
+  const save = async (): Promise<boolean> => {
+    const name = deck.name.trim();
+    if (!name) {
+      flash('Enter a deck name before saving.');
+      setShowDeck(true);
+      nameRef.current?.focus();
+      return false;
     }
-  };
-
-  const handleOpen = (loaded: Deck) => {
-    setDeck(loaded);
-    setCategory(loaded.affinity ? 'creatures' : 'nexusLords');
-    setOpenMenuOpen(false);
-  };
-
-  // Deleting a cloud deck also clears any same-named local copy — Save
-  // always writes both, so leaving the local copy behind would just make
-  // the just-deleted deck immediately reappear under "Not Synced Yet".
-  const handleDeleteCloud = (name: string) => {
-    if (!user) return;
-    if (!window.confirm(`Delete "${name}" from your account? This can't be undone.`)) return;
-    deleteCloudDeck(user.id, name)
-      .then(() => {
-        deleteDeck(name, ownerId);
-        setCloudDecks((prev) => prev.filter((d) => d.name !== name));
-        flash(`Deleted "${name}".`);
-      })
-      .catch((err: unknown) => flash(err instanceof Error ? err.message : 'Could not delete that deck.'));
-  };
-
-  const handleDeleteLocal = (name: string) => {
-    if (!window.confirm(`Delete "${name}"? This can't be undone.`)) return;
-    deleteDeck(name, ownerId);
-    flash(`Deleted "${name}".`);
-  };
-
-  const handleUploadFile = async (file: File) => {
+    const saved = { ...deck, name };
+    renameDeck(name);
+    setSaving(true);
     try {
-      const text = await file.text();
-      const loaded = parseDeckText(text);
-      setDeck(loaded);
-      setCategory(loaded.affinity ? 'creatures' : 'nexusLords');
+      saveDeck(saved, ownerId);
+      if (ownerId) await saveCloudDeck(ownerId, saved);
+    } catch (err) {
+      const why = err instanceof Error ? err.message : 'the save failed';
+      flash(ownerId ? `Saved in this browser, but not to your account: ${why}` : `Could not save: ${why}. Download a copy to keep this deck.`);
+      return false;
+    } finally {
+      setSaving(false);
+    }
+    setClean(JSON.stringify(saved));
+    shelf.refresh();
+    // The deck picked on the setup screen, if this is it, follows the new version.
+    const play = usePlayStore.getState();
+    if (play.custom?.ownerId === ownerId && play.custom.deck.name === name) {
+      if (!validation.valid) play.dropDeck();
+      else if (play.source === 'mine') play.chooseDeck(saved, ownerId);
+      else usePlayStore.setState({ custom: { deck: saved, ownerId } });
+    }
+    flash(
+      validation.valid
+        ? `Saved “${name}”${ownerId ? ' to your account' : ''}.`
+        : `Saved “${name}” as a draft${ownerId ? ' in your account' : ''}. Find it under Open Deck, then Drafts.`,
+    );
+    return true;
+  };
+  const saveAndUse = async () => {
+    if (!validation.valid || !(await save())) return;
+    usePlayStore.getState().chooseDeck({ ...deck, name: deck.name.trim() }, ownerId);
+    onExit();
+  };
+
+  const upload = async (file: File) => {
+    try {
+      const loaded = parseDeckText(await file.text());
+      unlessDirty(() => {
+        openDeck(loaded, true);
+        flash('Opened the file. Save to keep it.');
+      }, 'Open this file and discard the current changes?');
     } catch (err) {
       flash(err instanceof Error ? err.message : 'Could not read that file.');
     }
   };
+  const chooseFile = () => fileInputRef.current?.click();
 
-  const localDecks = openMenuOpen ? listSavedDecks(ownerId) : [];
-  // Once signed in, Save writes every deck to both places, so the common
-  // case is "local decks" and "cloud decks" being the same list — showing
-  // both would just be duplicates. Only surface local decks that predate
-  // this account (or this device hasn't synced yet) as a distinct section,
-  // so a regular signed-in user just sees one list: their decks.
-  const unsyncedLocalDecks = user ? localDecks.filter((d) => !cloudDecks.some((c) => c.name === d.name)) : localDecks;
-
-  // Reactive to `user` (not just fired once at click-time) — Supabase's
-  // session restore on page load is async, so `user` can still be null at
-  // the instant this panel is opened even though the admin/player really is
-  // signed in; without this dependency, the one-shot version left
-  // cloudDecks stuck at [] forever once that race was lost, since nothing
-  // ever retried when `user` populated moments later. Mirrors the same
-  // pattern App.tsx's SetupScreen and OnlineSetup.tsx already use.
-  useEffect(() => {
-    if (!openMenuOpen || !user) {
-      if (!user) setCloudDecks([]);
-      return;
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (layer || !(e.ctrlKey || e.metaKey)) return;
+    const key = e.key.toLowerCase();
+    if (key === 's') {
+      e.preventDefault();
+      if (!saving) void save();
+    } else if (key === 'z' && !(e.target instanceof HTMLInputElement)) {
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
     }
-    let cancelled = false;
-    setCloudDecksLoading(true);
-    listCloudDecks(user.id)
-      .then((decks) => {
-        if (!cancelled) setCloudDecks(decks);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) flash(err instanceof Error ? err.message : 'Could not load cloud decks.');
-      })
-      .finally(() => {
-        if (!cancelled) setCloudDecksLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [openMenuOpen, user]);
+  };
 
-  const toggleOpenMenu = () => setOpenMenuOpen((v) => !v);
+  const inspected = layer?.kind === 'card' ? index.get(layer.key) : undefined;
+  const inspectedLord = inspected?.type === 'NexusLord' ? lordByName(inspected.name) : undefined;
+  const inspect = (tmpl: CardTemplate) => setLayer({ kind: 'card', key: cardKey(tmpl) });
+  const closeLayer = () => setLayer(null);
+  const canDownload = !!deck.nexusLordName || allEntries(deck).length > 0;
 
   return (
-    <div className="deck-builder">
-      <div className="deck-topbar">
-        <input className="deck-search" placeholder="Search cards…" value={search} onChange={(e) => setSearch(e.target.value)} />
-      </div>
+    <div className={`pl pl-building${moving ? '' : ' pl-calm'}`} onKeyDown={onKeyDown} onClickCapture={clickSoundFor}>
+      <Symbols />
+      <div id="pl-content">
+        <div id="pl-ed">
+          <header className="ed-bar">
+            <div className="ed-brand">
+              <img src="/play/crest.svg" alt="" />
+              <h2>Deck Builder</h2>
+            </div>
+            <div className="ed-tools" onPointerOver={hoverSoundFor}>
+              <Tool icon="open" label="Open Deck" onClick={() => setLayer({ kind: 'shelf' })} />
+              <Tool icon="upload" label="Upload" className="ed-filetool" onClick={chooseFile} />
+              <Tool icon="download" label="Download" className="ed-filetool" disabled={!canDownload} onClick={() => downloadDeck(deck)} />
+              <Tool icon="more" label="Deck options" className="ed-more" onClick={() => setLayer({ kind: 'options' })} />
+              <Tool icon={muted ? 'sound-off' : 'sound-on'} label={muted ? 'Sound (off)' : 'Sound'} className="ed-sound" onClick={() => setLayer({ kind: 'settings' })} />
+              <Tool icon="save" label={saving ? 'Saving…' : 'Save'} className="pl-primary" disabled={saving} onClick={() => void save()} />
+              <Tool icon="close" label="Back to Play" className="ed-exit" onClick={exit} />
+            </div>
+          </header>
 
-      <div className="deck-menubar">
-        <div className="deck-menubar-left">{message && <span className="deck-flash">{message}</span>}</div>
-        <div className="deck-menubar-actions">
-          <div className="deck-open-wrap">
-            <button onClick={toggleOpenMenu}>Open Deck</button>
-            {openMenuOpen && (
-              <div className="deck-open-panel">
-                {user ? (
-                  <>
-                    {cloudDecksLoading ? (
-                      <div className="deck-open-empty">Loading…</div>
-                    ) : cloudDecks.length === 0 ? (
-                      <div className="deck-open-empty">No saved decks yet.</div>
-                    ) : (
-                      cloudDecks.map((d) => (
-                        <div className="deck-open-item" key={`cloud-${d.name}`}>
-                          <button className="deck-open-item-name" onClick={() => handleOpen(d)}>
-                            {d.name} <span className="deck-open-item-affinity">{d.affinity ?? '—'}</span>
-                          </button>
-                          <button className="deck-open-item-delete" title={`Delete "${d.name}"`} onClick={() => handleDeleteCloud(d.name)}>
-                            ×
-                          </button>
-                        </div>
-                      ))
-                    )}
-                    {unsyncedLocalDecks.length > 0 && (
-                      <>
-                        <div className="deck-open-section-label">Not Synced Yet (this device only)</div>
-                        {unsyncedLocalDecks.map((d) => (
-                          <div className="deck-open-item" key={`local-${d.name}`}>
-                            <button className="deck-open-item-name" onClick={() => handleOpen(d)}>
-                              {d.name} <span className="deck-open-item-affinity">{d.affinity ?? '—'}</span>
-                            </button>
-                            <button className="deck-open-item-delete" title={`Delete "${d.name}"`} onClick={() => handleDeleteLocal(d.name)}>
-                              ×
-                            </button>
-                          </div>
-                        ))}
-                      </>
-                    )}
-                  </>
-                ) : unsyncedLocalDecks.length === 0 ? (
-                  <div className="deck-open-empty">No saved decks yet.</div>
-                ) : (
-                  unsyncedLocalDecks.map((d) => (
-                    <div className="deck-open-item" key={`local-${d.name}`}>
-                      <button className="deck-open-item-name" onClick={() => handleOpen(d)}>
-                        {d.name} <span className="deck-open-item-affinity">{d.affinity ?? '—'}</span>
-                      </button>
-                      <button className="deck-open-item-delete" title={`Delete "${d.name}"`} onClick={() => handleDeleteLocal(d.name)}>
-                        ×
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
+          <div className={`ed-main${showDeck ? ' ed-deck-mode' : ''}`}>
+            <DeckCardBrowser
+              category={category}
+              onCategoryChange={setCategory}
+              filters={filters}
+              onFiltersChange={setFilters}
+              allowedSpells={allowedSpells}
+              allowedLords={allowedLords}
+              spellAffinities={spellAffinities}
+              lordAffinity={deck.affinity}
+              splashAffinity={splashAffinity}
+              lordName={deck.nexusLordName}
+              copyCounts={copyCounts}
+              part={part}
+              onPartChange={setPart}
+              onPick={pickCard}
+              onPickLord={setNexusLord}
+              onInspect={inspect}
+            />
+            <DeckList
+              deck={deck}
+              lord={lord}
+              splashAffinity={splashAffinity}
+              validation={validation}
+              index={index}
+              part={part}
+              nameRef={nameRef}
+              onPartChange={setPart}
+              onRenameDeck={renameDeck}
+              onAdd={(key, to) => {
+                const tmpl = index.get(key);
+                if (tmpl) addCard(tmpl, to);
+              }}
+              onRemove={removeCard}
+              onMove={moveCard}
+              onInspect={inspect}
+              onChangeLord={browseLords}
+              onClearLord={clearLord}
+              canUndo={work.past.length > 0}
+              canRedo={work.future.length > 0}
+              onUndo={undo}
+              onRedo={redo}
+              onStartOver={startOver}
+              saving={saving}
+              onSaveAndUse={() => void saveAndUse()}
+            />
           </div>
-          <button onClick={() => fileInputRef.current?.click()}>Upload</button>
+
+          <button type="button" className="ed-mobile" onClick={() => setShowDeck((v) => !v)}>
+            <Icon name={showDeck ? 'stack' : 'list'} />
+            {showDeck ? 'Browse cards' : `View deck · ${validation.totalCount}/${DECK_TARGET} · ${validation.sideboardCount}/${SIDEBOARD_MAX}`}
+          </button>
+
           <input
             ref={fileInputRef}
             type="file"
             accept=".txt,text/plain"
-            style={{ display: 'none' }}
+            hidden
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) void handleUploadFile(file);
+              if (file) void upload(file);
               e.target.value = '';
             }}
           />
-          <button onClick={() => downloadDeck(deck)}>Download</button>
-          <button onClick={handleSave}>Save</button>
-          <button onClick={startOver}>Start Over</button>
+          {message && (
+            <div className="ed-note" role="status">
+              {message}
+            </div>
+          )}
+
+          {layer?.kind === 'shelf' && (
+            <DeckShelf
+              shelf={shelf}
+              onOpen={(d) => unlessDirty(() => openDeck(d), 'Open another deck and discard the current changes?')}
+              onDeleted={(d) => {
+                const { custom, dropDeck } = usePlayStore.getState();
+                if (custom?.ownerId === ownerId && custom.deck.name === d.name) dropDeck();
+                // Gone from the shelf but still on the table: it's unsaved now.
+                if (d.name === deck.name) setClean('');
+              }}
+              onClose={closeLayer}
+            />
+          )}
+          {layer?.kind === 'options' && (
+            <DeckLayer kind="options" title="Deck options" onClose={closeLayer}>
+              <button
+                type="button"
+                className="pl-outline"
+                onClick={() => {
+                  closeLayer();
+                  chooseFile();
+                }}
+              >
+                <Icon name="upload" />
+                Upload
+              </button>
+              <button
+                type="button"
+                className="pl-outline"
+                disabled={!canDownload}
+                onClick={() => {
+                  closeLayer();
+                  downloadDeck(deck);
+                }}
+              >
+                <Icon name="download" />
+                Download
+              </button>
+              <button type="button" className="pl-outline" onClick={() => setLayer({ kind: 'settings' })}>
+                <Icon name={muted ? 'sound-off' : 'sound-on'} />
+                Sound
+              </button>
+              <button type="button" className="pl-outline" onClick={startOver}>
+                <Icon name="turn" />
+                Start Over
+              </button>
+            </DeckLayer>
+          )}
+          {layer?.kind === 'settings' && <SettingsDialog onClose={closeLayer} />}
+          {layer?.kind === 'confirm' && (
+            <DeckLayer kind="confirm" title="Unsaved changes" onClose={closeLayer}>
+              <p>{layer.text}</p>
+              <div className="ed-actions">
+                <button type="button" className="pl-outline" onClick={closeLayer}>
+                  Keep editing
+                </button>
+                <button
+                  type="button"
+                  className="pl-primary"
+                  onClick={() => {
+                    closeLayer();
+                    layer.run();
+                  }}
+                >
+                  {layer.yes}
+                </button>
+              </div>
+            </DeckLayer>
+          )}
+          {layer?.kind === 'arts' && (
+            <ArtPicker
+              arts={printings.get(layer.printed) ?? []}
+              part={layer.part}
+              counts={listOf(deck, layer.part)}
+              canAdd={(art) => !atCap(deck, art) && !(layer.part === 'side' && sideFull(deck))}
+              onAdd={addCard}
+              onRemove={removeCard}
+              onClose={closeLayer}
+            />
+          )}
+          {inspectedLord && (
+            <LordInspector
+              lord={inspectedLord}
+              onClose={closeLayer}
+              onChoose={
+                inspectedLord.fullName === deck.nexusLordName
+                  ? undefined
+                  : () => {
+                      closeLayer();
+                      setNexusLord(inspectedLord.card);
+                    }
+              }
+            />
+          )}
+          {inspected && !inspectedLord && (
+            <CardDetail
+              tmpl={inspected}
+              counts={{
+                main: listOf(deck, 'main').find((e) => e.key === cardKey(inspected))?.count ?? 0,
+                side: listOf(deck, 'side').find((e) => e.key === cardKey(inspected))?.count ?? 0,
+              }}
+              canAdd={{ main: !atCap(deck, inspected), side: !atCap(deck, inspected) && !sideFull(deck) }}
+              onAdd={addCard}
+              onRemove={removeCard}
+              onClose={closeLayer}
+            />
+          )}
         </div>
       </div>
-
-      <div className="deck-main">
-        <DeckCardBrowser
-          affinity={deck.affinity}
-          splashAffinity={splashAffinity}
-          spellAffinities={spellAffinities}
-          allowedSpells={allowedSpells}
-          allowedLords={allowedLords}
-          category={category}
-          onCategoryChange={setCategory}
-          search={search}
-          copyCounts={copyCounts}
-          onAddCard={addCard}
-          onRemoveCard={removeCard}
-          onSetNexusLord={setNexusLord}
-        />
-        <DeckList
-          deck={deck}
-          validation={validation}
-          index={index}
-          onRenameDeck={renameDeck}
-          onAdd={addCardByKey}
-          onRemove={removeCard}
-          onMove={moveCard}
-          onClearLord={clearLord}
-        />
-      </div>
     </div>
+  );
+}
+
+function Tool({ icon, label, className, disabled, onClick }: { icon: IconName; label: string; className?: string; disabled?: boolean; onClick: () => void }): ReactNode {
+  return (
+    <button type="button" className={className} title={label} aria-label={label} disabled={disabled} onClick={onClick}>
+      <Icon name={icon} />
+      <span>{label}</span>
+    </button>
   );
 }

@@ -324,7 +324,7 @@ const SPARK_COUNT = 42;
  * touch over the board's music (GAME_VOLUME * 0.45 for a track ~1.7x as
  * loud), so the win lands.
  */
-function VictoryMusic() {
+export function VictoryMusic() {
   useMusic(MUSIC.victory, GAME_VOLUME * 0.85, { fromStart: true, solo: true });
   useEffect(() => holdMusic(), []);
   return null;

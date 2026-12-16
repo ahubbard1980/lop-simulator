@@ -39,7 +39,7 @@ const EPOCH_POLL_MS = 15_000;
 const RESYNC_MIN_GAP_MS = 15_000;
 const PERSISTENT_WINDOW_MS = 60_000;
 
-// Shared by both the create/join flow (OnlineSetup.tsx) and a page-refresh
+// Shared by both the create/join flow (play/useOnlineRoom.ts) and a page-refresh
 // rejoin (App.tsx reading ?room=CODE) — one place owns "watch this room
 // until a match is ready, then keep this client in step with it," so both
 // callers get the same behaviour.

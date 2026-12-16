@@ -4,6 +4,7 @@ import { useUIStore } from "../engine/uiStore";
 import { useMultiplayerStore } from "../net/multiplayerStore";
 import type { CardInstance, PlayerId } from "../engine/types";
 import { SFX, playSfx, preloadSfx } from "../audio/sfx";
+import { useTutorialStore } from "../tutorial/tutorialStore";
 import { prefersReducedMotion } from "./landFlight";
 
 // Start-of-turn triggers (engine/turnTriggers.ts), at the middle left of
@@ -42,6 +43,7 @@ export function TurnTriggers() {
   const dispatch = useGameStore((s) => s.dispatch);
   const viewer = useUIStore((s) => s.activeViewer);
   const mySeat = useMultiplayerStore((s) => s.mySeat);
+  const tutorial = useTutorialStore((s) => s.active);
   const turn = useGameStore((s) => s.state?.turn ?? 0);
   useEffect(() => preloadSfx(SFX.cardLand), []);
 
@@ -93,8 +95,10 @@ export function TurnTriggers() {
   const resolver = queue[0].player;
   const now = queue.filter((t) => t.player === resolver && cards[t.cardId]);
   const waiting = queue.filter((t) => t.player !== resolver).length;
-  // Online, only the resolving player clicks theirs off; at one screen, whoever's there.
-  const canResolve = mySeat === null || viewer === resolver;
+  // Online, only the resolving player clicks theirs off; at one screen, whoever's
+  // there (but in the tutorial Khaz resolves their own).
+  const canResolve =
+    (mySeat === null && !tutorial) || viewer === resolver;
   const name = (p: PlayerId) =>
     p === viewer ? "You" : (players?.[p]?.name ?? "Opponent");
   const other = resolver === "p1" ? "p2" : "p1";
