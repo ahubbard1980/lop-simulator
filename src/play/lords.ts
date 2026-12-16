@@ -57,7 +57,7 @@ const LOOKS: Record<string, LordLook> = {
   },
   maerion: {
     focal: 50, nameSize: 4.88, crop: [305.27, 8.97, 17.52],
-    summary: 'Stop attackers before they strike. Make every enemy spell cost more until it’s time to pass judgment.',
+    summary: 'Turn attackers away before they strike. Cast divine spells for less until it’s time to pass judgment.',
   },
   valthorian: {
     wide: true, focal: 67, nameSize: 3.96, crop: [351.51, 32.13, 17.24],
