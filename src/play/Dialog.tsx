@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from './Symbols';
 
 interface DialogProps {
@@ -11,6 +11,7 @@ interface DialogProps {
   /** Off for a window that draws its own header with a close button. */
   closeButton?: boolean;
   id?: string;
+  style?: CSSProperties;
 }
 
 /**
@@ -18,7 +19,7 @@ interface DialogProps {
  * <dialog>: it keeps the keyboard inside, closes on Escape or a click outside,
  * and hands focus back to whatever opened it. Mounted means open.
  */
-export function Dialog({ className, labelledBy, onClose, children, closeButton = true, id }: DialogProps) {
+export function Dialog({ className, labelledBy, onClose, children, closeButton = true, id, style }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const close = useRef(onClose);
   useEffect(() => {
@@ -38,6 +39,7 @@ export function Dialog({ className, labelledBy, onClose, children, closeButton =
       ref={ref}
       id={id}
       className={className}
+      style={style}
       aria-labelledby={labelledBy}
       onCancel={(e) => {
         e.preventDefault();

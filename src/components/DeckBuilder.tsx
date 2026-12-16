@@ -25,6 +25,7 @@ import { LordInspector } from '../play/LordInspector';
 import { lordByName } from '../play/lords';
 import { usePlayStore } from '../play/playStore';
 import { SettingsDialog } from '../play/SettingsDialog';
+import { SoundMenu } from '../play/SoundMenu';
 import { Icon, Symbols, type IconName } from '../play/Symbols';
 import { useMotion } from '../play/useMedia';
 import { useMyDecks } from '../play/useMyDecks';
@@ -357,7 +358,7 @@ export function DeckBuilder({ initial, onExit }: DeckBuilderProps) {
               <Tool icon="upload" label="Upload" className="ed-filetool" onClick={chooseFile} />
               <Tool icon="download" label="Download" className="ed-filetool" disabled={!canDownload} onClick={() => downloadDeck(deck)} />
               <Tool icon="more" label="Deck options" className="ed-more" onClick={() => setLayer({ kind: 'options' })} />
-              <Tool icon={muted ? 'sound-off' : 'sound-on'} label={muted ? 'Sound (off)' : 'Sound'} className="ed-sound" onClick={() => setLayer({ kind: 'settings' })} />
+              <SoundMenu className="ed-sound" />
               <Tool icon="save" label={saving ? 'Saving…' : 'Save'} className="pl-primary" disabled={saving} onClick={() => void save()} />
               <Tool icon="close" label="Back to Play" className="ed-exit" onClick={exit} />
             </div>

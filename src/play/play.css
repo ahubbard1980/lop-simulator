@@ -3905,9 +3905,43 @@ button.ed-add > *,
     display: none;
   }
 }
-/* The sound button is icon only; on a phone it's in Deck options. */
-.ed-bar .ed-sound span {
-  display: none;
+/* The speaker in either header, and the menu that hangs from it. */
+.pl .pl-soundbtn {
+  width: auto;
+  padding-inline: 5px;
+  gap: 5px;
+}
+.pl .pl-soundbtn .pl-caret {
+  width: 9px;
+  height: 9px;
+  stroke-width: 3;
+  transform: rotate(-90deg);
+}
+.pl .pl-soundbtn[aria-expanded='true'] .pl-caret {
+  transform: rotate(90deg);
+}
+.pl dialog.pl-soundmenu {
+  width: min(328px,calc(100vw - 24px));
+  max-width: none;
+  margin: 0;
+  left: auto;
+  bottom: auto;
+  padding: 20px 22px 22px;
+}
+.pl dialog.pl-soundmenu::backdrop {
+  background: none;
+  backdrop-filter: none;
+}
+.pl-soundmenu h2 {
+  margin: 0 0 14px;
+  color: var(--pl-cream);
+  font: 600 24px/1.2 var(--pl-serif);
+}
+/* On a phone the menu is the width of the screen, and the deck builder's is in Deck options. */
+@media (max-width: 520px) {
+  .pl dialog.pl-soundmenu {
+    right: 12px !important;
+  }
 }
 @media (max-width: 760px) {
   .ed-bar .ed-tools .ed-sound {

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type TouchEvent } from 'react';
 import { MUSIC, useMusic } from '../audio/music';
 import { useCardHoverSound } from '../audio/useCardHoverSound';
-import { useSoundSettings } from '../audio/settings';
 import { SFX, clickSoundFor, hoverSoundFor, preloadSfx } from '../audio/sfx';
 import { getUniversalCardIndex } from '../deck/cardPool';
 import { expandDeckToTemplates } from '../deck/instantiate';
@@ -26,6 +25,7 @@ import { MatchSetup } from './MatchSetup';
 import { MyDecksDialog } from './MyDecksDialog';
 import { usePlayStore } from './playStore';
 import { SettingsDialog } from './SettingsDialog';
+import { SoundMenu } from './SoundMenu';
 import { Icon, Sigil, Symbols } from './Symbols';
 import { PHONE, useMedia, useMotion } from './useMedia';
 import { freeDeckName, useMyDecks } from './useMyDecks';
@@ -58,8 +58,6 @@ export function PlayScreen({ onOpenDeckBuilder, onOpenCardEditor }: PlayScreenPr
   const { lordSlug, mode, source, custom, playerName, selectLord, setSource, setMode, chooseDeck, dropDeck } = usePlayStore();
   const user = useAuthStore((s) => s.user);
   const authInitialized = useAuthStore((s) => s.initialized);
-  const muted = useSoundSettings((s) => s.muted);
-  const setMuted = useSoundSettings((s) => s.setMuted);
   const moving = useMotion();
   const phone = useMedia(PHONE);
   const [open, setOpen] = useState<OpenWindow | null>(null);
@@ -256,14 +254,7 @@ export function PlayScreen({ onOpenDeckBuilder, onOpenCardEditor }: PlayScreenPr
             )}
           </nav>
           <div className="pl-tools" onPointerOver={hoverSoundFor}>
-            <button
-              type="button"
-              aria-label={muted ? 'Turn sound on' : 'Mute sound'}
-              title={muted ? 'Turn sound on' : 'Mute sound'}
-              onClick={() => setMuted(!muted)}
-            >
-              <Icon name={muted ? 'sound-off' : 'sound-on'} />
-            </button>
+            <SoundMenu />
             <button type="button" aria-label="Game settings" title="Game settings" onClick={() => setOpen('settings')}>
               <Icon name="gear" />
             </button>
