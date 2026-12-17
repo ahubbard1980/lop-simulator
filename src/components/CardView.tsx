@@ -126,7 +126,7 @@ function useRetryingSrc(url: string | undefined): { src: string | undefined; onE
 }
 
 /** Change the number with the picture: browsers keep the old one for a while otherwise (vercel.json). */
-const CARD_BACK = '/cards/card-back.webp?v=4';
+const CARD_BACK = '/cards/card-back.webp?v=5';
 
 export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardView(
   { card, size = 'md', scale = 1, faceDown, style, className, onClick, onContextMenu, showCounters = true, dimmed, flipped180, forceUpright, arrowButton, onArrowPointerDown, ...rest },
