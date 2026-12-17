@@ -59,6 +59,8 @@ export function DraggableCard({ card, size, scale, faceDown, style, className, o
   const isArrowFollowTarget = useUIStore(
     (s) => !!s.arrowDraft?.following && s.hoveredCardId === card.id && s.arrowDraft.fromCardId !== card.id,
   );
+  // An ability is being aimed, and this card is part of it (AbilityPrompt.tsx).
+  const mark = useUIStore((s) => s.marks?.[card.id]);
   const dispatch = useGameStore((s) => s.dispatch);
 
   const setRefs = (node: HTMLDivElement | null) => {
@@ -110,7 +112,8 @@ export function DraggableCard({ card, size, scale, faceDown, style, className, o
       showCounters={showCounters}
       onClick={onClick}
       onContextMenu={handleContextMenu}
-      className={`${className ?? ''}${isDragging ? ' is-dragging' : ''}${isOver ? ' is-drop-target' : ''}${isSelected ? ' card-selected' : ''}${isArrowFollowTarget ? ' arrow-follow-target' : ''}`}
+      className={`${className ?? ''}${isDragging ? ' is-dragging' : ''}${isOver ? ' is-drop-target' : ''}${isSelected ? ' card-selected' : ''}${isArrowFollowTarget ? ' arrow-follow-target' : ''}${mark ? ` is-mark-${mark.role}` : ''}`}
+      mark={mark}
       style={{ ...style, ...dragStyle }}
       arrowButton={arrowButton}
       onArrowPointerDown={handleArrowPointerDown}

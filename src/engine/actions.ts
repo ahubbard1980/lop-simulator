@@ -50,6 +50,21 @@ export type Action = BaseAction &
     /** A start-of-turn trigger has been dealt with: click it off the queue.
      * `turn`: the turn it was shown in — a late click lands on nothing. */
     | { type: 'RESOLVE_TRIGGER'; cardId: string; turn?: number }
+    // Nexus Lord abilities (engine/pending.ts). Use one of your Lord's, with
+    // what you chose for it.
+    | { type: 'LORD_ABILITY'; cardId: string; ability: string; picks?: string[][] }
+    /** The other player's answer to one: let it resolve (`letAll`: and the
+     * rest of this turn's), start a response, or it was countered. */
+    | { type: 'ANSWER_ABILITY'; item: string; answer: 'ok' | 'respond' | 'countered'; letAll?: boolean }
+    /** Take your own back before it's answered, cost and all. */
+    | { type: 'TAKE_BACK'; item: string }
+    /** Make the choice a pending ability is waiting for. `option`: the button
+     * pressed, when it's a question (0 always declines). */
+    | { type: 'CHOOSE'; item: string; picks?: string[][]; option?: number }
+    /** Learn N: look at the top N cards, and put any of them on the bottom. */
+    | { type: 'LEARN'; count: number }
+    /** Siphon N Focus from the other player. */
+    | { type: 'SIPHON'; count: number }
     | { type: 'SETUP_GAME'; mode: 'goldfish' | 'hotseat'; seed: number }
     | { type: 'READY_ALL' }
     // No targetPlayer — Initiative (and the Action that resets with it)

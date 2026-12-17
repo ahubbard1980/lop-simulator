@@ -50,6 +50,8 @@ export function TurnTriggers() {
   // Hold a new turn's triggers until it has settled. Ones already waiting
   // when you arrive (a reload, catching up online) show at once.
   const pending = !!queue?.length;
+  // One of them is asking something: the rest wait out of the way.
+  const asking = useGameStore((s) => !!s.state?.pending?.length);
   const [heldTurn, setHeldTurn] = useState<number | null>(null);
   const seen = useRef<{ turn: number; pending: boolean } | null>(null);
   useLayoutEffect(() => {
@@ -106,7 +108,7 @@ export function TurnTriggers() {
   return (
     <div
       ref={rootRef}
-      className={`turn-triggers${canResolve ? "" : " is-watching"}`}
+      className={`turn-triggers${canResolve ? "" : " is-watching"}${asking ? " is-aside" : ""}`}
       style={left !== null ? { left } : undefined}
       role="region"
       aria-label="Start-of-turn triggers"

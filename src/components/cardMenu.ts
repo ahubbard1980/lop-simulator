@@ -5,6 +5,8 @@ import { useUIStore } from '../engine/uiStore';
 import { useGameStore } from '../engine/store';
 import { tokenAction, tokenOptionsFor, tokenPositions } from '../engine/cardEffects';
 import { liveRevealIds } from '../engine/reducer';
+import { lordDef } from '../engine/pending';
+import { isSeated } from '../engine/leylineStep';
 import { countersOfCard } from '../engine/counterKinds';
 
 const OTHER_PLAYER: Record<PlayerId, PlayerId> = { p1: 'p2', p2: 'p1' };
@@ -166,14 +168,39 @@ export function buildNexusLordMenuItems(card: CardInstance, viewer: PlayerId, di
     .filter((a) => a.fromCardId === card.id || a.toCardId === card.id)
     .map((a) => a.id);
 
+  const state = useGameStore.getState().state;
+  const known = card.owner === viewer && !state?.scripted && !!lordDef(card);
+  const enemy = OTHER_PLAYER[card.owner];
   const tokens = tokenItems(card, viewer, dispatch);
   const items: ContextMenuItem[] = [
     ...tokens,
+    // Ascending with everything that comes with it (pending.ts), when the game
+    // knows this Lord; turning the card alone is the fallback either way.
+    ...(known && !card.isFlipped
+      ? [
+          {
+            separatorBefore: tokens.length > 0,
+            label: 'Ascend',
+            onClick: () => dispatch({ ...base, type: 'LORD_ABILITY' as const, cardId: card.id, ability: 'front.ascend' }),
+          },
+        ]
+      : []),
     {
-      separatorBefore: tokens.length > 0,
-      label: card.isFlipped ? 'Return to unascended side' : 'Ascend',
+      separatorBefore: tokens.length > 0 && (!known || card.isFlipped),
+      label: card.isFlipped ? 'Return to unascended side' : known ? 'Just turn the card over' : 'Ascend',
       onClick: () => dispatch({ ...base, type: 'FLIP_CARD', cardId: card.id, isFlipped: !card.isFlipped }),
     },
+    ...(card.owner === viewer && state && !state.scripted && isSeated(state, enemy)
+      ? [
+          {
+            label: 'Siphon…',
+            onClick: () => {
+              const n = parseInt(window.prompt('Siphon how much Focus?', '1') ?? '', 10);
+              if (n > 0) dispatch({ ...base, type: 'SIPHON' as const, count: n });
+            },
+          },
+        ]
+      : []),
     {
       // The Lord's own counters lead (its text's: Drazhul's Cinder, Ragnar's
       // Fury…), then Ascension, which Lords track their progress toward

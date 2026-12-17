@@ -82,6 +82,29 @@ export interface CardInstance {
   /** The turn it came into play (or changed sides), while it's on the field:
    * a creature without Rush is Bound that turn (engine/options.ts). */
   arrivedTurn?: number;
+  /** Damage marked on it this turn by an ability the game resolved (effects.ts). */
+  damage?: number;
+  /** What's been done to it "until end of turn". */
+  temp?: TempEffect[];
+  /** Creature types it has been given on top of its printed ones ("It's a Plant in addition to its other types"). */
+  types?: string[];
+  /** Whose card it is, while another player controls it: where it goes when it leaves play. */
+  home?: PlayerId;
+}
+
+/** An "until end of turn" change to a card, gone with the turn. */
+export interface TempEffect {
+  power?: number;
+  toughness?: number;
+  keyword?: 'Steadfast' | 'Rush';
+  /** In words, for the card's badge: "Can't block". */
+  note?: string;
+  /** It's a 1/1 chaotic Spawn with no abilities (Xalith). */
+  spawn?: boolean;
+  /** "When this attacks, Learn 1" (Aelorian). */
+  learns?: boolean;
+  /** Goes back to this player at end of turn. */
+  returnTo?: PlayerId;
 }
 
 export interface PlayerState {
@@ -196,12 +219,77 @@ export interface GameState {
   leylinePlayed?: Partial<Record<PlayerId, string>>;
   /** Present while the board is in the Concentrate phase. */
   concentrate?: ConcentrateState;
+  /** Nexus Lord abilities and triggers waiting on a player, the one resolving
+   * now first (engine/pending.ts). Absent when none. */
+  pending?: Pending[];
+  /** What each player's Lord has done this game. */
+  lords?: Partial<Record<PlayerId, LordRecord>>;
   /** This turn's start-of-turn triggers still to resolve, in order — the
    * Initiative player's first (engine/turnTriggers.ts). Absent when none. */
   turnTriggers?: TurnTrigger[];
 }
 
+/** An ability or trigger waiting on a player (engine/pending.ts). */
+export interface Pending {
+  id: string;
+  /** Who controls it. */
+  player: PlayerId;
+  /** Where it comes from: their Nexus Lord. */
+  cardId: string;
+  /** Its id in the Lord's abilities (lordAbilities.ts). */
+  ability: string;
+  /** 'answer': the other player lets it happen, or responds. 'choose': `who` has a choice to make. */
+  stage: 'answer' | 'choose';
+  who: PlayerId;
+  /** Partway through: which of the ability's steps this is. */
+  step?: string;
+  /** What's been chosen so far, choice by choice. */
+  picks?: string[][];
+  /** A number it carries along: a die, an amount. */
+  n?: number;
+  /** Cards it carries along. */
+  cardIds?: string[];
+  /** The step to go on to after this one (a Learn in the middle of an ability). */
+  then?: string;
+  /** The other player is playing a response to it. */
+  responding?: boolean;
+  /** What was paid, to give back if it's taken back before it's answered. */
+  paid?: { focus?: number; tapped?: string[]; channeled?: number; counters?: { cardId: string; name: string; n: number }[]; final?: boolean };
+}
+
+export interface LordRecord {
+  /** The turn it last Ascended: its Ultimate waits for a later one. */
+  ascendedTurn?: number;
+  /** The turn its Ultimate was used — once a game. */
+  ultimate?: number;
+}
+
 export interface TurnUse {
+  /** Their Lord's Edict or Ultimate was used from its menu. */
+  lordActed?: boolean;
+  /** Lets the other player's abilities resolve without being asked, for the turn. */
+  letAll?: boolean;
+  /** "The first time each turn…" abilities that have happened. */
+  once?: string[];
+  /** Cards drawn, times Learned, Focus Siphoned, and damage their own sources dealt the enemy. */
+  drawn?: number;
+  learned?: number;
+  siphoned?: number;
+  dealt?: number;
+  /** Dice rolled, and their final results. */
+  rolled?: number;
+  lastRoll?: number;
+  finals?: number[];
+  /** Cards discarded to their Lord's Edict. */
+  edictDiscards?: string[];
+  /** A non-token creature of theirs entered the field. */
+  summoned?: boolean;
+  /** The next divine spell costs this much less (Maerion). */
+  divineLess?: number;
+  /** Their creatures can't be destroyed (Curasais). */
+  unbreakable?: boolean;
+  /** Ursari enter ready with Rush (Ragnar). */
+  ursariRush?: boolean;
   /** Resonance Channeled (cards exhausted for it) and not yet spent on a card. */
   channeled?: number;
   /** Focus spent while holding the Action: on an Edict, an Ultimate or a Champion. */

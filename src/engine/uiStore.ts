@@ -27,6 +27,15 @@ export interface ContextMenuItem {
   };
 }
 
+/** How a card shows while an ability is being aimed or answered (AbilityPrompt.tsx). */
+export interface CardMark {
+  /** It can be chosen; it has been; or it's what the other player's ability is aimed at. */
+  role: 'legal' | 'picked' | 'target';
+  /** How many times it's been chosen, when that can be more than once. */
+  n?: number;
+  note?: string;
+}
+
 interface PeekState {
   player: PlayerId;
   cardIds: string[];
@@ -81,6 +90,18 @@ interface UIState {
   updateArrowDraft: (x: number, y: number) => void;
   setArrowFollowing: (following: boolean) => void;
   cancelArrowDraft: () => void;
+
+  /** Whose Nexus Lord's abilities are open (LordMenu.tsx). */
+  lordMenu: PlayerId | null;
+  toggleLordMenu: (player: PlayerId) => void;
+  closeLordMenu: () => void;
+
+  /** An ability being used, while what it's aimed at is chosen. */
+  aiming: { cardId: string; ability: string } | null;
+  startAiming: (what: { cardId: string; ability: string }) => void;
+  stopAiming: () => void;
+  marks: Record<string, CardMark> | null;
+  setMarks: (marks: Record<string, CardMark> | null) => void;
 }
 
 export const useUIStore = create<UIState>((set) => ({
@@ -118,4 +139,14 @@ export const useUIStore = create<UIState>((set) => ({
   updateArrowDraft: (x, y) => set((s) => (s.arrowDraft ? { arrowDraft: { ...s.arrowDraft, x, y } } : s)),
   setArrowFollowing: (following) => set((s) => (s.arrowDraft ? { arrowDraft: { ...s.arrowDraft, following } } : s)),
   cancelArrowDraft: () => set({ arrowDraft: null }),
+
+  lordMenu: null,
+  toggleLordMenu: (player) => set((s) => ({ lordMenu: s.lordMenu === player ? null : player })),
+  closeLordMenu: () => set({ lordMenu: null }),
+
+  aiming: null,
+  startAiming: (aiming) => set({ aiming }),
+  stopAiming: () => set({ aiming: null }),
+  marks: null,
+  setMarks: (marks) => set({ marks }),
 }));

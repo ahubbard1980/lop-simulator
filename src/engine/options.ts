@@ -1,6 +1,7 @@
 import type { CardInstance, GameState, PlayerId } from './types';
 import { arrivesReady, hasRush, isAscended } from './keywords';
 import { isSeated } from './leylineStep';
+import { isCreature, isMorphed, isType } from './creatureTypes';
 
 // Is a player out of things to do with the Action this turn?
 //
@@ -27,8 +28,7 @@ import { isSeated } from './leylineStep';
 // This runs inside the reducer, so it reads nothing but the state. What a
 // turn has used up is kept in GameState.turnUse (reducer.ts noteUse).
 
-const CREATURES = new Set(['Creature', 'Champion', 'Ancient', 'Token']);
-export const isCreature = (card: Pick<CardInstance, 'type'>): boolean => CREATURES.has(card.type);
+export { isCreature };
 
 const NUMBERS: Record<string, number> = { a: 1, an: 1, another: 1, one: 1, two: 2, three: 3, four: 4, five: 5 };
 const toNumber = (word: string): number => NUMBERS[word.toLowerCase()] ?? (Number(word) || 1);
@@ -130,7 +130,7 @@ function sideOf(state: GameState, player: PlayerId): Side {
   );
   const ascended = isAscended(state, player);
   // One lent "until end of turn" (Elowen's Edict) is there once Focus has been spent on it.
-  const edictUsed = (state.turnUse?.[player]?.focus ?? 0) > 0;
+  const edictUsed = !!state.turnUse?.[player]?.lordActed || (state.turnUse?.[player]?.focus ?? 0) > 0;
   const lent: { to: string; text: string }[] = [];
   for (const card of inPlay) {
     for (const line of withoutReminders(liveText(card)).split('\n')) {
@@ -146,16 +146,16 @@ function sideOf(state: GameState, player: PlayerId): Side {
     inPlay,
     lord: inPlay.find((c) => c.zone === 'nexusLord'),
     ascended,
-    abilities: (card) => [
+    abilities: (card) => isMorphed(card) ? [] : [
       ...(card.zone === 'nexusLord' ? [] : abilitiesIn(card.rulesText ?? '', ascended)),
-      ...lent.filter((l) => card.zone === 'field' && card.name.toLowerCase().includes(l.to)).flatMap((l) => abilitiesIn(l.text, ascended)),
+      ...lent.filter((l) => card.zone === 'field' && (card.name.toLowerCase().includes(l.to) || isType(card, ...l.to.split(' ').slice(-1)))).flatMap((l) => abilitiesIn(l.text, ascended)),
     ],
   };
 }
 
 /** Came into play this turn and not free of Bound: it can't attack, or exhaust for its own ability. */
 function isBound(side: Side, card: CardInstance): boolean {
-  if (!isCreature(card) || card.arrivedTurn !== side.state.turn) return false;
+  if (!isCreature(card) || card.arrivedTurn !== side.state.turn || card.temp?.some((t) => t.keyword === 'Rush')) return false;
   if (hasRush(card.rulesText, side.ascended) || /\bRush\b/.test(withoutReminders(card.rulesText ?? ''))) return false;
   // Something of theirs may have given it Rush: "Chaotic creatures you
   // control gain Rush", "conjure two 1/1 chaotic Spawns with Rush".
@@ -227,10 +227,12 @@ function leastCost(side: Side, card: CardInstance): number {
   // "The next divine spell you cast this turn cost {resonance:1}less to
   // cast." — a Lord's Edict (Maerion), so only once it's been used.
   for (const c of side.inPlay) {
-    if (c.id === card.id || (c.zone === 'nexusLord' && !lordActed(side))) continue;
+    // Used from the menu, it's kept exactly (TurnUse.divineLess).
+    if (c.id === card.id || (c.zone === 'nexusLord' && (usedThisTurn(side)?.lordActed || !lordActed(side)))) continue;
     const m = /\b(divine )?spells? you cast[^.]*costs? \{resonance:(\d+)\} ?less/i.exec(liveText(c));
     if (m && (!m[1] || card.affinity === 'Divinity')) cost -= Number(m[2]);
   }
+  if (card.affinity === 'Divinity') cost -= usedThisTurn(side)?.divineLess ?? 0;
   return Math.max(0, cost);
 }
 
@@ -272,6 +274,7 @@ function hasCastable(side: Side, resonance: number): boolean {
 
 function canAttack(side: Side, card: CardInstance): boolean {
   if (card.zone !== 'field' || !isCreature(card) || card.attachedTo || card.exhausted || isBound(side, card)) return false;
+  if (isMorphed(card)) return true;
   const text = withoutReminders(card.rulesText ?? '');
   if (/This cannot attack/i.test(text) && !(side.ascended && /\{a[a-z]*ded[a-z]*\}This can attack/i.test(text))) return false;
   if (card.power !== 0) return true;
@@ -279,6 +282,7 @@ function canAttack(side: Side, card: CardInstance): boolean {
   // something might be raising its attack.
   return (
     Object.keys(card.counters).some((k) => k.startsWith('+')) ||
+    card.temp?.some((t) => (t.power ?? 0) > 0) ||
     side.inPlay.some((c) => c.attachedTo === card.id || /(?:gets?|gains?|have|has) \+[1-9X]/.test(liveText(c)))
   );
 }
@@ -294,7 +298,13 @@ export function looksLikeAttack(state: GameState, card: CardInstance): boolean {
 export function channelOf(state: GameState, card: CardInstance): number {
   if (card.zone === 'leylineRow') return card.resonanceLocked ? 0 : 1;
   if (card.zone !== 'field') return 0;
-  return sideOf(state, card.owner).abilities(card).reduce((n, a) => {
+  const side = sideOf(state, card.owner);
+  // Elowen ascended, with 8 Primal Leylines: her Plants Channel 2.
+  const twice =
+    isType(card, 'Plant') &&
+    /Plants you control channel \{resonance:2\} instead/i.test(side.lord ? liveText(side.lord) : '') &&
+    side.inPlay.filter((c) => c.zone === 'leylineRow' && c.affinity === 'Primal').length >= 8;
+  return (twice ? 2 : 1) * side.abilities(card).reduce((n, a) => {
     const m = a.exhaust && !a.focus ? a.effect.match(CHANNEL) : null;
     return m ? Math.max(n, Number(m[1] ?? m[2])) : n;
   }, 0);
@@ -307,8 +317,12 @@ const EDICT = /\{(?:white)?focus:(\d+)\}/i;
 /** The Edict's cost on one side of a Lord, with whatever raises or lowers it. */
 function edictCost(side: Side, text: string | undefined): number | null {
   const m = EDICT.exec(text ?? '');
-  if (!m) return null;
-  let cost = Number(m[1]);
+  return m ? costNow(side, Number(m[1]), true) : null;
+}
+
+/** A printed Edict or Ultimate cost, with whatever raises or lowers it. */
+function costNow(side: Side, printed: number, edict: boolean): number {
+  let cost = printed;
   for (const c of Object.values(side.state.cards)) {
     if (c.zone !== 'field') continue;
     const rules = c.rulesText ?? '';
@@ -316,9 +330,10 @@ function edictCost(side: Side, text: string | undefined): number | null {
     const more = c.owner !== side.player && /Enemy (?:edicts|ultimates) and (?:edicts|ultimates) cost (\d+) (?:more|additional)/i.exec(rules);
     if (more) cost += Number(more[1]);
     // Helm of Foresight, worn by the Lord.
-    if (c.attachedTo === side.lord?.id && /edicts cost 1 less focus/i.test(rules)) cost = Math.max(1, cost - 1);
+    if (edict && c.attachedTo === side.lord?.id && /edicts cost 1 less focus/i.test(rules)) cost = Math.max(1, cost - 1);
   }
-  return cost;
+  // A Frosted Lord's abilities cost 1 more.
+  return cost + ((side.lord?.counters.Frost ?? 0) > 0 ? 1 : 0);
 }
 
 /**
@@ -328,6 +343,7 @@ function edictCost(side: Side, text: string | undefined): number | null {
  * for every bit of it.
  */
 function lordActed(side: Side): boolean {
+  if (usedThisTurn(side)?.lordActed) return true;
   const spent = usedThisTurn(side)?.focus ?? 0;
   if (!spent || !side.lord) return false;
   const costs = [edictCost(side, side.lord.rulesText), edictCost(side, side.lord.backRulesText)].filter((n): n is number => n !== null);
@@ -340,6 +356,12 @@ function lordActed(side: Side): boolean {
   for (let n = 1; n <= spent; n++) if (others.some((c) => reach.has(n - c))) reach.add(n);
   return !reach.has(spent);
 }
+
+/** Has this player's Lord used its one Edict or Ultimate of the turn? */
+export const lordHasActed = (state: GameState, player: PlayerId): boolean => lordActed(sideOf(state, player));
+
+/** What an Edict or Ultimate printed at this much Focus costs them now. */
+export const lordCost = (state: GameState, player: PlayerId, printed: number, edict: boolean): number => costNow(sideOf(state, player), printed, edict);
 
 const countersNamed = (card: CardInstance, name: string) =>
   Object.entries(card.counters).reduce((n, [k, v]) => (k.toLowerCase().includes(name.trim().toLowerCase()) ? n + v : n), 0);

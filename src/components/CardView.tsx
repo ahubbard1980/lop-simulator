@@ -2,7 +2,9 @@ import { forwardRef, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { CardInstance } from '../engine/types';
 import { AFFINITY_COLORS } from '../data/affinities';
+import type { CardMark } from '../engine/uiStore';
 import { LivingArt, livingArtFor } from './LivingArt';
+import { LiveStats } from './LiveStats';
 
 export type CardSize = 'sm' | 'md' | 'lg' | 'xl';
 
@@ -39,6 +41,24 @@ function formatCounter(key: string, value: number): string {
   const toughness = parseInt(match[2], 10) * value;
   const fmt = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
   return `${fmt(power)}/${fmt(toughness)}${match[3] ?? ''}`;
+}
+
+/** What it has only until end of turn, in short. */
+function tempNotes(card: CardInstance): string[] {
+  const temp = card.temp ?? [];
+  const sum = (k: 'power' | 'toughness') => temp.reduce((n, t) => n + (t[k] ?? 0), 0);
+  const signed = (n: number) => (n < 0 ? `${n}` : `+${n}`);
+  const p = sum('power');
+  const t = sum('toughness');
+  return [
+    ...new Set([
+      ...(temp.some((x) => x.spawn) ? ['1/1 Spawn'] : []),
+      ...(p || t ? [`${signed(p)}/${signed(t)} this turn`] : []),
+      ...temp.flatMap((x) => x.keyword ?? []),
+      ...temp.flatMap((x) => x.note ?? []),
+      ...(temp.some((x) => x.returnTo) ? ['Taken this turn'] : []),
+    ]),
+  ];
 }
 
 // The 5px/3px (top/bottom) black photo-border (sides 5px since Dec 2026,
@@ -89,6 +109,8 @@ interface CardViewProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'onCl
   /** Shows the bottom-center targeting-arrow handle — omit for previews/overlays where dragging out an arrow doesn't make sense. */
   arrowButton?: boolean;
   onArrowPointerDown?: (e: React.PointerEvent) => void;
+  /** Being chosen for an ability: how many times, or what it adds to the cost. */
+  mark?: CardMark;
 }
 
 // Placeholder "art": a colored panel keyed by affinity/type, standing in for
@@ -126,10 +148,10 @@ function useRetryingSrc(url: string | undefined): { src: string | undefined; onE
 }
 
 /** Change the number with the picture: browsers keep the old one for a while otherwise (vercel.json). */
-const CARD_BACK = '/cards/card-back.webp?v=5';
+export const CARD_BACK = '/cards/card-back.webp?v=5';
 
 export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardView(
-  { card, size = 'md', scale = 1, faceDown, style, className, onClick, onContextMenu, showCounters = true, dimmed, flipped180, forceUpright, arrowButton, onArrowPointerDown, ...rest },
+  { card, size = 'md', scale = 1, faceDown, style, className, onClick, onContextMenu, showCounters = true, dimmed, flipped180, forceUpright, arrowButton, onArrowPointerDown, mark, ...rest },
   ref,
 ) {
   const base = SIZES[size];
@@ -230,8 +252,20 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
           )}
         </div>
       )}
-      {showCounters && Object.keys(card.counters).length > 0 && (
+      {card.zone === 'field' && !isFaceDown && <LiveStats card={card} width={w} turn={baseDeg} />}
+      {(mark?.n || mark?.note) && <span className="card-mark-note" style={{ transform: `translate(-50%, -50%) rotate(${-baseDeg}deg)` }}>{mark.n ?? mark.note}</span>}
+      {showCounters && (Object.keys(card.counters).length > 0 || !!card.damage || !!card.temp?.length) && (
         <div className="card-counters">
+          {!!card.damage && (
+            <span className="card-counter-badge is-damage" title="Damage marked on it until end of turn">
+              {card.damage} damage
+            </span>
+          )}
+          {tempNotes(card).map((note) => (
+            <span key={note} className="card-counter-badge is-temp" title="Until end of turn">
+              {note}
+            </span>
+          ))}
           {Object.entries(card.counters).map(([k, v]) => (
             <span key={k} className="card-counter-badge">{formatCounter(k, v)}</span>
           ))}

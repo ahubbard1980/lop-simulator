@@ -1,4 +1,5 @@
 import type { CardInstance, GameState, PlayerId, TurnTrigger } from './types';
+import { startsWithSomething } from './pending';
 
 // Start-of-turn triggers. When a new turn begins (everything readies, both
 // players draw), every face-up permanent whose ability starts "At the start
@@ -54,6 +55,8 @@ export function collectTurnTriggers(state: GameState): TurnTrigger[] {
     const lordAscended = !!cards.find((c) => c.owner === player && c.zone === 'nexusLord')?.isFlipped;
     cards
       .filter((c) => c.owner === player && c.zone in ZONE_ORDER && hasTurnStartTrigger(c, lordAscended))
+      // A Lord's, when the game knows there's nothing for it to do this turn, stays quiet.
+      .filter((c) => c.zone !== 'nexusLord' || startsWithSomething(state, c) !== false)
       .sort((a, b) => ZONE_ORDER[a.zone] - ZONE_ORDER[b.zone] || a.position.x - b.position.x || a.zoneIndex - b.zoneIndex)
       .forEach((c) => out.push({ cardId: c.id, player }));
   }

@@ -12,6 +12,7 @@ import { useUIStore } from '../engine/uiStore';
 import { Counter } from './Counter';
 import { useFitScaleY } from './useFitScale';
 import { buildNexusLordMenuItems } from './cardMenu';
+import { lordDef } from '../engine/pending';
 import { useBoardLayout } from './boardScale';
 import { LordAura } from './LordAura';
 import { LordZoom } from './LordZoom';
@@ -74,6 +75,9 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
   );
   // The ascend/unascend flip lifts the card out of its slot (left empty
   // until it slams back down) — the hover zoom stays away meanwhile.
+  const menuOpen = useUIStore((s) => s.lordMenu !== null || s.marks !== null);
+  // An ability is being answered or finished (AbilityPrompt.tsx).
+  const resolving = useGameStore((s) => !!s.state?.pending?.length);
   const [flipPhase, setFlipPhase] = useState<LordFlipPhase>(null);
   // Shrinks the whole name/card/counters/buttons stack (via CSS scale) to
   // fit .lord-column's actual height on a shorter viewport — .lord-column
@@ -112,7 +116,13 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
             arrowButton
             onClick={(e) => {
               e.preventDefault();
-              dispatch({ type: 'FLIP_CARD', player: viewer, cardId: card.id, isFlipped: !card.isFlipped });
+              // Its abilities (LordMenu.tsx). In the tutorial the Edict is done
+              // by hand, by turning the Lord; a Lord whose card has changed since
+              // the game learned it is too.
+              const state = useGameStore.getState().state;
+              if (state?.scripted) dispatch({ type: 'FLIP_CARD', player: viewer, cardId: card.id, isFlipped: !card.isFlipped });
+              else if (player === viewer && lordDef(card)) useUIStore.getState().toggleLordMenu(player);
+              else useUIStore.getState().openContextMenu(e.clientX, e.clientY, buildNexusLordMenuItems(card, viewer, dispatch));
             }}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -132,7 +142,7 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
           ))}
           </LordAura>
         )}
-        {card && <LordZoom card={card} suppressed={flipPhase !== null} />}
+        {card && <LordZoom card={card} suppressed={flipPhase !== null || menuOpen} />}
         {card && <LordFlip card={card} onPhase={setFlipPhase} />}
         <div className="nexus-lord-counters">
           <ZoneCorners className="zone-corners-tight" />
@@ -161,10 +171,12 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
           </button>
         ) : (
         <button
-          className={`pass-action-btn${hasAction ? ' pass-action-btn-active' : ''}${spent ? ' is-spent' : passedOut === player && !hasAction ? ' is-passed' : ''}${canObject ? ' can-object' : ''}`}
+          className={`pass-action-btn${hasAction ? ' pass-action-btn-active' : ''}${spent ? ' is-spent' : passedOut === player && !hasAction ? ' is-passed' : ''}${canObject ? ' can-object' : ''}${resolving ? ' is-held' : ''}`}
           title={
             choosingHands
               ? 'Waiting for opening hands to be kept'
+              : resolving
+              ? 'Finish the ability that’s resolving first'
               : concentrating
               ? 'Both players have passed: use Back Up to return to the Action Phase'
               : triggersPending
@@ -181,7 +193,7 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
                     ? 'Passed without acting: if the other player passes too, Concentrate begins; if they act, the Action comes back to you'
                     : 'Pass the Action to the other player — if both players pass in a row without acting, Concentrate begins'
           }
-          disabled={choosingHands || concentrating || triggersPending || (spent && player !== viewer)}
+          disabled={choosingHands || resolving || concentrating || triggersPending || (spent && player !== viewer)}
           onPointerOver={hoverSoundFor}
           onPointerEnter={() => {
             onButton.current = true;
@@ -218,8 +230,9 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
             it doesn't render twice (once per mirrored side). */}
         {player === viewer && turn !== undefined && (
           <button
-            className={`new-turn-btn${readyForTurn ? ' is-ready' : ''}`}
+            className={`new-turn-btn${readyForTurn ? ' is-ready' : ''}${resolving ? ' is-held' : ''}`}
             title={
+              resolving ? 'Finish the ability that’s resolving first' :
               readyForTurn
                 ? 'Waiting for the other player to press New Turn'
                 : waitsForBoth
@@ -227,7 +240,7 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
                   : 'Advance the turn, hand Initiative to the other player, and ready all permanents'
             }
             onPointerOver={hoverSoundFor}
-            disabled={choosingHands || readyForTurn || inLeylineStep}
+            disabled={choosingHands || resolving || readyForTurn || inLeylineStep}
             onClick={() => {
               playSfx(waitsForBoth ? SFX.passAction : SFX.newTurn);
               dispatch({ type: 'NEW_TURN', player: viewer, fromTurn: turn });

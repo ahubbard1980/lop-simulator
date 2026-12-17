@@ -64,6 +64,19 @@ export function PileZone({ player, zone, cards, viewer, label, isOpponent }: Pil
           if (n) dispatch({ ...base, type: 'DRAW', targetPlayer: player, count: n });
         },
       },
+      // Looking at your own top cards, with any you like sent to the bottom
+      // (AbilityPrompt.tsx) — which is what "Learn" means.
+      ...(player === viewer && !useGameStore.getState().state?.scripted
+        ? [
+            {
+              label: 'Learn X…',
+              onClick: () => {
+                const n = promptCount('Learn how many?', cards.length);
+                if (n) dispatch({ ...base, type: 'LEARN' as const, count: n });
+              },
+            },
+          ]
+        : []),
       { label: 'Shuffle', onClick: () => dispatch({ ...base, type: 'SHUFFLE_DECK', targetPlayer: player }) },
       { label: 'Mill 1', onClick: () => dispatch({ ...base, type: 'MILL', targetPlayer: player, count: 1 }) },
       {

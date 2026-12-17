@@ -1,4 +1,5 @@
 import type { Action } from './actions';
+import { abilityNamed } from './pending';
 import type { CardInstance, GameState } from './types';
 
 // The Action Phase and the Concentrate phase after it.
@@ -26,12 +27,19 @@ import type { CardInstance, GameState } from './types';
  * any Concentrate Leyline counts.
  */
 export function canConcentrate(state: GameState, card: CardInstance): boolean {
+  // An Edict or Ultimate rules out Concentrating the same turn.
+  if (state.turnUse?.[card.owner]?.lordActed) return false;
   if (card.zone !== 'leylineRow' || !card.rulesText || !/\bconcentrate\b/i.test(card.rulesText)) return false;
   if (/any affinity/i.test(card.rulesText)) return true;
   const lord = Object.values(state.cards).find((c) => c.owner === card.owner && c.zone === 'nexusLord');
   if (!lord?.affinity) return true;
   return lord.affinity.toLowerCase() === card.affinity?.toLowerCase();
 }
+
+const abilityActs = (state: GameState, cardId: string, key: string) => {
+  const ability = abilityNamed(state, cardId, key);
+  return !!ability && ability.kind !== 'trigger';
+};
 
 /** Zones a card is played from: casting it from the hand, or from the Dustrealm or Banished when a card allows it. */
 const PLAYED_FROM = new Set(['hand', 'dustrealm', 'banished']);
@@ -57,6 +65,9 @@ export function quietAction(state: GameState, action: Action): boolean {
     }
     case 'ATTACH_CARD':
       return false;
+    case 'LORD_ABILITY':
+      // An Edict, a Signature, an Ultimate. Ascending isn't an action, and nor is a trigger.
+      return /\.ascend$/.test(action.ability) || !abilityActs(state, action.cardId, action.ability);
     case 'TAP_CARD': {
       const card = state.cards[action.cardId];
       return !action.exhausted || !card || card.zone === 'leylineRow' || card.exhausted;

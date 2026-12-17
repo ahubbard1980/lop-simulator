@@ -22,6 +22,8 @@ import { LeylineStepBanner } from './LeylineStepBanner';
 import { ConcentrateOrbs } from './ConcentrateOrbs';
 import { ConcentrateAmbience } from './ConcentrateAmbience';
 import { TurnFx } from './TurnFx';
+import { AbilityPrompt } from './AbilityPrompt';
+import { LordMenu } from './LordMenu';
 import { MulliganStatus, MulliganWindow } from './MulliganWindow';
 import { NetBanner } from './NetStatus';
 import { DiceFx } from './DiceFx';
@@ -545,6 +547,7 @@ export function Board() {
             <ConcentrateBanner />
             <LeylineStepBanner />
             <TurnTriggers />
+            <AbilityPrompt />
           </div>
           <div className="board-half board-half-bottom">
             <AscendedField player={bottomPlayer} half="bottom" />
@@ -598,6 +601,7 @@ export function Board() {
           viewer={activeViewer}
         />
       )}
+      <LordMenu />
       <ContextMenu />
       <PeekOverlay />
       <TokenPickerOverlay />

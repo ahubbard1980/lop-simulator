@@ -165,7 +165,9 @@ export function DiceFx() {
             <div className="dicefx-ring" />
           </div>
           <div className="dicefx-tag">
-            {d.who} rolled <b>{d.value}</b>
+            {/* Thrown together, just the numbers: there's no room for more. */}
+            {dice.filter((o) => o.mine === d.mine).length === 1 && `${d.who} rolled `}
+            <b>{d.value}</b>
           </div>
         </div>
       ))}

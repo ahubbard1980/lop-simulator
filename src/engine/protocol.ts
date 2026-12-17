@@ -26,4 +26,8 @@
 // 15: a player with nothing left to do isn't passed the Action, and passing
 // to one already shown that way begins Concentrate (options.ts); STILL_ACTING.
 // Auto-pay no longer counts Leylines already spent on an earlier card.
-export const ENGINE_PROTOCOL = 15;
+// 16: Nexus Lords' abilities (pending.ts): using them, answering them, their
+// triggers and Ascension; "until end of turn" changes and damage, cleared as
+// the turn ends; a Frosted permanent loses a counter instead of readying; an
+// Edict rules out Concentrating; LEARN and SIPHON.
+export const ENGINE_PROTOCOL = 16;

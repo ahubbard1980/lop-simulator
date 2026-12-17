@@ -933,6 +933,48 @@ button {
 .card-view.card-selected {
   box-shadow: 0 0 0 3px var(--gold-bright), 0 0 14px 3px rgba(232, 201, 119, 0.6);
 }
+/* An ability is being aimed (AbilityPrompt.tsx): the cards it can be glow and
+   breathe, the ones chosen hold steady, and what the other player's ability is
+   aimed at is ringed in red. */
+.card-view.is-mark-legal {
+  cursor: pointer;
+  animation: mark-legal-pulse 1.5s ease-in-out infinite;
+}
+@keyframes mark-legal-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px #ffe9a8, 0 0 10px 3px rgba(255, 214, 110, 0.5); }
+  50% { box-shadow: 0 0 0 3px #fff3cd, 0 0 22px 8px rgba(255, 214, 110, 0.85); }
+}
+.card-view.is-mark-picked {
+  cursor: pointer;
+  box-shadow: 0 0 0 4px #fff3cd, 0 0 24px 9px rgba(255, 214, 110, 0.95);
+}
+.card-view.is-mark-target {
+  box-shadow: 0 0 0 3px #ff7a5c, 0 0 22px 7px rgba(255, 92, 60, 0.8);
+}
+.card-mark-note {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 7;
+  min-width: 34px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  text-align: center;
+  white-space: nowrap;
+  font-weight: 800;
+  font-size: 15px;
+  color: #fff6dc;
+  background: rgba(20, 12, 4, 0.92);
+  border: 1.5px solid #ffe09a;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-view.is-mark-legal {
+    animation: none;
+    box-shadow: 0 0 0 3px #ffe9a8, 0 0 14px 5px rgba(255, 214, 110, 0.7);
+  }
+}
 /* Click-to-place arrow mode: whichever card is currently under the cursor
    while an arrow is "following" it (see DraggableCard's isArrowFollowTarget)
    — a pulse rather than a static ring so it reads as a live preview of
@@ -1528,6 +1570,19 @@ button {
     0 0 0 1px rgba(232, 201, 119, 0.35),
     0 2px 5px rgba(0, 0, 0, 0.55),
     0 0 9px rgba(232, 201, 119, 0.28);
+}
+/* Damage on a creature, and what it only has until end of turn. */
+.card-counter-badge.is-damage {
+  color: #fff0ea;
+  text-shadow: 0 1px 1px rgba(60, 0, 0, 0.7);
+  border-color: #35100a;
+  background: linear-gradient(170deg, #e0573d, #9b2114 70%, #6d120b);
+}
+.card-counter-badge.is-temp {
+  color: #eaf4ff;
+  text-shadow: 0 1px 1px rgba(0, 16, 40, 0.7);
+  border-color: #10233a;
+  background: linear-gradient(170deg, #5c93c9, #2c5c8f 70%, #1c3e66);
 }
 .card-counter-badge::after {
   content: '';
@@ -9997,6 +10052,13 @@ button {
   gap: calc(8px * var(--bs, 1));
   pointer-events: none;
 }
+.pass-action-btn.is-held,
+.new-turn-btn.is-held {
+  opacity: 0.45;
+}
+.turn-triggers.is-aside {
+  visibility: hidden;
+}
 .turn-triggers-plate {
   display: flex;
   flex-direction: column;
@@ -10156,4 +10218,508 @@ button {
     animation: none;
     opacity: 0;
   }
+}
+
+/* ---- A Nexus Lord's abilities (LordMenu.tsx) ----
+   Beside the Lord's card when it's clicked. */
+.lord-menu {
+  position: fixed;
+  z-index: 3900;
+  width: 336px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 10px;
+  border-radius: 10px;
+  color: #efe6d2;
+  background: linear-gradient(180deg, rgba(27, 23, 17, 0.98), rgba(11, 10, 9, 0.98));
+  border: 1px solid rgba(232, 196, 104, 0.6);
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.55), 0 0 26px rgba(232, 196, 104, 0.16), 0 16px 40px rgba(0, 0, 0, 0.75);
+  animation: lord-menu-in 0.18s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes lord-menu-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+.lord-menu-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 4px 8px;
+}
+.lord-menu-name {
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: 16px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f4dc96;
+}
+.lord-menu-focus {
+  font-size: 12.5px;
+  color: #cbbd9c;
+}
+.lord-menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lord-menu-title {
+  margin: 10px 4px 0;
+  font-size: 11.5px;
+  color: #a8987a;
+}
+.lord-ability,
+.lord-ascend {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 7px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: linear-gradient(100deg, rgba(232, 196, 104, 0.17), rgba(232, 196, 104, 0.05));
+  border: 1px solid rgba(232, 196, 104, 0.45);
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+.lord-ability:hover,
+.lord-ability:focus-visible,
+.lord-ascend.is-ready:hover {
+  border-color: #ffe9a8;
+  background: linear-gradient(100deg, rgba(232, 196, 104, 0.32), rgba(232, 196, 104, 0.12));
+}
+.lord-ability[aria-disabled='true'],
+.lord-ascend[aria-disabled='true'] {
+  cursor: default;
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+.lord-ability[aria-disabled='true'] .lord-ability-cost,
+.lord-ability[aria-disabled='true'] .lord-ability-name,
+.lord-ability[aria-disabled='true'] .lord-ability-text {
+  opacity: 0.5;
+}
+.lord-menu-group.is-triggers .lord-ability {
+  padding: 6px 10px;
+  background: none;
+  border: 1px dashed rgba(232, 196, 104, 0.25);
+}
+.lord-menu-group.is-triggers .lord-ability:not([aria-disabled='true']):hover {
+  border-color: rgba(255, 233, 168, 0.75);
+}
+.lord-menu-group.is-triggers .lord-ability-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #d9ceb6;
+}
+.lord-ability-cost {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: 16px;
+  color: #14100a;
+  background: radial-gradient(circle at 35% 28%, #ffffff, #e9e2d2 45%, #b6ab94);
+  box-shadow: 0 0 0 1.5px #2a2114, 0 0 0 2.5px rgba(232, 196, 104, 0.7);
+}
+.lord-ability-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.lord-ability-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fbf3df;
+}
+.lord-ability-name em {
+  font-style: normal;
+  font-weight: 600;
+  font-size: 11.5px;
+  color: #dcb966;
+}
+.lord-ability-text {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: #cfc4ad;
+}
+.lord-ability-why {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f0a58c;
+}
+.lord-ascend {
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 10px;
+}
+.lord-ascend.is-ready {
+  border-color: #ffe9a8;
+  box-shadow: 0 0 16px rgba(255, 214, 110, 0.4);
+}
+.lord-ascend-bar {
+  display: flex;
+  gap: 4px;
+}
+.lord-ascend-bar i {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.lord-ascend-bar i.is-full {
+  background: linear-gradient(90deg, #d9a94a, #ffe9a8);
+}
+.lord-menu-note {
+  margin: 9px 4px 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #a8987a;
+}
+
+/* ---- The bar on the divider that aims, asks and answers (AbilityPrompt.tsx) ---- */
+.ability-prompt {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 24;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: ability-prompt-in 0.22s ease-out;
+}
+@keyframes ability-prompt-in {
+  from {
+    opacity: 0;
+  }
+}
+.ability-bar {
+  display: flex;
+  align-items: center;
+  gap: calc(18px * var(--bs, 1));
+  width: max-content;
+  max-width: calc(760px * var(--bs, 1));
+  min-height: calc(54px * var(--bs, 1));
+  padding: calc(7px * var(--bs, 1)) calc(10px * var(--bs, 1)) calc(7px * var(--bs, 1)) calc(18px * var(--bs, 1));
+  border-radius: calc(8px * var(--bs, 1));
+  background: linear-gradient(180deg, #2a2213, #0d0a06);
+  border: 1px solid #e8c468;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.6), 0 0 26px rgba(232, 196, 104, 0.4), 0 10px 26px rgba(0, 0, 0, 0.8);
+}
+.ability-prompt.is-theirs .ability-bar {
+  background: linear-gradient(180deg, #2f1712, #100605);
+  border-color: #ff9177;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.6), 0 0 26px rgba(255, 110, 80, 0.42), 0 10px 26px rgba(0, 0, 0, 0.8);
+}
+.ability-prompt.is-waiting .ability-bar {
+  background: linear-gradient(180deg, #1b1e26, #090b0f);
+  border-color: rgba(190, 200, 220, 0.5);
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.6), 0 10px 26px rgba(0, 0, 0, 0.7);
+}
+.ability-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ability-title {
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: calc(13.5px * var(--bs, 1));
+  letter-spacing: 0.08em;
+  color: #f4dc96;
+}
+.ability-prompt.is-theirs .ability-title {
+  color: #ffc0ae;
+}
+.ability-prompt.is-waiting .ability-title {
+  color: #d5deee;
+}
+.ability-text {
+  font-size: calc(13px * var(--bs, 1));
+  line-height: 1.3;
+  color: #f1e9d8;
+}
+.ability-text b {
+  color: #ffd9a0;
+}
+.ability-buttons {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--bs, 1));
+}
+.ability-btn {
+  height: calc(34px * var(--bs, 1));
+  padding: 0 calc(16px * var(--bs, 1));
+  border-radius: calc(5px * var(--bs, 1));
+  font-family: 'Cinzel', serif;
+  font-weight: 800;
+  font-size: calc(12px * var(--bs, 1));
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  color: #f1e3c0;
+  background: linear-gradient(180deg, #35301f, #16130b);
+  border: 1px solid rgba(232, 196, 104, 0.55);
+  cursor: pointer;
+}
+.ability-btn[hidden] {
+  display: none;
+}
+.ability-btn:hover:not(:disabled) {
+  border-color: #ffe9a8;
+  filter: brightness(1.18);
+}
+.ability-btn.is-main {
+  color: #241703;
+  background: linear-gradient(180deg, #f6dc98, #cf9c3f);
+  border-color: #ffe9b4;
+}
+.ability-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ability-count {
+  font-size: calc(12.5px * var(--bs, 1));
+  white-space: nowrap;
+  color: #dcc794;
+}
+.ability-let-all {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(112px * var(--bs, 1));
+  font-size: calc(11.5px * var(--bs, 1));
+  line-height: 1.2;
+  color: #e9cfc5;
+  cursor: pointer;
+}
+.ability-let-all input {
+  flex: none;
+  accent-color: #e8c468;
+}
+/* Cards that aren't on the board, laid out over it to choose from. */
+.ability-prompt.has-cards {
+  gap: calc(12px * var(--bs, 1));
+}
+.ability-cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(12px * var(--bs, 1));
+  width: max-content;
+  max-width: calc(890px * var(--bs, 1));
+  max-height: calc(520px * var(--bs, 1));
+  overflow-y: auto;
+  padding: calc(14px * var(--bs, 1));
+  border-radius: calc(10px * var(--bs, 1));
+  background: rgba(9, 8, 7, 0.93);
+  border: 1px solid rgba(232, 196, 104, 0.5);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.8);
+}
+.ability-card {
+  position: relative;
+  width: calc(156px * var(--bs, 1));
+  padding: 0;
+  border: none;
+  border-radius: calc(8px * var(--bs, 1));
+  background: #000;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(232, 196, 104, 0.5);
+}
+.ability-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: inherit;
+}
+.ability-card:hover:not(:disabled) {
+  box-shadow: 0 0 0 2px #ffe9a8, 0 0 16px 3px rgba(255, 214, 110, 0.5);
+}
+.ability-card.is-on {
+  box-shadow: 0 0 0 4px #fff3cd, 0 0 22px 7px rgba(255, 214, 110, 0.9);
+}
+.ability-card:disabled {
+  cursor: default;
+  box-shadow: none;
+}
+.ability-card:disabled img {
+  filter: brightness(0.42) saturate(0.5);
+}
+.ability-card-name {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 63 / 88;
+  padding: 8px;
+  color: #efe6d2;
+}
+.ability-none {
+  padding: 20px;
+  color: #cfc4ad;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lord-menu,
+  .ability-prompt {
+    animation: none;
+  }
+}
+
+/* Learn (LearnChooser.tsx): the top cards of your deck, each with Top and Bottom under it. */
+.learn-prompt {
+  gap: calc(12px * var(--bs, 1));
+  width: max-content;
+  max-width: calc(900px * var(--bs, 1));
+  padding: calc(14px * var(--bs, 1)) calc(18px * var(--bs, 1)) calc(16px * var(--bs, 1));
+  border-radius: calc(10px * var(--bs, 1));
+  background: linear-gradient(180deg, rgba(38, 31, 18, 0.97), rgba(11, 9, 6, 0.97));
+  border: 1px solid #e8c468;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.6), 0 0 26px rgba(232, 196, 104, 0.35), 0 14px 40px rgba(0, 0, 0, 0.8);
+}
+.learn-prompt .ability-words {
+  align-items: center;
+  text-align: center;
+}
+.learn-cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(14px * var(--bs, 1));
+  max-height: calc(600px * var(--bs, 1));
+  overflow-y: auto;
+}
+.learn-card {
+  --learn-w: calc(210px * var(--bs, 1));
+  display: flex;
+  flex-direction: column;
+  gap: calc(9px * var(--bs, 1));
+  width: var(--learn-w);
+}
+.learn-card:nth-last-child(n + 4),
+.learn-card:nth-last-child(n + 4) ~ .learn-card {
+  --learn-w: calc(162px * var(--bs, 1));
+}
+/* Its place is kept while the others are still being decided. */
+.learn-card.is-gone {
+  visibility: hidden;
+}
+.learn-picture {
+  overflow: hidden;
+  border-radius: calc(9px * var(--bs, 1));
+  background: #000;
+  box-shadow: 0 0 0 1px rgba(232, 196, 104, 0.5), 0 6px 16px rgba(0, 0, 0, 0.6);
+}
+.learn-picture img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.learn-buttons {
+  display: flex;
+  gap: calc(8px * var(--bs, 1));
+}
+.learn-buttons .ability-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(5px * var(--bs, 1));
+  padding: 0 calc(6px * var(--bs, 1));
+}
+.learn-buttons svg {
+  flex: none;
+  width: calc(13px * var(--bs, 1));
+  height: calc(13px * var(--bs, 1));
+}
+
+/* A card going back to its deck (deckFlight.ts). */
+.deck-flight {
+  position: fixed;
+  z-index: 5000;
+  pointer-events: none;
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.55));
+  will-change: transform;
+}
+.deck-flight-card {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+.deck-flight-front,
+.deck-flight-back {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 5px;
+  background: #000;
+  backface-visibility: hidden;
+}
+.deck-flight-front img {
+  width: 100%;
+  height: 100%;
+}
+.deck-flight-back {
+  transform: rotateY(180deg);
+}
+
+/* Attack and defense as they stand (LiveStats.tsx), over the printed corners. */
+.live-stat {
+  position: absolute;
+  z-index: 4;
+  bottom: 1.2%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5em;
+  height: 1.5em;
+  padding: 0 0.2em;
+  border-radius: 0.75em;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: #f6dc9b;
+  background: radial-gradient(circle at 50% 30%, #3a3022, #14100a 75%);
+  box-shadow: 0 0 0 0.08em #c9a24e, 0 0 0 0.15em rgba(0, 0, 0, 0.75), 0 0.1em 0.3em rgba(0, 0, 0, 0.7);
+}
+.live-stat.is-attack {
+  left: 3%;
+}
+.live-stat.is-defense {
+  right: 3%;
+  border-radius: 0.3em 0.3em 50% 50% / 0.3em 0.3em 62% 62%;
+}
+.live-stat.is-up {
+  color: #b9ffb0;
+  background: radial-gradient(circle at 50% 30%, #23502a, #0a1d0d 75%);
+  box-shadow: 0 0 0 0.08em #6fd07a, 0 0 0 0.15em rgba(0, 0, 0, 0.75), 0 0 0.6em rgba(111, 208, 122, 0.55);
+}
+.live-stat.is-down {
+  color: #ffc4b8;
+  background: radial-gradient(circle at 50% 30%, #641d14, #250805 75%);
+  box-shadow: 0 0 0 0.08em #e8705c, 0 0 0 0.15em rgba(0, 0, 0, 0.75), 0 0 0.6em rgba(232, 112, 92, 0.5);
+}
+.live-stat.is-large {
+  bottom: 3.5%;
+}
+.live-stat.is-large.is-attack {
+  left: 7.5%;
+}
+.live-stat.is-large.is-defense {
+  right: 7.5%;
 }

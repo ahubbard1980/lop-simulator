@@ -1,68 +1,15 @@
 import { produce } from 'immer';
 import type { Action } from './actions';
-import type { CardInstance, GameState, HandReveal, LogEntry, TurnUse, ZoneName, PlayerId } from './types';
+import type { CardInstance, GameState, HandReveal, TurnUse, PlayerId } from './types';
+import { TAPPABLE_ZONES, banishedTokens, cardsInZone, drawCards, nextSharedZoneIndex, nextZoneIndex, payFor, playerName, pushLog, sendToDustrealm, setApplying, topZoneIndex, tallyOf } from './boardOps';
 import { seededShuffle, rollDie } from './rng';
 import { arrivesReady, isAscended } from './keywords';
 import { canConcentrate, quietAction } from './concentrate';
 import { collectTurnTriggers } from './turnTriggers';
 import { SEATS, isLeylineCard, isSeated } from './leylineStep';
 import { channelOf, looksLikeAttack, outOfActions } from './options';
+import { applyPending, doer, endTurn, settle, startOfTurn } from './pending';
 import { gameDecided, hasSubmitted, isResplitOf, matchWinner, otherPlayer, sideboarding, winsOf } from './match';
-
-// The action reduce() is applying right now. Log entries take their id and
-// time from it, never from the clock: state is rebuilt by replaying the log
-// (on every dispatch locally, and on both clients online), so an entry has to
-// come out the same on every replay and on both screens — otherwise the two
-// players' logs disagree on times and the chat log re-keys every line on
-// every action.
-let applying: Action | null = null;
-
-function pushLog(state: GameState, player: Action['player'] | null, message: string, kind: LogEntry['kind'] = 'action') {
-  state.log.push({
-    id: applying ? `log_${applying.id}_${state.log.length}` : `log_${state.log.length}`,
-    timestamp: applying?.timestamp ?? 0,
-    player,
-    message,
-    kind,
-  });
-}
-
-function playerName(state: GameState, id: Action['player']): string {
-  return state.players[id]?.name ?? id;
-}
-
-function cardsInZone(state: GameState, owner: string, zone: string): CardInstance[] {
-  return Object.values(state.cards)
-    .filter((c) => c.owner === owner && c.zone === zone)
-    .sort((a, b) => a.zoneIndex - b.zoneIndex);
-}
-
-function nextZoneIndex(state: GameState, owner: string, zone: string): number {
-  const inZone = cardsInZone(state, owner, zone);
-  return inZone.length === 0 ? 0 : Math.max(...inZone.map((c) => c.zoneIndex)) + 1;
-}
-
-// Piles render their lowest zoneIndex as the visible "top" card (see
-// PileZone's `sorted[0]`), so a card newly moved onto one of them (drag-and-
-// drop, right-click "Move to X") belongs on top — the most recently touched
-// card, same as physically setting it down on a real pile — not buried at
-// the bottom where nextZoneIndex would put it.
-function topZoneIndex(state: GameState, owner: string, zone: string): number {
-  const inZone = cardsInZone(state, owner, zone);
-  return inZone.length === 0 ? 0 : Math.min(...inZone.map((c) => c.zoneIndex)) - 1;
-}
-
-// The Chants zone is shared between both players (a single LIFO stack), so
-// its ordering ignores owner entirely — unlike every other per-player zone.
-function nextSharedZoneIndex(state: GameState, zone: string): number {
-  const inZone = Object.values(state.cards).filter((c) => c.zone === zone);
-  return inZone.length === 0 ? 0 : Math.max(...inZone.map((c) => c.zoneIndex)) + 1;
-}
-
-/** Only permanents in play (and a Nexus Lord) can be exhausted — a card in
- * a hand, deck, pile or on the Chants stack can't, and drops any exhausted
- * state it had the moment it moves to one. */
-const TAPPABLE_ZONES = new Set<ZoneName>(['field', 'leylineRow', 'nexusLord']);
 
 /** Readies every permanent in play and both Nexus Lords. */
 function readyAll(draft: GameState) {
@@ -72,20 +19,6 @@ function readyAll(draft: GameState) {
       card.resonanceLocked = false;
     }
   });
-}
-
-/** Moves up to `count` cards from the top of `player`'s deck into their hand; returns how many. */
-function drawCards(draft: GameState, player: PlayerId, count: number): number {
-  const toDraw = cardsInZone(draft, player, 'deck').slice(0, count);
-  const handIndexStart = nextZoneIndex(draft, player, 'hand');
-  toDraw.forEach((c, i) => {
-    const card = draft.cards[c.id];
-    card.zone = 'hand';
-    card.zoneIndex = handIndexStart + i;
-    card.faceDown = false;
-    card.exhausted = false;
-  });
-  return toDraw.length;
 }
 
 /**
@@ -102,6 +35,22 @@ function awakenDraw(draft: GameState, by: Action['player']) {
     else pushLog(draft, by, `${playerName(draft, p)} has no cards left to draw`);
   });
   if (drew.length) pushLog(draft, by, `${drew.join(' and ')} ${drew.length > 1 ? 'each draw' : 'draws'} a card`);
+}
+
+/**
+ * Awaken. A permanent with Frost counters loses one instead of readying, and
+ * a Nexus Lord with any loses one as well as readying.
+ */
+function thaw(draft: GameState) {
+  const frosted = Object.values(draft.cards).filter((c) => TAPPABLE_ZONES.has(c.zone) && (c.counters.Frost ?? 0) > 0);
+  const asleep = new Set(frosted.filter((c) => c.zone !== 'nexusLord' && c.exhausted).map((c) => c.id));
+  readyAll(draft);
+  frosted.forEach((c) => {
+    if (asleep.has(c.id)) c.exhausted = true;
+    if (c.counters.Frost > 1) c.counters.Frost -= 1;
+    else delete c.counters.Frost;
+  });
+  if (asleep.size) pushLog(draft, null, `${[...asleep].map((id) => draft.cards[id].name).join(', ')} ${asleep.size === 1 ? 'loses' : 'each lose'} a Frost counter instead of readying`);
 }
 
 /** Is any player still choosing their opening hand? */
@@ -159,28 +108,13 @@ function queueTurnTriggers(draft: GameState, by: Action['player']) {
   pushLog(draft, by, `Start-of-turn triggers — ${playerName(draft, first)}: ${names(first)}${names(second) ? `; then ${playerName(draft, second)}: ${names(second)}` : ''}`);
 }
 
-/** Put a card on top of its owner's Dustrealm (a token just ceases to exist). Returns false for a token. */
-function sendToDustrealm(draft: GameState, card: CardInstance): boolean {
-  if (card.type === 'Token') {
-    delete draft.cards[card.id];
-    return false;
-  }
-  card.zoneIndex = topZoneIndex(draft, card.owner, 'dustrealm');
-  card.zone = 'dustrealm';
-  card.faceDown = false;
-  card.exhausted = false;
-  card.revealedTo = [];
-  card.attachedTo = undefined;
-  return true;
-}
-
 export function reduce(state: GameState, action: Action): GameState {
-  applying = action;
+  setApplying(action);
   try {
     const next = noteActionsLeft(
       state,
       action,
-      noteUse(state, action, pruneAttachments(pruneTurnTriggers(pruneHandReveal(produceFor(state, action))))),
+      settle(state, noteUse(state, action, pruneAttachments(pruneTurnTriggers(pruneHandReveal(produceFor(state, action))))), doer(state, action), action, action.id),
     );
     if (next === state || quietAction(state, action)) return next;
     // Online, a pass is empty unless its player did something while they
@@ -196,7 +130,7 @@ export function reduce(state: GameState, action: Action): GameState {
       delete draft.passedOut;
     });
   } finally {
-    applying = null;
+    setApplying(null);
   }
 }
 
@@ -353,40 +287,6 @@ function pruneHandReveal(state: GameState): GameState {
   });
 }
 
-/**
- * Auto-pay: casting a spell (from the hand onto the field, the Chants stack
- * or a host) exhausts enough of the payer's Leylines to cover its cost,
- * first using up what they've already Channeled for it themselves
- * (TurnUse.channeled) — not Leylines that paid for an earlier card.
- */
-function payFor(draft: GameState, card: CardInstance, payer: PlayerId, by: Action['player']) {
-  if (typeof card.cost !== 'number' || card.cost <= 0) return;
-  const leylines = cardsInZone(draft, payer, 'leylineRow');
-  const use = draft.turnUse?.[payer];
-  const channeled = Math.min(card.cost, use?.channeled ?? 0);
-  if (use && channeled > 0) use.channeled! -= channeled;
-  const shortfall = card.cost - channeled;
-  // Basic Leylines (no rarity emblem — just plain "Channel 1", no
-  // bespoke ability) get tapped before non-basic ones, which print
-  // an activated ability the player might still want to use
-  // manually later this turn. `.sort` is stable, so this only
-  // reorders across the basic/non-basic split — zoneIndex order
-  // (from cardsInZone above) is preserved within each group.
-  const untapped = leylines.filter((c) => !c.exhausted);
-  untapped.sort((a, b) => (a.rarity ? 1 : 0) - (b.rarity ? 1 : 0));
-  const toTap = untapped.slice(0, shortfall);
-  toTap.forEach((c) => {
-    draft.cards[c.id].exhausted = true;
-  });
-  if (toTap.length > 0 || channeled > 0) {
-    pushLog(
-      draft,
-      by,
-      `${playerName(draft, payer)} pays for ${card.name}: ${channeled ? `${channeled} already Channeled, ${toTap.length} more` : toTap.length} tapped (cost ${card.cost})`,
-    );
-  }
-}
-
 function produceFor(state: GameState, action: Action): GameState {
   return produce(state, (draft) => {
     switch (action.type) {
@@ -397,6 +297,7 @@ function produceFor(state: GameState, action: Action): GameState {
         // play, they simply cease to exist instead of sitting there face-up.
         if (card.type === 'Token' && (action.toZone === 'dustrealm' || action.toZone === 'banished')) {
           pushLog(draft, action.player, `${card.name} token disappears`);
+          if (action.toZone === 'banished') banishedTokens.add(card.id);
           delete draft.cards[action.cardId];
           break;
         }
@@ -502,6 +403,12 @@ function produceFor(state: GameState, action: Action): GameState {
         if (action.isFlipped !== undefined) card.isFlipped = action.isFlipped;
         // A Nexus Lord's back is its ascended side.
         if (card.type === 'NexusLord' && card.isFlipped !== wasFlipped) {
+          // Turned over by hand: its Ultimate still waits for the next turn.
+          if (card.isFlipped) ((draft.lords ??= {})[card.owner] ??= {}).ascendedTurn = draft.turn;
+          if (draft.pending) {
+            draft.pending = draft.pending.filter((p) => p.cardId !== card.id || p.ability !== 'front.ascend');
+            if (!draft.pending.length) delete draft.pending;
+          }
           pushLog(draft, action.player, card.isFlipped ? `${card.name} ascends!` : `${card.name} returns to its unascended side`);
         } else {
           pushLog(draft, action.player, `${playerName(draft, action.player)} flips ${card.name}`);
@@ -664,6 +571,8 @@ function produceFor(state: GameState, action: Action): GameState {
         // The game hasn't begun while an opening hand is still being chosen,
         // and the Action Phase waits for the Leyline step.
         if (mulliganPending(draft) || draft.leylineStep) return;
+        // Nor can it move on with an ability still resolving (pending.ts).
+        if (draft.pending?.length) return;
         const passer = draft.actionHolder;
         const to = otherPlayer(passer);
         // Resonance Channeled for an ability is spent with the Action it paid for.
@@ -787,7 +696,7 @@ function produceFor(state: GameState, action: Action): GameState {
         // Not while an opening hand is still being chosen: turn 1's draw
         // comes once the last hand is kept (afterMulligan), and an Awaken
         // draw now would put a card in a hand mid-mulligan and then draw again.
-        if (mulliganPending(draft)) return;
+        if (mulliganPending(draft) || draft.pending?.length) return;
         // In Concentrate, both players press New Turn: the first press only
         // says that player is done (Goldfish has no one else to wait for).
         const conc = draft.concentrate;
@@ -800,6 +709,7 @@ function produceFor(state: GameState, action: Action): GameState {
             return;
           }
         }
+        endTurn(draft, action.id);
         draft.turn += 1;
         draft.initiative = draft.initiative === 'p1' ? 'p2' : 'p1';
         draft.actionHolder = draft.initiative;
@@ -811,9 +721,9 @@ function produceFor(state: GameState, action: Action): GameState {
         delete draft.noActions;
         delete draft.turnUse;
         draft.actedSincePass = false;
-        // Awaken: every card readies (Frost isn't tracked, so a frozen card
-        // has to be exhausted again by hand), then both players draw.
-        readyAll(draft);
+        // Awaken: every card readies — a Frosted one loses a Frost counter
+        // instead — then both players draw.
+        thaw(draft);
         // Targeting/blocking arrows are a turn-scoped bookkeeping aid — clear
         // the board of them at the start of each new turn rather than letting
         // stale ones from last turn's combat carry over.
@@ -855,6 +765,7 @@ function produceFor(state: GameState, action: Action): GameState {
         if (i < 0 || queue[i].player !== queue[0].player) return;
         const [done] = queue.splice(i, 1);
         pushLog(draft, action.player, `${playerName(draft, done.player)} resolves ${draft.cards[done.cardId]?.name ?? 'a trigger'}`);
+        if (draft.cards[done.cardId]?.zone === 'nexusLord') startOfTurn(draft, draft.cards[done.cardId], action.id);
         if (queue.length === 0) {
           delete draft.turnTriggers;
           pushLog(draft, action.player, 'Start-of-turn triggers resolved — the Action Phase begins');
@@ -1050,6 +961,14 @@ function produceFor(state: GameState, action: Action): GameState {
         pushLog(draft, action.player, `${playerName(draft, action.player)} submits their deck for game ${m.game + 1}`);
         break;
       }
+      case 'LORD_ABILITY':
+      case 'ANSWER_ABILITY':
+      case 'TAKE_BACK':
+      case 'CHOOSE':
+      case 'LEARN':
+      case 'SIPHON':
+        applyPending(draft, action);
+        break;
       case 'ROLL_DICE': {
         // Seeded, not Math.random() — a local roll and a networked roll both
         // go through the same dispatch/reducer path (see engine/store.ts),
@@ -1057,6 +976,9 @@ function produceFor(state: GameState, action: Action): GameState {
         // clients would see different results for the same log entry.
         const { result, nextSeed } = rollDie(action.sides, draft.rngState);
         draft.rngState = nextSeed;
+        const use = tallyOf(draft, action.player);
+        use.rolled = (use.rolled ?? 0) + 1;
+        use.lastRoll = result;
         pushLog(draft, action.player, `${playerName(draft, action.player)} rolls a ${result} (d${action.sides})`);
         break;
       }

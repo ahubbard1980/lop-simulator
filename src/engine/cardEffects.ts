@@ -266,9 +266,19 @@ const IN_PLAY = new Set<ZoneName>(['field', 'leylineRow']);
  * so online they happen once and replay like any other action.
  */
 export function etbFollowUps(prev: GameState, next: GameState, action: Action): ActionInput[] {
+  if (ABILITY_ACTIONS.has(action.type)) {
+    // Cards an ability put into play do what they do on entering, too.
+    return Object.keys(next.cards).flatMap((id) => (prev.cards[id]?.zone !== next.cards[id].zone ? followUpsFor(prev, next, action, id) : []));
+  }
   if (action.auto || (action.type !== 'MOVE_CARD' && action.type !== 'ATTACH_CARD' && action.type !== 'MOVE_TO_DECK')) return [];
-  const before = prev.cards[action.cardId];
-  const after = next.cards[action.cardId];
+  return followUpsFor(prev, next, action, action.cardId);
+}
+
+const ABILITY_ACTIONS = new Set<Action['type']>(['LORD_ABILITY', 'ANSWER_ABILITY', 'CHOOSE']);
+
+function followUpsFor(prev: GameState, next: GameState, action: Action, cardId: string): ActionInput[] {
+  const before = prev.cards[cardId];
+  const after = next.cards[cardId];
   if (!before || !after || after.type === 'Token') return [];
   const entered = IN_PLAY.has(after.zone) && !IN_PLAY.has(before.zone);
   const left = IN_PLAY.has(before.zone) && !IN_PLAY.has(after.zone);
