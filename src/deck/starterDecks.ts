@@ -12,9 +12,9 @@ import type { StarterDeck } from './types';
 // (the 50-card main deck) is played.
 export const STARTER_DECKS: StarterDeck[] = [
   {
-    name: 'Aelorian, Silverdawn Marshall',
+    name: 'Aelorian, Silverdawn Marshal',
     affinity: 'Arcane',
-    nexusLordName: 'Aelorian, Silverdawn Marshall',
+    nexusLordName: 'Aelorian, Silverdawn Marshal',
     entries: [
       { key: 'Arcane::Silverdawn Initiate', count: 2 },
       { key: 'Arcane::Echobound Hawk', count: 3 },

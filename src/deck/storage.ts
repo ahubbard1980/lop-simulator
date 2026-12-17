@@ -1,4 +1,5 @@
 import type { Affinity } from '../data/affinities';
+import { currentLordName } from '../data/draftCards';
 import { sideboardOf, type Deck, type DeckEntry } from './types';
 
 const STORAGE_KEY = 'lop-decks';
@@ -23,6 +24,12 @@ function isLegacyRawDeck(value: unknown): value is Deck {
   return 'entries' in value && !('deck' in value);
 }
 
+/** A stored deck, its Nexus Lord under the name on today's card. */
+export function withCurrentLord(deck: Deck): Deck {
+  const nexusLordName = deck.nexusLordName && currentLordName(deck.nexusLordName);
+  return nexusLordName === deck.nexusLordName ? deck : { ...deck, nexusLordName };
+}
+
 function readStore(): Record<string, StoredEntry> {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -45,7 +52,7 @@ function writeStore(store: Record<string, StoredEntry>) {
 export function listSavedDecks(ownerId: string | null): Deck[] {
   return Object.values(readStore())
     .filter((e) => e.ownerId === ownerId)
-    .map((e) => e.deck)
+    .map((e) => withCurrentLord(e.deck))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -57,7 +64,7 @@ export function saveDeck(deck: Deck, ownerId: string | null) {
 
 export function loadDeck(name: string, ownerId: string | null): Deck | null {
   const entry = readStore()[name];
-  return entry && entry.ownerId === ownerId ? entry.deck : null;
+  return entry && entry.ownerId === ownerId ? withCurrentLord(entry.deck) : null;
 }
 
 export function deleteDeck(name: string, ownerId: string | null) {
@@ -151,7 +158,7 @@ export function parseDeckText(text: string): Deck {
     }
     const lordMatch = line.match(NEXUS_LORD_LINE);
     if (lordMatch) {
-      nexusLordName = lordMatch[1].trim();
+      nexusLordName = currentLordName(lordMatch[1].trim());
       affinity = lordMatch[2].trim() as Affinity;
       continue;
     }

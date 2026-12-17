@@ -640,7 +640,7 @@ const SPECS: Record<string, LivingArtSpec> = {
 
   // ---- Arcane ---------------------------------------------------------------
 
-  // Aelorian, Silverdawn Marshall: a knight on a snowy mountainside. His
+  // Aelorian, Silverdawn Marshal: a knight on a snowy mountainside. His
   // great blue cloak billows in the mountain wind — hung from his shoulders,
   // its folds and pale lining swinging most toward the hem, his armour and
   // shield holding still; cold light runs through the crystal in his

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Deck } from '../deck/types';
+import { withCurrentLord } from '../deck/storage';
 import { FIRST_LORD, lordByName, lordBySlug } from './lords';
 
 // What's chosen on the setup screen. It lives outside the screen so it's all
@@ -64,7 +65,8 @@ function remembered(): Remembered {
   try {
     const saved = JSON.parse(read(session, SESSION_KEY) ?? 'null') as Partial<Remembered> | null;
     if (!saved) return fresh;
-    const custom = saved.custom && lordByName(saved.custom.deck?.nexusLordName) ? saved.custom : null;
+    const deck = saved.custom?.deck && withCurrentLord(saved.custom.deck);
+    const custom = saved.custom && deck && lordByName(deck.nexusLordName) ? { ...saved.custom, deck } : null;
     const mode = saved.mode === 'online' ? 'online' : 'practice';
     let source: DeckSource = saved.source === 'random' || saved.source === 'mine' ? saved.source : 'starter';
     if (source === 'random' && mode === 'online') source = 'starter';

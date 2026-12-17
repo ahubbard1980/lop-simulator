@@ -264,6 +264,21 @@ function nlSideFromEntry(entry: CardDraftSnapshotEntry, back: boolean): NexusLor
   };
 }
 
+// Lords whose printed name has changed, from the name their cardKey keeps
+// ("Arcane::Aelorian, Silverdawn Marshall") to today's. Saved decks hold the
+// Lord's full name, so decks from before the change are read through this.
+const renamedLords = new Map<string, string>();
+for (const entry of CARD_DRAFTS_SNAPSHOT) {
+  if (entry.type !== 'Nexus Lord' || !entry.cardKey) continue;
+  const original = entry.cardKey.slice(entry.cardKey.indexOf('::') + 2).replace(/::front$/, '');
+  if (original !== entry.name) renamedLords.set(original, entry.name);
+}
+
+/** A Nexus Lord's name as it's printed today, given that or the one it had before. */
+export function currentLordName(name: string): string {
+  return renamedLords.get(name) ?? name;
+}
+
 let nexusLordCache: Partial<Record<Affinity, NexusLordOption[]>> | null = null;
 export function applyDraftsToNexusLords(
   base: Partial<Record<Affinity, NexusLordOption[]>>,

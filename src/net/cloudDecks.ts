@@ -1,3 +1,4 @@
+import { withCurrentLord } from '../deck/storage';
 import type { Deck } from '../deck/types';
 import { supabase } from './supabaseClient';
 
@@ -15,7 +16,7 @@ export async function listCloudDecks(userId: string): Promise<Deck[]> {
   if (!supabase) return [];
   const { data, error } = await supabase.from('decks').select('name, deck').eq('user_id', userId).order('name');
   if (error) throw new Error(error.message);
-  return ((data ?? []) as DeckRow[]).map((row) => row.deck);
+  return ((data ?? []) as DeckRow[]).map((row) => withCurrentLord(row.deck));
 }
 
 export async function saveCloudDeck(userId: string, deck: Deck): Promise<void> {

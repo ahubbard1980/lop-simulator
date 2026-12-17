@@ -11,7 +11,7 @@ import { NEXUS_LORD_CARDS } from './nexusLordCards';
 import type { NexusLordOption } from './nexusLordCards';
 import { LEYLINE_CARDS } from './leylineCards';
 import { TOKEN_CARDS } from './tokenCards';
-import { applyDraftsToSpellPool, applyDraftsToLeylinePool, applyDraftsToTokenPool, applyDraftsToNexusLords } from './draftCards';
+import { applyDraftsToSpellPool, applyDraftsToLeylinePool, applyDraftsToTokenPool, applyDraftsToNexusLords, currentLordName } from './draftCards';
 
 // Real, named card pools imported from finished art. An affinity without an
 // entry here still falls back to the procedurally-named placeholder pool —
@@ -98,7 +98,7 @@ export function resolveLordTemplate(affinity: Affinity, lordName?: string): Card
     throw new Error(`No Nexus Lord is available for ${affinity} yet.`);
   }
 
-  const chosen = (lordName ? options.find((o) => o.name === lordName) : undefined) ?? options[0];
+  const chosen = (lordName ? options.find((o) => o.name === currentLordName(lordName)) : undefined) ?? options[0];
   return lordOptionToTemplate(chosen);
 }
 
