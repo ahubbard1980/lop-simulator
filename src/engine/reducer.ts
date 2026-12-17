@@ -1,11 +1,12 @@
 import { produce } from 'immer';
 import type { Action } from './actions';
-import type { CardInstance, GameState, HandReveal, LogEntry, ZoneName, PlayerId } from './types';
+import type { CardInstance, GameState, HandReveal, LogEntry, TurnUse, ZoneName, PlayerId } from './types';
 import { seededShuffle, rollDie } from './rng';
 import { arrivesReady, isAscended } from './keywords';
 import { canConcentrate, quietAction } from './concentrate';
 import { collectTurnTriggers } from './turnTriggers';
 import { SEATS, isLeylineCard, isSeated } from './leylineStep';
+import { channelOf, looksLikeAttack, outOfActions } from './options';
 import { gameDecided, hasSubmitted, isResplitOf, matchWinner, otherPlayer, sideboarding, winsOf } from './match';
 
 // The action reduce() is applying right now. Log entries take their id and
@@ -176,7 +177,11 @@ function sendToDustrealm(draft: GameState, card: CardInstance): boolean {
 export function reduce(state: GameState, action: Action): GameState {
   applying = action;
   try {
-    const next = pruneAttachments(pruneTurnTriggers(pruneHandReveal(produceFor(state, action))));
+    const next = noteActionsLeft(
+      state,
+      action,
+      noteUse(state, action, pruneAttachments(pruneTurnTriggers(pruneHandReveal(produceFor(state, action))))),
+    );
     if (next === state || quietAction(state, action)) return next;
     // Online, a pass is empty unless its player did something while they
     // held the Action — the other player resolving what they just did, or
@@ -193,6 +198,101 @@ export function reduce(state: GameState, action: Action): GameState {
   } finally {
     applying = null;
   }
+}
+
+/**
+ * Keeps GameState.turnUse: what each player has used up this turn, read off
+ * what they do on the board (options.ts decides from it whether they have
+ * anything left). What goes into paying for a card is payFor's.
+ */
+function noteUse(state: GameState, action: Action, next: GameState): GameState {
+  if (next === state || state.concentrate || next.concentrate) return next;
+  const mine = (p: PlayerId) => state.mode === 'goldfish' || (action.player === p && state.actionHolder === p);
+  const edit = (p: PlayerId, change: (use: TurnUse) => void) =>
+    produce(next, (draft) => {
+      change(((draft.turnUse ??= {})[p] ??= {}));
+    });
+  switch (action.type) {
+    case 'TAP_CARD': {
+      const card = state.cards[action.cardId];
+      if (!card || card.exhausted === action.exhausted) return next;
+      const channeled = channelOf(state, card);
+      const use = next.turnUse?.[card.owner];
+      if (action.exhausted) {
+        if (channeled) return edit(card.owner, (u) => void (u.channeled = (u.channeled ?? 0) + channeled));
+        if (mine(card.owner) && looksLikeAttack(state, card)) return edit(card.owner, (u) => void (u.attacked ??= []).push(card.id));
+      } else if (channeled && use?.channeled) {
+        return edit(card.owner, (u) => void (u.channeled = Math.max(0, u.channeled! - channeled)));
+      } else if (use?.attacked?.includes(card.id)) {
+        // Exhausted by mistake, or the attack taken back.
+        return edit(card.owner, (u) => void (u.attacked = u.attacked!.filter((id) => id !== card.id)));
+      }
+      return next;
+    }
+    case 'CREATE_ARROW': {
+      // A Steadfast creature attacks without exhausting: pointing it at the
+      // enemy Lord (or, with Hunt, at a creature) is all there is to see.
+      const from = state.cards[action.fromCardId];
+      const to = state.cards[action.toCardId];
+      if (!from || !to || from.owner === to.owner || !mine(from.owner)) return next;
+      const text = from.rulesText ?? '';
+      if (to.zone !== 'nexusLord' && !/\bHunt\b/.test(text)) return next;
+      if (/\{focus:/.test(text) || !looksLikeAttack(state, from)) return next;
+      return edit(from.owner, (u) => void (u.attacked ??= []).push(from.id));
+    }
+    case 'ADJUST_PLAYER_COUNTER':
+    case 'SET_PLAYER_COUNTER': {
+      const p = action.targetPlayer;
+      const delta = next.players[p][action.counter] - state.players[p][action.counter];
+      if (action.counter === 'health' && delta > 0) return edit(p, (u) => void (u.healed = (u.healed ?? 0) + delta));
+      if (action.counter !== 'focus' || !mine(p)) return next;
+      if (delta < 0) {
+        return edit(p, (u) => {
+          u.focus = (u.focus ?? 0) - delta;
+          u.focusRun = (u.focusRun ?? 0) - delta;
+        });
+      }
+      // Straight back up: a click too many, not Focus gained.
+      const back = Math.min(delta, next.turnUse?.[p]?.focusRun ?? 0);
+      if (!back) return next;
+      return edit(p, (u) => {
+        u.focus = Math.max(0, (u.focus ?? 0) - back);
+        u.focusRun = u.focusRun! - back;
+      });
+    }
+    case 'CHAT':
+      return next;
+    default:
+      // Anything else they do ends the run of clicks.
+      return next.turnUse?.[action.player]?.focusRun ? edit(action.player, (u) => void delete u.focusRun) : next;
+  }
+}
+
+/**
+ * Keeps GameState.noActions. A player is first called out of actions by a
+ * pass — their own, with nothing left, or one that would only have handed
+ * them the Action for nothing (PASS_ACTION) — never in the middle of things,
+ * so it gives away no more about their hand than passing back would. Once
+ * they have something to do again (a card drawn, a creature readied, Focus
+ * gained), they're off the list.
+ */
+function noteActionsLeft(state: GameState, action: Action, next: GameState): GameState {
+  if (next === state || next.concentrate || next.leylineStep) return next;
+  if (action.type === 'PASS_ACTION') {
+    const passer = state.actionHolder;
+    if (next.actionHolder === passer || next.noActions?.includes(passer) || !isSeated(next, passer) || !outOfActions(next, passer)) return next;
+    return produce(next, (draft) => {
+      (draft.noActions ??= []).push(passer);
+      pushLog(draft, action.player, `${playerName(draft, passer)} has no actions left this turn`);
+    });
+  }
+  if (!next.noActions?.length) return next;
+  const kept = next.noActions.filter((p) => outOfActions(next, p));
+  if (kept.length === next.noActions.length) return next;
+  return produce(next, (draft) => {
+    if (kept.length) draft.noActions = kept;
+    else delete draft.noActions;
+  });
 }
 
 /**
@@ -256,16 +356,16 @@ function pruneHandReveal(state: GameState): GameState {
 /**
  * Auto-pay: casting a spell (from the hand onto the field, the Chants stack
  * or a host) exhausts enough of the payer's Leylines to cover its cost,
- * counting any they already exhausted beforehand toward that cost first.
+ * first using up what they've already Channeled for it themselves
+ * (TurnUse.channeled) — not Leylines that paid for an earlier card.
  */
 function payFor(draft: GameState, card: CardInstance, payer: PlayerId, by: Action['player']) {
   if (typeof card.cost !== 'number' || card.cost <= 0) return;
   const leylines = cardsInZone(draft, payer, 'leylineRow');
-  // A Leyline that entered exhausted this turn (resonanceLocked)
-  // hasn't legitimately produced any Resonance yet — it doesn't
-  // count toward what's "already paid".
-  const alreadyExhausted = leylines.filter((c) => c.exhausted && !c.resonanceLocked).length;
-  const shortfall = Math.max(0, card.cost - alreadyExhausted);
+  const use = draft.turnUse?.[payer];
+  const channeled = Math.min(card.cost, use?.channeled ?? 0);
+  if (use && channeled > 0) use.channeled! -= channeled;
+  const shortfall = card.cost - channeled;
   // Basic Leylines (no rarity emblem — just plain "Channel 1", no
   // bespoke ability) get tapped before non-basic ones, which print
   // an activated ability the player might still want to use
@@ -278,11 +378,11 @@ function payFor(draft: GameState, card: CardInstance, payer: PlayerId, by: Actio
   toTap.forEach((c) => {
     draft.cards[c.id].exhausted = true;
   });
-  if (toTap.length > 0 || alreadyExhausted > 0) {
+  if (toTap.length > 0 || channeled > 0) {
     pushLog(
       draft,
       by,
-      `${playerName(draft, payer)} pays for ${card.name}: ${alreadyExhausted} already exhausted, ${toTap.length} more tapped (cost ${card.cost})`,
+      `${playerName(draft, payer)} pays for ${card.name}: ${channeled ? `${channeled} already Channeled, ${toTap.length} more` : toTap.length} tapped (cost ${card.cost})`,
     );
   }
 }
@@ -332,6 +432,8 @@ function produceFor(state: GameState, action: Action): GameState {
         // Moved anywhere, even along the field, it's off whatever it was
         // attached to (attaching is ATTACH_CARD).
         card.attachedTo = undefined;
+        if (action.toZone !== 'field') delete card.arrivedTurn;
+        else if (fromZone !== 'field' || fromOwner !== card.owner) card.arrivedTurn = draft.turn;
         if (fromZone !== action.toZone) {
           // Creatures enter exhausted by default when summoned to the field
           // from hand — unless they have Rush or Prepared ("This enters ready…").
@@ -544,6 +646,7 @@ function produceFor(state: GameState, action: Action): GameState {
           affinity: action.affinity,
           imageUrl: action.imageUrl,
           rulesText: action.rulesText,
+          ...(action.zone === 'field' ? { arrivedTurn: draft.turn } : {}),
         };
         pushLog(draft, action.player, `${playerName(draft, action.player)} conjures ${action.name}`);
         break;
@@ -563,6 +666,37 @@ function produceFor(state: GameState, action: Action): GameState {
         if (mulliganPending(draft) || draft.leylineStep) return;
         const passer = draft.actionHolder;
         const to = otherPlayer(passer);
+        // Resonance Channeled for an ability is spent with the Action it paid for.
+        if (draft.turnUse?.[passer]) {
+          delete draft.turnUse[passer].channeled;
+          delete draft.turnUse[passer].focusRun;
+          delete draft.turnUse[passer].skipped;
+        }
+        // With nothing left to play, attack with or activate (options.ts),
+        // the other player would only pass it straight back: the Action
+        // stays here. The first time, that's shown, and this player goes on;
+        // after that — or if they had nothing more to do either — the pass
+        // ends the Action Phase.
+        const empty = !isSeated(state, to); // Goldfish's opponent
+        if (!draft.concentrate && !draft.scripted && (empty || outOfActions(state, to))) {
+          const acted = !!draft.actedSincePass;
+          const shown = empty || !!draft.noActions?.includes(to);
+          draft.actedSincePass = false;
+          delete draft.passedOut;
+          if (!shown) (draft.noActions ??= []).push(to);
+          if (acted && !shown) {
+            ((draft.turnUse ??= {})[to] ??= {}).skipped = true;
+            pushLog(draft, action.player, `${playerName(draft, to)} has no actions left this turn — ${playerName(draft, passer)} keeps the Action`);
+            break;
+          }
+          draft.concentrate = { id: action.id, resume: passer, tapped: [] };
+          pushLog(
+            draft,
+            action.player,
+            `${playerName(draft, passer)} passes${empty ? '' : `, and ${playerName(draft, to)} has no actions left`} — Concentrate: exhaust a Concentrate Leyline to gain 1 Focus`,
+          );
+          break;
+        }
         draft.actionHolder = to;
         if (draft.concentrate) {
           pushLog(draft, action.player, `${playerName(draft, to)} now has the Action`);
@@ -614,6 +748,22 @@ function produceFor(state: GameState, action: Action): GameState {
         );
         break;
       }
+      case 'STILL_ACTING': {
+        if (action.turn !== undefined && action.turn !== draft.turn) return;
+        const p = action.player;
+        if (!draft.noActions?.includes(p)) return;
+        draft.noActions = draft.noActions.filter((x) => x !== p);
+        if (!draft.noActions.length) delete draft.noActions;
+        const use = ((draft.turnUse ??= {})[p] ??= {});
+        // The pass that left them out should have been theirs: if nothing
+        // has happened since, they take the Action now.
+        const theirs = !!use.skipped && !draft.actedSincePass && !draft.concentrate;
+        delete use.skipped;
+        use.stillActing = true;
+        if (theirs) draft.actionHolder = p;
+        pushLog(draft, p, theirs ? `${playerName(draft, p)} can still act — ${playerName(draft, p)} now has the Action` : `${playerName(draft, p)} can still act this turn`);
+        break;
+      }
       case 'CHAT': {
         pushLog(draft, action.player, action.text, 'chat');
         break;
@@ -624,6 +774,9 @@ function produceFor(state: GameState, action: Action): GameState {
       }
       case 'READY_ALL': {
         readyAll(draft);
+        Object.values(draft.turnUse ?? {}).forEach((use) => {
+          delete use.channeled;
+        });
         pushLog(draft, action.player, `All permanents ready`);
         break;
       }
@@ -655,6 +808,8 @@ function produceFor(state: GameState, action: Action): GameState {
         delete draft.passedOut;
         delete draft.leylineStep;
         delete draft.leylinePlayed;
+        delete draft.noActions;
+        delete draft.turnUse;
         draft.actedSincePass = false;
         // Awaken: every card readies (Frost isn't tracked, so a frozen card
         // has to be exhausted again by hand), then both players draw.

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CardInstance, PlayerId } from '../engine/types';
 import { DraggableCard } from './DraggableCard';
 import { DroppableZone } from './DroppableZone';
@@ -6,6 +6,8 @@ import { ZoneCorners } from './ZoneCorners';
 import { zoneDropId } from './dnd';
 import { useGameStore } from '../engine/store';
 import { mulliganPending } from '../engine/reducer';
+import { actionSkips, outOfActions } from '../engine/options';
+import { otherPlayer } from '../engine/match';
 import { useUIStore } from '../engine/uiStore';
 import { Counter } from './Counter';
 import { useFitScaleY } from './useFitScale';
@@ -38,6 +40,25 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
   // Who passed without acting, if nothing has been done since: the other
   // player passing without acting too begins Concentrate.
   const passedOut = useGameStore((s) => s.state?.passedOut);
+  // Shown as having nothing left to do this turn (options.ts): the Action
+  // isn't passed to them any more, and the other player's next pass begins
+  // Concentrate.
+  const spent = useGameStore((s) => !!s.state?.noActions?.includes(player)) && !hasAction;
+  const passEnds = useGameStore((s) => !!s.state && actionSkips(s.state, otherPlayer(player)));
+  // "I can still act" waits for a fresh approach: the pass that shows you as
+  // spent often leaves the pointer (or the focus) on this same button, and a
+  // second click there isn't an objection.
+  const onButton = useRef(false);
+  const [canObject, setCanObject] = useState(false);
+  useLayoutEffect(() => setCanObject(spent && player === viewer && !onButton.current), [spent, player, viewer]);
+  const leaveButton = () => {
+    onButton.current = false;
+    if (spent && player === viewer) setCanObject(true);
+  };
+  // Your own, while you hold the Action: only you are told.
+  const nothingLeft = useGameStore(
+    (s) => player === viewer && s.state?.actionHolder === player && !s.state.leylineStep && !s.state.concentrate && outOfActions(s.state, player),
+  );
   // The start-of-turn Leyline step: Decline stands in for Pass Action.
   const leylineDone = useGameStore((s) => s.state?.leylineStep?.done);
   const inLeylineStep = !!leylineDone;
@@ -140,7 +161,7 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
           </button>
         ) : (
         <button
-          className={`pass-action-btn${hasAction ? ' pass-action-btn-active' : ''}${passedOut === player && !hasAction ? ' is-passed' : ''}`}
+          className={`pass-action-btn${hasAction ? ' pass-action-btn-active' : ''}${spent ? ' is-spent' : passedOut === player && !hasAction ? ' is-passed' : ''}${canObject ? ' can-object' : ''}`}
           title={
             choosingHands
               ? 'Waiting for opening hands to be kept'
@@ -148,21 +169,49 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
               ? 'Both players have passed: use Back Up to return to the Action Phase'
               : triggersPending
                 ? 'Resolve the start-of-turn triggers first'
+                : spent
+                ? player === viewer
+                  ? 'You have nothing left to play, attack with or activate this turn, so the other player keeps the Action. If you can still act, click here to say so'
+                  : 'Nothing left to play, attack with or activate this turn: you keep the Action'
+                : hasAction && passEnds
+                ? 'The other player has no actions left this turn: passing begins Concentrate'
                 : passedOut && passedOut !== player
                   ? 'The other player passed without acting: passing now without acting begins Concentrate'
                   : passedOut === player
                     ? 'Passed without acting: if the other player passes too, Concentrate begins; if they act, the Action comes back to you'
                     : 'Pass the Action to the other player — if both players pass in a row without acting, Concentrate begins'
           }
-          disabled={choosingHands || concentrating || triggersPending}
+          disabled={choosingHands || concentrating || triggersPending || (spent && player !== viewer)}
           onPointerOver={hoverSoundFor}
+          onPointerEnter={() => {
+            onButton.current = true;
+          }}
+          onPointerLeave={leaveButton}
+          onBlur={leaveButton}
           onClick={() => {
+            if (spent && !canObject) return;
             playSfx(SFX.passAction);
-            dispatch({ type: 'PASS_ACTION', player: viewer, from: actionHolder });
+            if (spent) dispatch({ type: 'STILL_ACTING', player, turn });
+            else dispatch({ type: 'PASS_ACTION', player: viewer, from: actionHolder });
           }}
         >
-          <PassIcon />
-          <span>{passedOut === player && !hasAction ? 'Passed' : passedOut && hasAction ? 'Pass · Concentrate' : 'Pass Action'}</span>
+          {spent ? <SpentIcon /> : <PassIcon />}
+          {spent ? (
+            <>
+              <span className="spent-label">No Actions Left</span>
+              {canObject && <span className="object-label">I Can Still Act</span>}
+            </>
+          ) : (
+            <span>
+              {passedOut === player && !hasAction
+                ? 'Passed'
+                : hasAction && (passedOut || passEnds)
+                  ? 'Pass · Concentrate'
+                  : nothingLeft
+                    ? 'No Actions · Pass'
+                    : 'Pass Action'}
+            </span>
+          )}
         </button>
         )}
         {/* Global, not per-player — only shown on the viewer's own panel so
@@ -214,6 +263,17 @@ function PassIcon() {
     <svg className="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 8h14M14 4l4 4-4 4" />
       <path d="M20 16H6M10 12l-4 4 4 4" />
+    </svg>
+  );
+}
+
+/** An hourglass run out. */
+function SpentIcon() {
+  return (
+    <svg className="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 3h12M6 21h12" />
+      <path d="M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9" />
+      <path d="M8 19.5h8l-4-4z" fill="currentColor" stroke="none" />
     </svg>
   );
 }

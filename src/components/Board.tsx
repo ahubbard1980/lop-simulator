@@ -494,11 +494,8 @@ export function Board() {
     const leylines = Object.values(state.cards)
       .filter((c) => c.owner === activeCard.owner && c.zone === 'leylineRow')
       .sort((a, b) => a.zoneIndex - b.zoneIndex);
-    // A Leyline that entered exhausted this turn (resonanceLocked) hasn't
-    // legitimately produced any Resonance yet — mirrors the same exclusion
-    // in reducer.ts's MOVE_CARD payment logic.
-    const alreadyExhausted = leylines.filter((c) => c.exhausted && !c.resonanceLocked).length;
-    const shortfall = Math.max(0, activeCard.cost - alreadyExhausted);
+    // What they've already Channeled for it themselves comes first (payFor).
+    const shortfall = Math.max(0, activeCard.cost - (state.turnUse?.[activeCard.owner]?.channeled ?? 0));
     // Basic Leylines (no rarity emblem) preview as the ones that would get
     // tapped first — same priority as the reducer's actual payment logic,
     // so the highlight never lies about what dropping would actually do.

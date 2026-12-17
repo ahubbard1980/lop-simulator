@@ -2,13 +2,15 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 
-// Board-wide flourishes for the two "whose go is it" moments:
+// Board-wide flourishes for the "whose go is it" moments:
 //   • New Turn — a gold flare runs along the divider, a banner announces the
 //     turn number and who has Initiative, light sweeps into that player's
 //     half and embers drift toward it.
 //   • Pass Action — a comet of light leaves the passer's Pass Action button,
 //     arcs across the board and bursts on the receiver's, whose half glows.
-// Both are driven by state changes, not button clicks, so they also play on
+//   • No actions left — a slimmer banner on the divider, when a player runs
+//     out of things to do this turn and stops being passed the Action.
+// All are driven by state changes, not button clicks, so they also play on
 // the other client in an online game (and for the opponent's moves). Purely
 // decorative: the overlay never takes pointer events.
 
@@ -17,6 +19,7 @@ type Fx =
   | { kind: 'turn'; id: number; turn: number; toMe: boolean }
   | { kind: 'action'; id: number; toMe: boolean; from: Point; to: Point; width: number };
 
+const SPENT_FX_MS = 2700;
 const TURN_FX_MS = 2100;
 const ACTION_FX_MS = 1500;
 const EMBERS = 18;
@@ -71,6 +74,28 @@ export function TurnFx() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turn, initiative, actionHolder]);
 
+  // Apart from the comet above: a player's last pass both hands over the
+  // Action and shows they have nothing left. Not when the same pass begins
+  // Concentrate, which has its own opening.
+  const noActions = useGameStore((s) => s.state?.noActions);
+  const concentrating = useGameStore((s) => !!s.state?.concentrate);
+  const spentRef = useRef<{ turn?: number; who: string[] } | null>(null);
+  const [spent, setSpent] = useState<{ id: number; me: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const prev = spentRef.current;
+    spentRef.current = { turn, who: noActions ?? [] };
+    if (concentrating) setSpent(null);
+    if (!prev || prev.turn !== turn || concentrating || prefersReducedMotion()) return;
+    const who = noActions?.find((p) => !prev.who.includes(p));
+    if (who) setSpent({ id: Date.now(), me: who === activeViewer });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turn, noActions, concentrating]);
+  useEffect(() => {
+    if (!spent) return;
+    const t = window.setTimeout(() => setSpent((cur) => (cur?.id === spent.id ? null : cur)), SPENT_FX_MS);
+    return () => window.clearTimeout(t);
+  }, [spent]);
+
   useEffect(() => {
     if (!fx) return;
     const t = window.setTimeout(() => setFx((cur) => (cur?.id === fx.id ? null : cur)), fx.kind === 'turn' ? TURN_FX_MS : ACTION_FX_MS);
@@ -81,6 +106,19 @@ export function TurnFx() {
     <div ref={rootRef} className="turnfx" aria-hidden="true">
       {fx?.kind === 'turn' && <TurnBurst key={fx.id} turn={fx.turn} toMe={fx.toMe} />}
       {fx?.kind === 'action' && <ActionComet key={fx.id} fx={fx} />}
+      {spent && (
+        <div key={spent.id} className="turnfx-banner turnfx-spent">
+          <div className="turnfx-ribbon" />
+          <div className="turnfx-banner-content">
+            <span className="turnfx-rule turnfx-rule-left" />
+            <div className="turnfx-text">
+              <div className="turnfx-title">{spent.me ? 'No Actions Left' : 'Opponent Has No Actions Left'}</div>
+              <div className="turnfx-sub">{spent.me ? 'Your opponent keeps the Action' : 'The Action stays with you'}</div>
+            </div>
+            <span className="turnfx-rule turnfx-rule-right" />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

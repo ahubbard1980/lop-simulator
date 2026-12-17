@@ -23,4 +23,7 @@
 // 13: the state keeps the Leyline each player has played this turn
 // (leylinePlayed), so one can still be played in the Concentrate phase.
 // 14: creatures with Prepared enter the field ready, like those with Rush.
-export const ENGINE_PROTOCOL = 14;
+// 15: a player with nothing left to do isn't passed the Action, and passing
+// to one already shown that way begins Concentrate (options.ts); STILL_ACTING.
+// Auto-pay no longer counts Leylines already spent on an earlier card.
+export const ENGINE_PROTOCOL = 15;

@@ -146,6 +146,7 @@ export function buildTutorialState(): GameState {
     log: [{ id: 'log_start', timestamp: Date.now(), player: null, message: 'The tutorial begins.', kind: 'action' }],
     // Two seats, with the other hand face down, as online (the script plays p2).
     mode: 'hotseat',
+    scripted: true,
     rngState: seed,
   };
 }

@@ -96,10 +96,7 @@ export async function playTutorial(d: Director): Promise<void> {
     if (owner === 'p2') ascension('p2');
     await d.wait(800);
   };
-  /**
-   * Exhausts `n` more Leylines. Auto-pay counts the ones already exhausted
-   * this turn toward a spell's cost, so a turn's second spell comes up short.
-   */
+  /** Exhausts `n` more Leylines, for what auto-pay doesn't cover: an Intervene cost, an ability. */
   const payMore = (p: PlayerId, n: number) =>
     leylines(p, 'leylineRow')
       .filter((c) => !c.exhausted)
@@ -327,7 +324,6 @@ export async function playTutorial(d: Director): Promise<void> {
   // The blockers are exhausted, so Khaz builds up the one creature that isn't.
   sounds.plays();
   d.do({ type: 'ATTACH_CARD', player: 'p2', cardId: C.fragment, toCardId: skeleton });
-  payMore('p2', 1);
   await d.wait(700);
   d.pop(card(skeleton), '+2/+2', 'boost');
   sounds.boost();
@@ -469,7 +465,6 @@ export async function playTutorial(d: Director): Promise<void> {
   await d.ask('t5-05-once-more', passing());
   await d.wait(600);
   await khazCasts(C.skirmisher2);
-  payMore('p2', 2);
   await khazAttacks([C.skirmisher2, skeleton, raised]);
   await d.say('t5-06-all-in', {
     title: 'All in',
@@ -501,7 +496,6 @@ export async function playTutorial(d: Director): Promise<void> {
     title: 'For Lumoria!',
     chant: true,
   });
-  payMore('p1', 2);
   await d.wait(1200);
   for (let i = 0; i < 3; i += 1) {
     d.do(tokenAction(knightToken, 'p1', 'p1', { ready: true }));

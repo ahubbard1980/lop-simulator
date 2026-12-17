@@ -79,6 +79,9 @@ export interface CardInstance {
   resonanceLocked?: boolean;
 
   counters: Record<string, number>;
+  /** The turn it came into play (or changed sides), while it's on the field:
+   * a creature without Rush is Bound that turn (engine/options.ts). */
+  arrivedTurn?: number;
 }
 
 export interface PlayerState {
@@ -176,6 +179,14 @@ export interface GameState {
    * acting too begins Concentrate (engine/concentrate.ts). Cleared by any
    * action, and by a pass that isn't empty. */
   passedOut?: PlayerId;
+  /** Players shown as having no actions left this turn (engine/options.ts):
+   * the Action isn't passed to them, and the other player's next pass begins
+   * Concentrate. One who gets an option back leaves the list. */
+  noActions?: PlayerId[];
+  /** What each player has used up this turn, as far as the board shows it. */
+  turnUse?: Partial<Record<PlayerId, TurnUse>>;
+  /** The tutorial: every pass is scripted, so none is skipped. */
+  scripted?: boolean;
   /** Present during the Leyline step after the start-of-turn draw: each
    * player plays a Leyline or declines, then the triggers line up. */
   leylineStep?: LeylineStepState;
@@ -188,6 +199,23 @@ export interface GameState {
   /** This turn's start-of-turn triggers still to resolve, in order — the
    * Initiative player's first (engine/turnTriggers.ts). Absent when none. */
   turnTriggers?: TurnTrigger[];
+}
+
+export interface TurnUse {
+  /** Resonance Channeled (cards exhausted for it) and not yet spent on a card. */
+  channeled?: number;
+  /** Focus spent while holding the Action: on an Edict, an Ultimate or a Champion. */
+  focus?: number;
+  /** How much of that went in the clicks just made, which clicking back up corrects. */
+  focusRun?: number;
+  /** Life gained. */
+  healed?: number;
+  /** The creatures they've attacked with: their one combat of the turn is used. */
+  attacked?: string[];
+  /** The last pass left them out, having nothing to do with the Action. */
+  skipped?: boolean;
+  /** They've said they can still act, whatever the board looks like. */
+  stillActing?: boolean;
 }
 
 export interface TurnTrigger {

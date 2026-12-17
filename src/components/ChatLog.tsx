@@ -30,7 +30,7 @@ const CATEGORIES: [Category, RegExp][] = [
   ['deck', /\b(draws|mills|shuffles|mulligans|keeps their opening hand|looks at the top|on the (top|bottom) of their deck)\b/],
   ['tap', /\b(exhausts|readies)\b|permanents ready/],
   ['arrow', /\b(points .+ at|clears an arrow)\b/],
-  ['pass', /\bnow has the Action\b/],
+  ['pass', /\bnow has the Action\b|\bno actions left\b|\bcan still act\b/],
   ['move', /\b(moves|attaches|detaches|conjures|reveals|flips)\b/],
 ];
 function categorize(message: string): Category {

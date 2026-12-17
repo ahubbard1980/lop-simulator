@@ -39,6 +39,9 @@ export type Action = BaseAction &
     // recorded before it existed still replay; when present, a press that
     // has gone stale (the other player passed first) does nothing.
     | { type: 'PASS_ACTION'; from?: PlayerId }
+    /** "I can still act": the board shows this player as out of actions
+     * (engine/options.ts) and they aren't. Holds for the rest of the turn. */
+    | { type: 'STILL_ACTING'; turn?: number }
     | { type: 'CHAT'; text: string }
     // Leave the Concentrate phase back to the Action Phase (concentrate.ts).
     /** `phase`: the Concentrate phase it backs out of (ConcentrateState.id) — a

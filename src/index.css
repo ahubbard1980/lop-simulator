@@ -1917,6 +1917,30 @@ button {
   color: #6d6e76;
   font-style: italic;
 }
+/* Nothing left to do this turn: cold and still. On your own panel it can be
+   pressed to say otherwise, and says so under the pointer. */
+.pass-action-btn.is-spent {
+  color: #9fb2c4;
+  background: linear-gradient(180deg, #1b222b, #11161c);
+  border-color: #3d4d5d;
+}
+.pass-action-btn.is-spent:disabled:hover,
+.pass-action-btn.is-spent:disabled:hover .btn-icon {
+  transform: none;
+}
+.pass-action-btn .object-label {
+  display: none;
+}
+.pass-action-btn.can-object:is(:hover, :focus-visible) {
+  color: #e9f4ff;
+  border-color: #7fa3c2;
+}
+.pass-action-btn.can-object:is(:hover, :focus-visible) .spent-label {
+  display: none;
+}
+.pass-action-btn.can-object:is(:hover, :focus-visible) .object-label {
+  display: inline;
+}
 .pass-action-btn-active:hover {
   color: #1d1408;
   border-color: #fff1c8;
@@ -2820,6 +2844,23 @@ button {
     opacity: 1;
     transform: translateY(0);
   }
+}
+/* No actions left: the same banner, slimmer and silver. */
+.turnfx-spent {
+  height: calc(86px * var(--bs, 1));
+  margin-top: calc(-43px * var(--bs, 1));
+  animation-duration: 2.6s;
+}
+.turnfx-spent .turnfx-title {
+  font-size: calc(26px * var(--bs, 1));
+  letter-spacing: 0.1em;
+  padding-left: 0.1em;
+  background-image: linear-gradient(100deg, #7f93a6 0%, #cfdbe6 30%, #ffffff 50%, #cfdbe6 70%, #7f93a6 100%);
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.7)) drop-shadow(0 0 12px rgba(160, 196, 226, 0.35));
+}
+.turnfx-spent .turnfx-sub {
+  letter-spacing: 0.2em;
+  padding-left: 0.2em;
 }
 /* Filigree rules either side of the title, each ending in a diamond. */
 .turnfx-rule {
