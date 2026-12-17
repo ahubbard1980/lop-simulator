@@ -34,7 +34,7 @@ const LORDS = {
     ascend: '[shouting, commanding an army] Silverdawn! Close ranks behind them!',
   },
   Seralyth: {
-    'match-start': '[slow, deliberate, cold] Look again. Your reflection moved first.',
+    'match-start': '[slow, deliberate, cold] Your reflection is a soulless domain.',
     ascend: '[slow, cold, commanding] Step out of the ice. Take their places.',
   },
   Elowen: {

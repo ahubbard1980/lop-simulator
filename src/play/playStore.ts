@@ -85,6 +85,8 @@ function firstLord(start: Remembered): string {
 export const usePlayStore = create<PlayState>((set, get) => {
   const start = remembered();
   const lordSlug = firstLord(start);
+  // The website's "Play as Elowen" (?lord=elowen&deck=starter) means their starter deck, not one built here.
+  if (start.source !== 'starter' && new URLSearchParams(window.location.search).get('deck') === 'starter') start.source = 'starter';
   if (start.source === 'mine' && lordByName(start.custom?.deck.nexusLordName)?.slug !== lordSlug) start.source = 'starter';
   return {
     ...start,

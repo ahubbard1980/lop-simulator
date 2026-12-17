@@ -17,6 +17,16 @@ export interface PaintingMotion {
   flash?: Flash;
 }
 
+/** Which way the wind runs through a sway: from where it's held out to its middle (or leftward). */
+function outward({ still, areas }: Sway): [number, number] {
+  if (!still) return [-1, 0.15];
+  const all = areas.flat();
+  const [ax, ay, bx = ax, by = ay] = still;
+  const x = all.reduce((sum, p) => sum + p[0], 0) / all.length - (ax + bx) / 2;
+  const y = (all.reduce((sum, p) => sum + p[1], 0) / all.length - (ay + by) / 2) * (UH / UW);
+  return Math.hypot(x, y) < 1 ? [-1, 0.15] : [x, y];
+}
+
 /** The card face in the units the specs were tuned in: 1000 wide, 1000·321/230 tall. */
 const UW = 1000;
 const UH = Math.round((UW * 321) / 230);
@@ -50,8 +60,8 @@ function blur(a: Float32Array, w: number, h: number, sigma: number) {
     }
 }
 
-/** Where an effect acts, 0–1 per mask pixel: its areas, fading in from `still`, `keep` spots cut out, edges softened. */
-function drawMask(areas: [number, number][][], soften: number, still?: [number, number], reach = 20, keep: [number, number, number][] = []) {
+/** Where an effect acts, 0–1 per mask pixel: its areas, fading in from `still`, `keep` spots cut out, edges softened (unless `raw`). */
+function drawMask(areas: [number, number][][], soften: number, still?: Sway['still'], reach = 20, keep: [number, number, number][] = [], raw = false) {
   const canvas = document.createElement('canvas');
   canvas.width = MW;
   canvas.height = MH;
@@ -74,15 +84,38 @@ function drawMask(areas: [number, number][][], soften: number, still?: [number, 
       const cx = (x / MW) * 100;
       const cy = (y / MH) * 100;
       if (still) {
-        const d = Math.hypot(cx - still[0], (cy - still[1]) * tall) / reach;
+        // From a point, or from the nearest spot on a line (a flagpole).
+        const [ax, ay, bx = ax, by = ay] = still;
+        const lx = bx - ax;
+        const ly = (by - ay) * tall;
+        const on = lx || ly ? Math.min(1, Math.max(0, ((cx - ax) * lx + (cy - ay) * tall * ly) / (lx * lx + ly * ly))) : 0;
+        const d = Math.hypot(cx - ax - on * lx, (cy - ay) * tall - on * ly) / reach;
         v *= Math.min(1, Math.max(0, (d - 0.12) / 0.88));
       }
       for (const [kx, ky, kr] of keep) if (Math.hypot(cx - kx, (cy - ky) * tall) < kr) v = 0;
       out[y * MW + x] = v;
     }
   }
-  blur(out, MW, MH, (soften / 100) * MW);
+  if (!raw) blur(out, MW, MH, (soften / 100) * MW);
   return out;
+}
+
+/** The widest value within `r` px, in place (a square, done in two passes). */
+function widen(a: Float32Array, w: number, h: number, r: number) {
+  if (r < 1) return;
+  const tmp = new Float32Array(a.length);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let m = 0;
+      for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) m = Math.max(m, a[y * w + k]);
+      tmp[y * w + x] = m;
+    }
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let m = 0;
+      for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) m = Math.max(m, tmp[k * w + x]);
+      a[y * w + x] = m;
+    }
 }
 
 interface Packed {
@@ -198,13 +231,13 @@ void main() {
       flowT = uPeriod[k];
       continue;
     }
-    vec2 drift = uRise[k] > 0.5
-      // Flowing steadily one way (wrapped at the noise's repeat).
-      ? mod(-uFlow[k] * 300.0 * uTime / uPeriod[k] * uGrain[k], 289.0) / uGrain[k]
-      // Drifting back and forth.
-      : vec2(160.0 * swing(uTime, uPeriod[k]), 35.0 * swing(uTime, uPeriod[k] * 0.66));
+    // Flowing steadily one way (wrapped at the noise's repeat).
+    vec2 drift = mod(-uFlow[k] * (uRise[k] > 0.5 ? 300.0 : 210.0) * uTime / uPeriod[k] * uGrain[k], 289.0) / uGrain[k];
     vec2 q = (at + drift) * uGrain[k] + float(k) * 37.1;
-    vec2 n = vec2(fbm(q), fbm(q + vec2(41.7, 93.1)));
+    // Flame and smoke tumble every way at once. Hair and cloth don't: one
+    // wave of wind runs out through them, its two directions a step apart,
+    // so folds roll along instead of the painting stretching like jelly.
+    vec2 n = vec2(fbm(q), fbm(q + (uRise[k] > 0.5 ? vec2(41.7, 93.1) : vec2(0.45, 0.3))));
     push += w * uPush[k] * (n - 0.5) / 0.2 * uAmount[k] * 10.0;
   }
   vec2 from = vUv + push / UNITS;
@@ -282,18 +315,22 @@ const LIGHTS: Record<NonNullable<Heat['light']>, { key: number[]; tint: number[]
   electric: { key: [-0.6, 1.8, 1.8, -2.4], tint: [0.98, 1.04, 1.08], add: [0.04, 0.07, 0.09] },
 };
 
-const glowCache = new WeakMap<PaintingMotion, Map<string, Uint8Array>>();
+const fittedCache = new WeakMap<PaintingMotion, Map<string, Uint8Array>>();
 
 /**
- * The flash's mask made from the painting itself: the painted lights of
+ * The packed masks, fitted to the painting itself, ready to upload.
+ *
+ * A sway with `only` moves just what's painted in those colours inside its
+ * areas — the hair, not the horns in front of it; the flag, not the castle
+ * behind — and as much round it as it swings into.
+ *
+ * A flash with a `light` gets its mask from the painting: the painted lights of
  * `light`'s colours inside its areas, spread out `spread` (% of the card's
  * width) — so a strike lights the sky most beside the bolts and fades off
- * naturally, with no edge of its own — then held inside the areas. The
- * packed masks with it, ready to upload.
+ * naturally, with no edge of its own — then held inside the areas.
  */
-function withGlow(packed: Packed, motion: PaintingMotion, art: HTMLImageElement, src: string): Uint8Array {
-  const flash = motion.flash!;
-  const cached = glowCache.get(motion)?.get(src);
+function fitted(packed: Packed, motion: PaintingMotion, art: HTMLImageElement, src: string): Uint8Array {
+  const cached = fittedCache.get(motion)?.get(src);
   if (cached) return cached;
   const canvas = document.createElement('canvas');
   canvas.width = MW;
@@ -301,25 +338,37 @@ function withGlow(packed: Packed, motion: PaintingMotion, art: HTMLImageElement,
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(art, 0, 0, MW, MH);
   const px = ctx.getImageData(0, 0, MW, MH).data;
-  const [kr, kg, kb, ka] = LIGHTS[flash.light!].key;
-  const c = packed.flash;
-  const area = new Float32Array(MW * MH);
-  const glow = new Float32Array(MW * MH);
-  for (let i = 0; i < area.length; i++) {
-    area[i] = packed.texture[i * 4 + c] / 255;
-    const v = (px[i * 4] * kr + px[i * 4 + 1] * kg + px[i * 4 + 2] * kb) / 255 + ka;
-    glow[i] = Math.max(0, Math.min(1, v)) * area[i];
-  }
-  blur(glow, MW, MH, ((flash.spread ?? 10) / 100) * MW);
-  let max = 0;
-  for (const v of glow) max = Math.max(max, v);
+  /** How much each pixel is of a colour, 0–1. */
+  const match = ([kr, kg, kb, ka]: number[]) =>
+    Float32Array.from({ length: MW * MH }, (_, i) =>
+      Math.max(0, Math.min(1, (px[i * 4] * kr + px[i * 4 + 1] * kg + px[i * 4 + 2] * kb) / 255 + ka)),
+    );
   const texture = packed.texture.slice();
-  for (let i = 0; i < glow.length; i++) {
-    const v = max ? Math.min(1, (glow[i] / max) * 1.6) : 0;
-    texture[i * 4 + c] = Math.round(v * area[i] * 255);
+  packed.sways.forEach((s, c) => {
+    if (!s.only) return;
+    const area = drawMask(s.areas, 0, s.still, s.reach, s.keep, true);
+    const part = match(s.only);
+    for (let i = 0; i < part.length; i++) if (!area[i]) part[i] = 0;
+    widen(part, MW, MH, Math.round(((s.amount * 0.8) / 100) * MW));
+    for (let i = 0; i < part.length; i++) part[i] *= area[i];
+    blur(part, MW, MH, (s.soften / 100) * MW);
+    for (let i = 0; i < part.length; i++) texture[i * 4 + c] = Math.round(Math.min(1, part[i]) * 255);
+  });
+  const { flash } = motion;
+  if (flash?.light) {
+    const c = packed.flash;
+    const area = Float32Array.from({ length: MW * MH }, (_, i) => packed.texture[i * 4 + c] / 255);
+    const glow = match(LIGHTS[flash.light].key).map((v, i) => v * area[i]);
+    blur(glow, MW, MH, ((flash.spread ?? 10) / 100) * MW);
+    let max = 0;
+    for (const v of glow) max = Math.max(max, v);
+    for (let i = 0; i < glow.length; i++) {
+      const v = max ? Math.min(1, (glow[i] / max) * 1.6) : 0;
+      texture[i * 4 + c] = Math.round(v * area[i] * 255);
+    }
   }
-  if (!glowCache.has(motion)) glowCache.set(motion, new Map());
-  glowCache.get(motion)!.set(src, texture);
+  if (!fittedCache.has(motion)) fittedCache.set(motion, new Map());
+  fittedCache.get(motion)!.set(src, texture);
   return texture;
 }
 
@@ -381,7 +430,7 @@ export function startPaintingMotion(host: HTMLElement, src: string, motion: Pain
     gl.uniform2f(u(`uPush[${k}]`), s.push[0], s.push[1]);
     gl.uniform1f(u(`uRise[${k}]`), s.motion === 'flow' ? 2 : s.motion === 'rise' ? 1 : 0);
     gl.uniform1f(u(`uPeriod[${k}]`), s.period ?? (s.motion === 'rise' ? 5.5 : 9.5));
-    const flow = s.toward ?? (s.motion === 'flow' ? [1, 0] : [0, -1]);
+    const flow = s.toward ?? (s.motion === 'flow' ? [1, 0] : s.motion === 'rise' ? [0, -1] : outward(s));
     const len = Math.hypot(flow[0], flow[1]) || 1;
     gl.uniform2f(u(`uFlow[${k}]`), flow[0] / len, flow[1] / len);
   });
@@ -454,11 +503,11 @@ export function startPaintingMotion(host: HTMLElement, src: string, motion: Pain
   art.decoding = 'async';
   art.onload = () => {
     if (stopped) return;
-    if (motion.flash?.light) {
-      // The flash's glow, from the painting's own lights.
+    if (motion.flash?.light || packed.sways.some((s) => s.only)) {
+      // The masks that follow the painting itself.
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, maskTexture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MW, MH, 0, gl.RGBA, gl.UNSIGNED_BYTE, withGlow(packed, motion, art, src));
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MW, MH, 0, gl.RGBA, gl.UNSIGNED_BYTE, fitted(packed, motion, art, src));
     }
     texture(0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, art);

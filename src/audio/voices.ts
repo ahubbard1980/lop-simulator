@@ -18,6 +18,7 @@ export const MATCH_START_VOICES: Record<string, Sfx> = {
   // Each 2.5-7s of speech, set to one loudness: speech RMS × gain ≈ 0.45.
   Lorian: { src: '/audio/voice/lorian-match-start.mp3', gain: 2.1, single: true },
   Aelorian: { src: '/audio/voice/aelorian-match-start.mp3', gain: 2, single: true },
+  Seralyth: { src: '/audio/voice/seralyth-match-start.mp3', gain: 2.75, single: true },
   Elowen: { src: '/audio/voice/elowen-match-start.mp3', gain: 1.95, single: true },
   Fraela: { src: '/audio/voice/fraela-match-start.mp3', gain: 3.4, single: true },
   Ragnar: { src: '/audio/voice/ragnar-match-start.mp3', gain: 2.4, single: true },
@@ -43,6 +44,7 @@ export const ASCEND_VOICES: Record<string, Sfx> = {
   // Each 2.5-6s, louder than their match-start lines to carry over the choir
   // and the slam: speech RMS × gain ≈ 0.6.
   Lorian: { src: '/audio/voice/lorian-ascend.mp3', gain: 4.6, single: true },
+  Seralyth: { src: '/audio/voice/seralyth-ascend.mp3', gain: 3.4, single: true },
   Elowen: { src: '/audio/voice/elowen-ascend.mp3', gain: 2.6, single: true },
   Fraela: { src: '/audio/voice/fraela-ascend.mp3', gain: 3, single: true },
   Seris: { src: '/audio/voice/seris-ascend.mp3', gain: 3.9, single: true },

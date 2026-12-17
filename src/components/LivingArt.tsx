@@ -43,19 +43,25 @@ interface Area {
  */
 export interface Sway {
   /**
-   * 'sway': the field drifts back and forth — hair in the wind, its strands
-   * rippling, clouds churning. 'rise': it churns steadily one way (up, unless
+   * 'sway': a wave of wind runs out through it (`toward`, or away from `still`)
+   * — hair and cloth, their folds rolling along, clouds churning. 'rise': it churns steadily one way (up, unless
    * `toward` says otherwise) — smoke, magic or flame curling up, currents of
    * magic running past. 'flow': the painting's own pixels are carried along
    * `toward`, continuously — a beam pouring out, a stream running — with
    * `amount` how far they travel each `period`.
    */
   motion: 'sway' | 'rise' | 'flow';
-  /** Which way a 'rise' or a 'flow' goes (x, y; default up for a rise, right for a flow). */
+  /** Which way it goes (x, y; by default up for a rise, right for a flow, outward for a sway). */
   toward?: [number, number];
   areas: [number, number][][];
-  /** Where the motion grows from (none: the whole area moves alike). */
-  still?: [number, number];
+  /**
+   * Moves only what's painted in these colours (weights on r, g, b, plus a
+   * bias; 1 is all of it) — hair but not the horns before it, a flag but not
+   * the wall behind.
+   */
+  only?: [number, number, number, number];
+  /** Where the motion grows from, a point or a line between two (none: the whole area moves alike). */
+  still?: [number, number] | [number, number, number, number];
   /** In % of the card's width. */
   reach?: number;
   /** One loop, in seconds (default 9.5 to sway, 5.5 to rise). */
@@ -346,7 +352,9 @@ const SPECS: Record<string, LivingArtSpec> = {
             [33.5, 28.5],
           ],
         ],
-        still: [30, 22],
+        // Her orange hair, not her face, ears or shoulders.
+        only: [2.4, -0.6, -3, -0.15],
+        still: [26.5, 25],
         reach: 34,
         amount: 2.4,
         // Ripples finer along the strands (across) than over them (down).
@@ -531,8 +539,8 @@ const SPECS: Record<string, LivingArtSpec> = {
     ],
   },
 
-  // Vekk, the Infinite Coil: a coiled horror in a sea of molten rock. His
-  // dark coils writhe about his still head, his seven eyes burn and pulse,
+  // Vekk, the Infinite Coil: a coiled horror in a sea of molten rock. The
+  // tentacles of his crown writhe about his still head, his seven eyes burn and pulse,
   // waves of heat roll through the lava, the flames behind him lick upward,
   // and embers drift up off it all.
   Vekk: {
@@ -547,32 +555,41 @@ const SPECS: Record<string, LivingArtSpec> = {
       { x: 32.3, y: 31, size: 3.6, color: 'rgba(255, 40, 60, 0.85)', period: 3.5, delay: 0.3 },
     ],
     sway: [
-      // His coils, writhing — his head held still, the coils further out
-      // moving most. Kept well inside the frame, the rules boxes and the
-      // stat circles: the push reaches past an area's edge.
+      // The tentacles of his crown, writhing out from his skull — it and his
+      // great coils hold still, as do the rocks. Kept well inside the frame:
+      // the push reaches past an area's edge.
       {
         motion: 'sway',
         areas: [
           [
-            [7.6, 15.3],
-            [90.4, 15.3],
-            [90.4, 24.6],
-            [46.5, 24.8],
-            [44, 27],
-            [44, 80.4],
-            [25, 80.4],
-            [24.5, 70.5],
-            [7.6, 68.8],
+            [7, 16],
+            [12, 15.4],
+            [42, 15.4],
+            [46, 18],
+            [50, 16.4],
+            [56, 18],
+            [57.6, 23],
+            [48, 23.4],
+            [44, 22.4],
+            [40, 24],
+            [36, 24.6],
+            [32, 24],
+            [26, 24.2],
+            [21, 23],
+            [14, 20.6],
+            [7, 20],
           ],
         ],
-        still: [28.5, 31],
-        reach: 30,
-        period: 12,
-        amount: 1.8,
-        grain: [0.008, 0.007],
-        push: [0.8, 0.8],
-        soften: 1.2,
-        keep: [[28.5, 31, 8]],
+        // The dark hide, not the fire behind it.
+        only: [-2.6, 0, 2.2, 0.9],
+        still: [29.5, 28],
+        reach: 20,
+        toward: [0.1, -1],
+        period: 8,
+        amount: 1.5,
+        grain: [0.009, 0.009],
+        push: [1, 0.35],
+        soften: 1,
       },
       // The flames behind him, top right, licking upward.
       {
@@ -585,6 +602,7 @@ const SPECS: Record<string, LivingArtSpec> = {
             [57, 25.6],
           ],
         ],
+        only: [2.5, 0, -2.5, -0.4],
         period: 2.6,
         amount: 0.9,
         grain: [0.022, 0.011],
@@ -1074,8 +1092,7 @@ const SPECS: Record<string, LivingArtSpec> = {
   },
 
   // Xalith, the Shattered Mind: a storm of a mind in a body of roots. Violet
-  // smoke curls up out of his crown, his branches stir against the burning
-  // sky, the magic in his hand sways back and forth, current crackles
+  // smoke curls up out of his crown (his branches hold still), the magic in his hand sways back and forth, current crackles
   // through the starburst in his chest and the arcs round his hand (only the
   // painted electricity — nothing laid over it), and sparks fly.
   Xalith: {
@@ -1086,15 +1103,20 @@ const SPECS: Record<string, LivingArtSpec> = {
         motion: 'rise',
         areas: [
           [
-            [27, 16.5],
-            [39, 16.5],
-            [38, 22],
-            [35, 27],
-            [31, 29],
-            [28, 26],
-            [27, 21],
+            [26.4, 16],
+            [38.6, 16],
+            [36, 18.4],
+            [34.4, 20.4],
+            [36, 23],
+            [34, 26],
+            [31, 28.6],
+            [28.8, 27.6],
+            [26.8, 24],
+            [25.8, 19.6],
           ],
         ],
+        // The violet smoke, not his branches or the burning sky.
+        only: [0, -2, 3, -0.5],
         still: [31, 30],
         reach: 12,
         period: 4.5,
@@ -1102,29 +1124,6 @@ const SPECS: Record<string, LivingArtSpec> = {
         grain: [0.012, 0.006],
         push: [0.8, 0.5],
         soften: 0.8,
-      },
-      // The branches of his crown, stirring.
-      {
-        motion: 'sway',
-        areas: [
-          [
-            [7.6, 16.5],
-            [46, 16.5],
-            [46, 26],
-            [40, 30],
-            [36, 33],
-            [24, 33],
-            [18, 30],
-            [7.6, 31],
-          ],
-        ],
-        still: [30, 32],
-        reach: 20,
-        period: 11,
-        amount: 1.1,
-        grain: [0.008, 0.008],
-        push: [1, 0.5],
-        soften: 1,
       },
       // The arcs of lightning round his hand, crackling back and forth: the
       // bolt above his hand (left of his forearm) and the arcs below and
@@ -1238,46 +1237,44 @@ const SPECS: Record<string, LivingArtSpec> = {
         push: [0.6, 1],
         soften: 0.6,
       },
-      // His cape billowing above his shoulders (top left) and his hair
-      // streaming out right of his head against the fire — growing from
-      // his head, which holds still. Kept above his skull pauldron: its
-      // horn curl stays out, and its two bone spikes rising into the cape
-      // are held still.
+      // The smoke and hair streaming behind him, either side of his horns —
+      // only the dark smoke: his horns, the skull on his shoulder and its
+      // bone spikes hold still.
       {
         motion: 'sway',
         areas: [
           [
-            [7, 16],
-            [20, 15.6],
-            [21.5, 17.5],
-            [21, 19.8],
-            [18, 20.4],
-            [16, 22.8],
-            [11.5, 23.5],
-            [7, 23.5],
+            [5.5, 16],
+            [12, 15.4],
+            [19.6, 15.4],
+            [21.6, 17.4],
+            [22.8, 19.4],
+            [20, 20.4],
+            [17.6, 21.8],
+            [15.4, 22.4],
+            [11.5, 22],
+            [7, 22.6],
+            [5.5, 21],
           ],
           [
-            [38, 23],
-            [43, 21.5],
-            [45.5, 24],
-            [45.5, 30],
-            [42, 32],
-            [38, 30],
+            [41.6, 15.6],
+            [43.4, 15.6],
+            [45.8, 17],
+            [46, 19.6],
+            [43.8, 21.4],
+            [41.8, 21.6],
+            [42.8, 19],
+            [42.4, 17],
           ],
         ],
-        still: [30, 24],
+        only: [-2, 0, 1.2, 0.9],
+        still: [31, 21],
         reach: 18,
-        period: 9,
+        period: 7,
         amount: 1.4,
         grain: [0.01, 0.007],
-        push: [0.7, 0.8],
+        push: [0.6, 0.9],
         soften: 0.8,
-        keep: [
-          [14.2, 19.2, 2.8],
-          [13.8, 21.8, 2.8],
-          [13.2, 24.2, 2.8],
-          [20.2, 22.4, 1.8],
-        ],
       },
       // The torn tabard hanging from the skull at his belt, its tattered
       // strips swaying (held at the belt; clear of the skulls on his knees).
@@ -1350,51 +1347,74 @@ const SPECS: Record<string, LivingArtSpec> = {
   Mirexa: {
     glows: [{ x: 33.3, y: 76.3, size: 3, color: 'rgba(255, 40, 40, 0.95)', period: 2.5 }],
     sway: [
-      // Her hair.
+      // Her hair: only the white of it, so the collar and spikes below and
+      // the moon behind hold still.
       {
         motion: 'sway',
         areas: [
           [
-            [9, 17],
-            [16, 15.6],
-            [26, 15.6],
-            [34, 16],
-            [38, 18.5],
-            [36, 21],
-            [33, 24],
-            [31, 29],
-            [26, 29],
-            [20, 26],
-            [13, 24],
-            [9, 22],
+            [8, 18.5],
+            [13, 15.6],
+            [44, 15.6],
+            [45.6, 19],
+            [44, 21.6],
+            [38, 21.4],
+            [34, 22.6],
+            [31, 23.8],
+            [26, 25],
+            [20, 25.6],
+            [13, 27.4],
+            [12.6, 23],
+            [8, 22],
+          ],
+          [
+            [45, 20.4],
+            [48.8, 21],
+            [49, 24.4],
+            [47.4, 27.6],
+            [45, 29.4],
+            [43, 27.6],
+            [42.8, 25],
+            [45.4, 23.8],
           ],
         ],
-        still: [36, 23],
+        only: [-2.5, 4, 1.4, -0.5],
+        still: [38.5, 24],
         reach: 22,
-        amount: 1.8,
-        grain: [0.011, 0.0045],
+        period: 8,
+        amount: 1.7,
+        grain: [0.01, 0.005],
         push: [0.4, 1],
-        soften: 1,
+        soften: 0.9,
       },
-      // The tendrils of blood, curling.
+      // The tendrils of blood, curling up from below — the runes and the
+      // rings painted behind them hold still.
       {
         motion: 'sway',
         areas: [
           [
-            [61, 20],
-            [72, 17],
-            [80, 18],
-            [80, 34],
-            [74, 34.5],
-            [65, 34],
-            [61, 30],
+            [60.6, 29],
+            [63, 25.6],
+            [66.4, 21.6],
+            [74, 20],
+            [79, 18.8],
+            [84.6, 19],
+            [84.6, 21],
+            [78, 23.2],
+            [77.8, 28],
+            [77, 34.6],
+            [61.4, 34.6],
           ],
         ],
-        period: 7,
+        only: [4, -6, -1, -0.1],
+        still: [70, 36],
+        reach: 14,
+        toward: [0.15, -1],
+        period: 6,
         amount: 1.3,
-        grain: [0.012, 0.008],
-        push: [0.8, 0.6],
-        soften: 0.8,
+        grain: [0.008, 0.008],
+        push: [1, 0.4],
+        soften: 0.6,
       },
     ],
     heat: {
@@ -1450,6 +1470,8 @@ const SPECS: Record<string, LivingArtSpec> = {
             [7, 22],
           ],
         ],
+        // The white hair, not the horns standing before it.
+        only: [-0.5, 4, 0.5, -1.2],
         still: [28.5, 19],
         reach: 20,
         amount: 1.5,
@@ -1471,6 +1493,7 @@ const SPECS: Record<string, LivingArtSpec> = {
             [7, 31.5],
           ],
         ],
+        only: [-0.5, 4, 0.5, -1.2],
         still: [28.5, 19],
         reach: 20,
         amount: 1.3,
@@ -1478,25 +1501,30 @@ const SPECS: Record<string, LivingArtSpec> = {
         push: [1, 0.3],
         soften: 0.8,
       },
-      // The banner, top right: held at its pole, flying out from it.
+      // The banner, top right: held all down its pole, flying out from it.
+      // Only its red cloth: the pole, the spar and the castle hold still.
       {
         motion: 'sway',
         areas: [
           [
-            [74, 17],
-            [92, 16.5],
-            [92, 28.5],
-            [78, 28.5],
-            [74, 24],
+            [77.6, 15.4],
+            [80, 15.6],
+            [85, 19],
+            [89, 23],
+            [93.4, 25.6],
+            [93.4, 28.8],
+            [78.4, 28.8],
+            [77.8, 22],
           ],
         ],
-        still: [76.5, 18],
-        reach: 14,
-        period: 8,
-        amount: 1.5,
-        grain: [0.01, 0.007],
-        push: [0.6, 0.8],
-        soften: 0.8,
+        only: [4, -4, -1, -0.1],
+        still: [76.8, 14, 78, 30],
+        reach: 13,
+        period: 7,
+        amount: 1.6,
+        grain: [0.009, 0.006],
+        push: [0.5, 1],
+        soften: 0.7,
       },
     ],
     heat: {
