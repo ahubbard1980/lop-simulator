@@ -190,17 +190,6 @@ export const COMMON: Record<string, Step> = {
       x.log(`${x.name(x.me)} ${[kept ? `keeps ${kept} on top` : '', ids.length ? `puts ${ids.length} on the bottom` : ''].filter(Boolean).join(' and ')}`);
     },
   },
-  dies: {
-    text: (c) => {
-      const card = c.state.cards[c.cardIds[0]];
-      return card ? `${card.name} has ${card.damage ?? 0} damage on it, and its defense may be higher than printed. Does it die?` : 'Does it die?';
-    },
-    options: () => [
-      { label: 'It dies', value: 1 },
-      { label: 'It survives', value: 0 },
-    ],
-    run: (x) => void x.kill(x.card(x.cardIds[0])),
-  },
   /** Ascension: did the thing the board can't be sure of count? */
   counted: {
     text: '',
@@ -247,7 +236,7 @@ const coilAttack: Ability = {
   picks: [anyCreature('Choose a creature: it can’t block this turn')],
   run: (x) =>
     x.chosen().forEach((c) => {
-      x.until(c, { note: 'Can’t block' });
+      x.until(c, { cantBlock: true, note: 'Can’t block' });
       x.log(`${c.name} can't block this turn`);
     }),
 };
@@ -375,6 +364,8 @@ function turnedBack(x: Fx) {
     if (a.fromCardId === card.id) delete x.state.arrows[a.id];
   });
   card.exhausted = false;
+  const { combat } = x.state;
+  if (combat) combat.attacks = combat.attacks.filter((a) => a.cardId !== card.id);
   x.until(card, { note: 'Out of combat' });
   x.log(`${card.name} is readied and removed from combat`);
 }
@@ -403,8 +394,6 @@ const whelpFire = (resonance: number): Ability => ({
   payWith: (x) => void x.kill(x.card(x.picks[0]?.[0]), 'is sacrificed'),
   run: (x) => x.chosen(1).forEach((c) => x.damage(c, 1)),
 });
-
-const bloodSiphon = (text: string): Ability => ({ id: 'blood', kind: 'trigger', name: 'Combat damage with a Blood counter', text, manual: true, run: (x) => x.siphon(1) });
 
 const movePicks: Pick[] = [
   { prompt: 'Choose a creature to take a +1/+1 counter from', min: 1, max: 1, none: 'No +1/+1 counters on your creatures', legal: (c) => creatures(c.state, c.me).filter((k) => counters(k, PLUS) > 0) },
@@ -697,7 +686,8 @@ export const LORDS: Record<string, LordDef> = {
           focus: 8,
           text: 'Inflict X damage to each enemy creature, where X is 2 plus twice the number of Frost counters on permanents. Then conjure two 3/3 Reflection Constructs with Prepared.',
           run: (x) => {
-            const frost = permanents(x.state).reduce((n, c) => n + counters(c, 'Frost'), 0);
+            // Only the ones she put there.
+            const frost = permanents(x.state).reduce((n, c) => n + (c.frostBy?.filter((p) => p === x.me).length ?? 0), 0);
             x.theirs().forEach((c) => x.damage(c, 2 + 2 * frost));
             x.conjure('3/3 arcane Reflection Construct', 2, { ready: true });
           },
@@ -1031,7 +1021,6 @@ export const LORDS: Record<string, LordDef> = {
           picks: [mine('Choose a creature you control: Blood counter')],
           run: (x) => x.chosen().forEach((c) => x.counter(c, 'Blood')),
         },
-        bloodSiphon('Siphon 1.'),
       ],
     },
     back: {
@@ -1045,7 +1034,6 @@ export const LORDS: Record<string, LordDef> = {
           picks: [mine('Choose up to two creatures you control: Blood counters', 2)],
           run: (x) => x.chosen().forEach((c) => x.counter(c, 'Blood')),
         },
-        bloodSiphon('Siphon 1. Bloodtithe: Focus the enemy doesn’t have, they lose in life.'),
       ],
     },
   },

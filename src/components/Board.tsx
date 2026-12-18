@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DndContext, DragOverlay, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
-import type { DragEndEvent, DragStartEvent, Modifier } from '@dnd-kit/core';
+import { DndContext, DragOverlay, PointerSensor, getClientRect, useSensor, useSensors } from '@dnd-kit/core';
+import type { MeasuringConfiguration, DragEndEvent, DragStartEvent, Modifier } from '@dnd-kit/core';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 import { PlayerArea } from './PlayerArea';
 import { ChantsZone } from './ChantsZone';
+import { useAfterFx } from './landFlight';
 import { Sidebar } from './Sidebar';
 import { ZoneOverlay } from './ZoneOverlay';
 import { seesDeckCardFace } from './deckView';
@@ -24,6 +25,13 @@ import { ConcentrateAmbience } from './ConcentrateAmbience';
 import { TurnFx } from './TurnFx';
 import { AbilityPrompt } from './AbilityPrompt';
 import { LordMenu } from './LordMenu';
+import { AbilityMenu } from './AbilityMenu';
+import { CombatBar, LastBreath } from './CombatBar';
+import { CombatFx } from './CombatFx';
+import { Notice } from './Notice';
+import { dropCard } from './playCards';
+import { leylinesFor } from '../engine/boardOps';
+import { castProblem } from '../engine/rules/cast';
 import { MulliganStatus, MulliganWindow } from './MulliganWindow';
 import { NetBanner } from './NetStatus';
 import { DiceFx } from './DiceFx';
@@ -47,7 +55,7 @@ import type { ActionInput } from '../engine/actions';
 const MARQUEE_THRESHOLD = 4;
 
 // Chants don't sit on the board — "playing" one means putting it on the
-// shared Chants stack (see ChantsZone.tsx). Any drop that would land a
+// stack (see ChantsZone.tsx), on the board's centre line. Any drop that would land a
 // Chant on the field or Leyline row, whether on the zone or on a card in
 // it, goes to the stack instead.
 const PLAY_ZONES = new Set(['field', 'leylineRow']);
@@ -133,6 +141,13 @@ const centerOverlayOnCursor: Modifier = ({ transform, activatorEvent, activeNode
     y: transform.y + grabOffsetY - overlayNodeRect.height / 2,
   };
 };
+/**
+ * Where things can be dropped, as they're drawn. Left to itself dnd-kit undoes
+ * each one's own transform first, which turned every card that is turned — an
+ * exhausted one, or any of the opponent's — inside out, so nothing could be
+ * dropped on it.
+ */
+const MEASURING: MeasuringConfiguration = { droppable: { measure: (el) => getClientRect(el) } };
 const DRAG_OVERLAY_MODIFIERS = [centerOverlayOnCursor];
 
 /** Where a card counts as in play, for the enter-play swoosh. */
@@ -148,6 +163,7 @@ export function Board() {
   // under half the shared game volume, behind the play.
   useMusicPlaylist(GAME_TRACKS, GAME_VOLUME * 0.45);
   const state = useGameStore((s) => s.state);
+  const concentrating = useAfterFx(!!state?.concentrate);
   const dispatch = useGameStore((s) => s.dispatch);
   const activeViewer = useUIStore((s) => s.activeViewer);
   // The viewer's Nexus Lord speaks as the match begins (game 1, once their
@@ -274,7 +290,7 @@ export function Board() {
       // Only empty board/chants background starts a marquee — not cards
       // (dnd-kit owns those drags) and not buttons/inputs/etc.
       if (target?.closest('[data-card-id], button, input, textarea, select, a')) return;
-      if (!target?.closest('.board-play-surface, .chants-zone')) return;
+      if (!target?.closest('.board-play-surface')) return;
 
       drag.active = true;
       drag.startX = e.clientX;
@@ -473,7 +489,9 @@ export function Board() {
       return;
     }
 
-    moveOneCard(dispatch, state, activeViewer, cardId, overId, true);
+    const byHand = () => moveOneCard(dispatch, useGameStore.getState().state ?? state, activeViewer, cardId, overId, true);
+    // The rules take it from there (playCards.ts), or it's moved by hand.
+    if (!dropCard(state, activeViewer, cardId, overId, dispatch, byHand)) byHand();
     swooshIfEnteredPlay();
   }, [dispatch]);
 
@@ -493,17 +511,10 @@ export function Board() {
     if (!state || !activeCard || activeCard.zone !== 'hand' || typeof activeCard.cost !== 'number' || activeCard.cost <= 0) {
       return EMPTY_LEYLINE_ID_SET;
     }
-    const leylines = Object.values(state.cards)
-      .filter((c) => c.owner === activeCard.owner && c.zone === 'leylineRow')
-      .sort((a, b) => a.zoneIndex - b.zoneIndex);
-    // What they've already Channeled for it themselves comes first (payFor).
-    const shortfall = Math.max(0, activeCard.cost - (state.turnUse?.[activeCard.owner]?.channeled ?? 0));
-    // Basic Leylines (no rarity emblem) preview as the ones that would get
-    // tapped first — same priority as the reducer's actual payment logic,
-    // so the highlight never lies about what dropping would actually do.
-    const untapped = leylines.filter((c) => !c.exhausted);
-    untapped.sort((a, b) => (a.rarity ? 1 : 0) - (b.rarity ? 1 : 0));
-    return new Set(untapped.slice(0, shortfall).map((c) => c.id));
+    // What it really costs, cast now (engine/rules/costs.ts), and the Leylines
+    // the reducer would take it from: the highlight never lies about either.
+    const cost = state.scripted ? activeCard.cost : (castProblem(state, activeCard.owner, activeCard).way?.resonance ?? activeCard.cost);
+    return new Set(leylinesFor(state, activeCard.owner, cost).leylines.map((c) => c.id));
   }, [state, activeCard]);
 
   if (!state) return null;
@@ -527,6 +538,7 @@ export function Board() {
   return (
     <DndContext
       sensors={sensors}
+      measuring={MEASURING}
       collisionDetection={cardAwareCollisionDetection}
       onDragStart={handleDragStart}
       onDragEnd={(e) => {
@@ -536,7 +548,7 @@ export function Board() {
       onDragCancel={clearActiveDrag}
     >
       <BoardLayoutContext.Provider value={layout}>
-      <div className={`board-root${activeDrag ? ' dragging-active' : ''}${state?.concentrate ? ' is-concentrating' : ''}${state?.leylineStep ? ' is-leyline-step' : ''}`} style={boardLayoutCssVars(layout) as React.CSSProperties}>
+      <div className={`board-root${activeDrag ? ' dragging-active' : ''}${concentrating ? ' is-concentrating' : ''}${state?.leylineStep ? ' is-leyline-step' : ''}`} style={boardLayoutCssVars(layout) as React.CSSProperties}>
         <div ref={surfaceRef} className="board-play-surface" onContextMenu={onBoardContextMenu}>
           <div className="board-half board-half-top">
             <AscendedField player={topPlayer} half="top" />
@@ -547,7 +559,9 @@ export function Board() {
             <ConcentrateBanner />
             <LeylineStepBanner />
             <TurnTriggers />
+            <ChantsZone viewer={activeViewer} />
             <AbilityPrompt />
+            <CombatBar />
           </div>
           <div className="board-half board-half-bottom">
             <AscendedField player={bottomPlayer} half="bottom" />
@@ -557,6 +571,9 @@ export function Board() {
           <ConcentrateOrbs />
           <ConcentrateAmbience />
           <DiceFx />
+          <CombatFx />
+          <LastBreath />
+          <Notice />
           <MulliganWindow />
           <MulliganStatus />
           <MatchFlow />
@@ -564,7 +581,6 @@ export function Board() {
           <RevealStatus />
           <NetBanner />
         </div>
-        <ChantsZone viewer={activeViewer} />
         <Sidebar />
       </div>
       </BoardLayoutContext.Provider>
@@ -602,6 +618,7 @@ export function Board() {
         />
       )}
       <LordMenu />
+      <AbilityMenu />
       <ContextMenu />
       <PeekOverlay />
       <TokenPickerOverlay />

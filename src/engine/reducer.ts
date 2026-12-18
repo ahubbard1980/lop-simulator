@@ -5,53 +5,11 @@ import { TAPPABLE_ZONES, banishedTokens, cardsInZone, drawCards, nextSharedZoneI
 import { seededShuffle, rollDie } from './rng';
 import { arrivesReady, isAscended } from './keywords';
 import { canConcentrate, quietAction } from './concentrate';
-import { collectTurnTriggers } from './turnTriggers';
-import { SEATS, isLeylineCard, isSeated } from './leylineStep';
-import { channelOf, looksLikeAttack, outOfActions } from './options';
-import { applyPending, doer, endTurn, settle, startOfTurn } from './pending';
+import { isLeylineCard, isSeated } from './leylineStep';
+import { channelOf, outOfActions } from './options';
+import { applyPending, doer, settle, startOfTurn } from './pending';
+import { awakenDraw, beginLeylineStep, endTurn, finishLeylineStep, passAction, readyAll, firstToAct } from './turn';
 import { gameDecided, hasSubmitted, isResplitOf, matchWinner, otherPlayer, sideboarding, winsOf } from './match';
-
-/** Readies every permanent in play and both Nexus Lords. */
-function readyAll(draft: GameState) {
-  Object.values(draft.cards).forEach((card) => {
-    if (TAPPABLE_ZONES.has(card.zone)) {
-      card.exhausted = false;
-      card.resonanceLocked = false;
-    }
-  });
-}
-
-/**
- * The Awaken draw: at the start of every turn, the first included, both
- * players draw a card. A player with no cards at all (Goldfish's empty
- * opponent) is skipped; one whose deck has run out is noted in the log, and
- * the loss that follows is left to the players.
- */
-function awakenDraw(draft: GameState, by: Action['player']) {
-  const drew: string[] = [];
-  (Object.keys(draft.players) as PlayerId[]).forEach((p) => {
-    if (!Object.values(draft.cards).some((c) => c.owner === p && c.type !== 'Token')) return;
-    if (drawCards(draft, p, 1) > 0) drew.push(playerName(draft, p));
-    else pushLog(draft, by, `${playerName(draft, p)} has no cards left to draw`);
-  });
-  if (drew.length) pushLog(draft, by, `${drew.join(' and ')} ${drew.length > 1 ? 'each draw' : 'draws'} a card`);
-}
-
-/**
- * Awaken. A permanent with Frost counters loses one instead of readying, and
- * a Nexus Lord with any loses one as well as readying.
- */
-function thaw(draft: GameState) {
-  const frosted = Object.values(draft.cards).filter((c) => TAPPABLE_ZONES.has(c.zone) && (c.counters.Frost ?? 0) > 0);
-  const asleep = new Set(frosted.filter((c) => c.zone !== 'nexusLord' && c.exhausted).map((c) => c.id));
-  readyAll(draft);
-  frosted.forEach((c) => {
-    if (asleep.has(c.id)) c.exhausted = true;
-    if (c.counters.Frost > 1) c.counters.Frost -= 1;
-    else delete c.counters.Frost;
-  });
-  if (asleep.size) pushLog(draft, null, `${[...asleep].map((id) => draft.cards[id].name).join(', ')} ${asleep.size === 1 ? 'loses' : 'each lose'} a Frost counter instead of readying`);
-}
 
 /** Is any player still choosing their opening hand? */
 export function mulliganPending(state: GameState): boolean {
@@ -63,49 +21,6 @@ function afterMulligan(draft: GameState, by: Action['player']) {
   if (mulliganPending(draft)) return;
   awakenDraw(draft, by);
   beginLeylineStep(draft, by);
-}
-
-/** After the start-of-turn draw: the Leyline step (leylineStep.ts). Every
- * seated player takes part, Leyline in hand or not — skipping the ones
- * without would tell the other player what isn't in their hand. */
-function beginLeylineStep(draft: GameState, by: Action['player']) {
-  const done = SEATS.filter((p) => !isSeated(draft, p));
-  if (done.length === SEATS.length) {
-    delete draft.leylineStep;
-    queueTurnTriggers(draft, by);
-    return;
-  }
-  draft.leylineStep = { done };
-  pushLog(draft, by, 'Leyline step — play a Leyline from your hand, or decline');
-}
-
-/** A player is done with the Leyline step; once both are, the triggers line up. */
-function finishLeylineStep(draft: GameState, player: PlayerId, by: Action['player']) {
-  const step = draft.leylineStep;
-  if (!step || step.done.includes(player)) return;
-  step.done.push(player);
-  if (SEATS.every((p) => step.done.includes(p))) {
-    delete draft.leylineStep;
-    queueTurnTriggers(draft, by);
-  }
-}
-
-/** The start-of-turn triggers line up, Initiative's first (turnTriggers.ts). */
-function queueTurnTriggers(draft: GameState, by: Action['player']) {
-  const triggers = collectTurnTriggers(draft);
-  if (triggers.length === 0) {
-    delete draft.turnTriggers;
-    return;
-  }
-  draft.turnTriggers = triggers;
-  const names = (p: PlayerId) =>
-    triggers
-      .filter((t) => t.player === p)
-      .map((t) => draft.cards[t.cardId].name)
-      .join(', ');
-  const first = triggers[0].player;
-  const second = first === 'p1' ? 'p2' : 'p1';
-  pushLog(draft, by, `Start-of-turn triggers — ${playerName(draft, first)}: ${names(first)}${names(second) ? `; then ${playerName(draft, second)}: ${names(second)}` : ''}`);
 }
 
 export function reduce(state: GameState, action: Action): GameState {
@@ -154,25 +69,10 @@ function noteUse(state: GameState, action: Action, next: GameState): GameState {
       const use = next.turnUse?.[card.owner];
       if (action.exhausted) {
         if (channeled) return edit(card.owner, (u) => void (u.channeled = (u.channeled ?? 0) + channeled));
-        if (mine(card.owner) && looksLikeAttack(state, card)) return edit(card.owner, (u) => void (u.attacked ??= []).push(card.id));
       } else if (channeled && use?.channeled) {
         return edit(card.owner, (u) => void (u.channeled = Math.max(0, u.channeled! - channeled)));
-      } else if (use?.attacked?.includes(card.id)) {
-        // Exhausted by mistake, or the attack taken back.
-        return edit(card.owner, (u) => void (u.attacked = u.attacked!.filter((id) => id !== card.id)));
       }
       return next;
-    }
-    case 'CREATE_ARROW': {
-      // A Steadfast creature attacks without exhausting: pointing it at the
-      // enemy Lord (or, with Hunt, at a creature) is all there is to see.
-      const from = state.cards[action.fromCardId];
-      const to = state.cards[action.toCardId];
-      if (!from || !to || from.owner === to.owner || !mine(from.owner)) return next;
-      const text = from.rulesText ?? '';
-      if (to.zone !== 'nexusLord' && !/\bHunt\b/.test(text)) return next;
-      if (/\{focus:/.test(text) || !looksLikeAttack(state, from)) return next;
-      return edit(from.owner, (u) => void (u.attacked ??= []).push(from.id));
     }
     case 'ADJUST_PLAYER_COUNTER':
     case 'SET_PLAYER_COUNTER': {
@@ -259,6 +159,9 @@ function pruneTurnTriggers(state: GameState): GameState {
  * field, for its owner to deal with), and one riding a host that changed
  * sides goes with it — otherwise neither would be drawn anywhere. */
 function pruneAttachments(state: GameState): GameState {
+  // In a real game what was attached is put right with everything else
+  // (rules/checks.ts), and stays its own controller's wherever it goes.
+  if (!state.scripted) return state;
   const loose = (c: CardInstance) => {
     const host = c.attachedTo ? state.cards[c.attachedTo] : undefined;
     if (!c.attachedTo) return false;
@@ -464,15 +367,16 @@ function produceFor(state: GameState, action: Action): GameState {
         // On a Nexus Lord it's still a card on its controller's field — the
         // Lord's slot holds only the Lord.
         card.zone = 'field';
-        card.owner = target.owner;
+        const wearer = draft.scripted ? target.owner : card.owner;
+        card.owner = wearer;
         card.faceDown = false;
-        if (fromZone !== 'field') card.zoneIndex = nextZoneIndex(draft, target.owner, 'field');
+        if (fromZone !== 'field') card.zoneIndex = nextZoneIndex(draft, wearer, 'field');
         // Whatever was attached to it goes along to the new host.
         Object.values(draft.cards).forEach((c) => {
           if (c.attachedTo === card.id) c.attachedTo = target.id;
         });
         // Cast from the hand straight onto its host, it's paid for like any spell.
-        if (fromZone === 'hand') payFor(draft, card, target.owner, action.player);
+        if (fromZone === 'hand') payFor(draft, card, wearer, action.player);
         pushLog(draft, action.player, `${playerName(draft, action.player)} attaches ${card.name} to ${target.name}`);
         break;
       }
@@ -501,6 +405,8 @@ function produceFor(state: GameState, action: Action): GameState {
         draft.rngState = nextSeed;
         [...top, ...result, ...bottom].forEach((id, i) => {
           draft.cards[id].zoneIndex = i;
+          // A shuffled deck keeps no secrets shown.
+          if (!kept.has(id)) draft.cards[id].revealedTo = [];
         });
         const keeps = [
           top.length && `${top.length} card${top.length === 1 ? '' : 's'} on top`,
@@ -572,64 +478,10 @@ function produceFor(state: GameState, action: Action): GameState {
         // and the Action Phase waits for the Leyline step.
         if (mulliganPending(draft) || draft.leylineStep) return;
         // Nor can it move on with an ability still resolving (pending.ts).
-        if (draft.pending?.length) return;
-        const passer = draft.actionHolder;
-        const to = otherPlayer(passer);
-        // Resonance Channeled for an ability is spent with the Action it paid for.
-        if (draft.turnUse?.[passer]) {
-          delete draft.turnUse[passer].channeled;
-          delete draft.turnUse[passer].focusRun;
-          delete draft.turnUse[passer].skipped;
-        }
-        // With nothing left to play, attack with or activate (options.ts),
-        // the other player would only pass it straight back: the Action
-        // stays here. The first time, that's shown, and this player goes on;
-        // after that — or if they had nothing more to do either — the pass
-        // ends the Action Phase.
-        const empty = !isSeated(state, to); // Goldfish's opponent
-        if (!draft.concentrate && !draft.scripted && (empty || outOfActions(state, to))) {
-          const acted = !!draft.actedSincePass;
-          const shown = empty || !!draft.noActions?.includes(to);
-          draft.actedSincePass = false;
-          delete draft.passedOut;
-          if (!shown) (draft.noActions ??= []).push(to);
-          if (acted && !shown) {
-            ((draft.turnUse ??= {})[to] ??= {}).skipped = true;
-            pushLog(draft, action.player, `${playerName(draft, to)} has no actions left this turn — ${playerName(draft, passer)} keeps the Action`);
-            break;
-          }
-          draft.concentrate = { id: action.id, resume: passer, tapped: [] };
-          pushLog(
-            draft,
-            action.player,
-            `${playerName(draft, passer)} passes${empty ? '' : `, and ${playerName(draft, to)} has no actions left`} — Concentrate: exhaust a Concentrate Leyline to gain 1 Focus`,
-          );
-          break;
-        }
-        draft.actionHolder = to;
-        if (draft.concentrate) {
-          pushLog(draft, action.player, `${playerName(draft, to)} now has the Action`);
-          break;
-        }
-        const acted = !!draft.actedSincePass;
-        draft.actedSincePass = false;
-        // Both players passing in a row without acting ends the Action
-        // Phase (concentrate.ts). passedOut is the other player's empty pass,
-        // still standing: anything done since would have cleared it.
-        if (!acted && draft.passedOut && draft.passedOut !== passer) {
-          draft.concentrate = { id: action.id, resume: passer, tapped: [] };
-          pushLog(draft, action.player, `${playerName(draft, passer)} passes too — Concentrate: exhaust a Concentrate Leyline to gain 1 Focus`);
-          break;
-        }
-        // An empty pass doesn't lock its player out: if the other player
-        // acts, the Action comes back to them as usual.
-        if (!acted) {
-          draft.passedOut = passer;
-          pushLog(draft, action.player, `${playerName(draft, passer)} passes — if ${playerName(draft, to)} passes too without acting, Concentrate begins`);
-        } else {
-          delete draft.passedOut;
-          pushLog(draft, action.player, `${playerName(draft, to)} now has the Action`);
-        }
+        if (draft.pending?.length || draft.combat || draft.ending || draft.turnTriggers?.length) return;
+        // Online, only the player who has the Action can pass it.
+        if (draft.online && action.player !== draft.actionHolder) return;
+        passAction(draft, action.player, action.id);
         break;
       }
       case 'CONCENTRATE_BACK': {
@@ -696,10 +548,12 @@ function produceFor(state: GameState, action: Action): GameState {
         // Not while an opening hand is still being chosen: turn 1's draw
         // comes once the last hand is kept (afterMulligan), and an Awaken
         // draw now would put a card in a hand mid-mulligan and then draw again.
-        if (mulliganPending(draft) || draft.pending?.length) return;
+        if (mulliganPending(draft) || draft.pending?.length || draft.combat || draft.ending) return;
         // In Concentrate, both players press New Turn: the first press only
         // says that player is done (Goldfish has no one else to wait for).
         const conc = draft.concentrate;
+        // Online, outside Concentrate, only the player with the Action ends the turn.
+        if (draft.online && !conc && action.player !== draft.actionHolder) return;
         if (conc && draft.mode !== 'goldfish') {
           const ready = conc.ready ?? [];
           if (!ready.includes(action.player)) ready.push(action.player);
@@ -709,41 +563,7 @@ function produceFor(state: GameState, action: Action): GameState {
             return;
           }
         }
-        endTurn(draft, action.id);
-        draft.turn += 1;
-        draft.initiative = draft.initiative === 'p1' ? 'p2' : 'p1';
-        draft.actionHolder = draft.initiative;
-        // A new turn leaves Concentrate and starts passing over.
-        delete draft.concentrate;
-        delete draft.passedOut;
-        delete draft.leylineStep;
-        delete draft.leylinePlayed;
-        delete draft.noActions;
-        delete draft.turnUse;
-        draft.actedSincePass = false;
-        // Awaken: every card readies — a Frosted one loses a Frost counter
-        // instead — then both players draw.
-        thaw(draft);
-        // Targeting/blocking arrows are a turn-scoped bookkeeping aid — clear
-        // the board of them at the start of each new turn rather than letting
-        // stale ones from last turn's combat carry over.
-        draft.arrows = {};
-        // Last turn's Chants have resolved — clear the stack into each
-        // one's owner's Dustrealm, bottom of the stack first so the last
-        // one cast ends up on top.
-        const chants = Object.values(draft.cards)
-          .filter((c) => c.zone === 'chants')
-          .sort((a, b) => a.zoneIndex - b.zoneIndex);
-        // (A token on the stack just ceases to exist.)
-        const kept = chants.filter((c) => sendToDustrealm(draft, c)).length;
-        if (kept > 0) {
-          pushLog(draft, action.player, `${kept} Chant${kept === 1 ? '' : 's'} from the stack ${kept === 1 ? 'goes' : 'go'} to the Dustrealm`);
-        }
-        pushLog(draft, action.player, `Turn ${draft.turn} begins — ${playerName(draft, draft.initiative)} has Initiative, all permanents ready`);
-        awakenDraw(draft, action.player);
-        // Then the Leyline step, and after it the start-of-turn triggers.
-        delete draft.turnTriggers;
-        beginLeylineStep(draft, action.player);
+        endTurn(draft, action.player, action.id);
         break;
       }
       case 'DECLINE_LEYLINE': {
@@ -755,7 +575,7 @@ function produceFor(state: GameState, action: Action): GameState {
       }
       case 'RESOLVE_TRIGGER': {
         const queue = draft.turnTriggers;
-        if (!queue?.length) return;
+        if (!queue?.length || draft.pending?.length) return;
         // Initiative's go first: only the player now resolving has theirs
         // clicked off (TurnTriggers.tsx lets only that player click, online).
         // A second click on the same one, or one from a turn that's over,
@@ -763,9 +583,10 @@ function produceFor(state: GameState, action: Action): GameState {
         if (action.turn !== undefined && action.turn !== draft.turn) return;
         const i = queue.findIndex((t) => t.cardId === action.cardId);
         if (i < 0 || queue[i].player !== queue[0].player) return;
+        if (draft.online && action.player !== queue[0].player) return;
         const [done] = queue.splice(i, 1);
         pushLog(draft, action.player, `${playerName(draft, done.player)} resolves ${draft.cards[done.cardId]?.name ?? 'a trigger'}`);
-        if (draft.cards[done.cardId]?.zone === 'nexusLord') startOfTurn(draft, draft.cards[done.cardId], action.id);
+        startOfTurn(draft, draft.cards[done.cardId], action.id);
         if (queue.length === 0) {
           delete draft.turnTriggers;
           pushLog(draft, action.player, 'Start-of-turn triggers resolved — the Action Phase begins');
@@ -923,7 +744,7 @@ function produceFor(state: GameState, action: Action): GameState {
         if (action.first !== 'p1' && action.first !== 'p2') return;
         m.first = action.first;
         draft.initiative = action.first;
-        draft.actionHolder = action.first;
+        draft.actionHolder = firstToAct(draft);
         const chooser = playerName(draft, m.chooser);
         pushLog(
           draft,
@@ -961,6 +782,10 @@ function produceFor(state: GameState, action: Action): GameState {
         pushLog(draft, action.player, `${playerName(draft, action.player)} submits their deck for game ${m.game + 1}`);
         break;
       }
+      case 'CAST':
+      case 'ACTIVATE':
+      case 'DECLARE_ATTACKERS':
+      case 'DECLARE_BLOCKERS':
       case 'LORD_ABILITY':
       case 'ANSWER_ABILITY':
       case 'TAKE_BACK':

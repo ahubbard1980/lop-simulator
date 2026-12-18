@@ -5,6 +5,7 @@ import { CardView, type CardSize } from './CardView';
 import { cardDragId, cardTargetId } from './dnd';
 import { useUIStore } from '../engine/uiStore';
 import { useGameStore } from '../engine/store';
+import { isCreature } from '../engine/creatureTypes';
 import { buildCardMenuItems } from './cardMenu';
 
 interface DraggableCardProps {
@@ -62,6 +63,16 @@ export function DraggableCard({ card, size, scale, faceDown, style, className, o
   // An ability is being aimed, and this card is part of it (AbilityPrompt.tsx).
   const mark = useUIStore((s) => s.marks?.[card.id]);
   const dispatch = useGameStore((s) => s.dispatch);
+  // Its part in the combat under way.
+  const fights = useGameStore((s) => {
+    const combat = s.state?.combat;
+    if (!combat) return '';
+    if (combat.attacks.some((a) => a.cardId === card.id)) return ' is-attacking';
+    if (combat.attacks.some((a) => a.blockers.includes(card.id))) return ' is-blocking';
+    // The attacker's creatures that stayed home step back, so the attack stands out.
+    return card.zone === 'field' && card.owner === combat.player && isCreature(card) ? ' is-sitting-out' : '';
+  });
+  const fightTag = mark?.tone && mark.role === 'picked' ? mark.tone : fights === ' is-attacking' ? 'attack' : fights === ' is-blocking' ? 'block' : undefined;
 
   const setRefs = (node: HTMLDivElement | null) => {
     setDragRef(node);
@@ -112,8 +123,9 @@ export function DraggableCard({ card, size, scale, faceDown, style, className, o
       showCounters={showCounters}
       onClick={onClick}
       onContextMenu={handleContextMenu}
-      className={`${className ?? ''}${isDragging ? ' is-dragging' : ''}${isOver ? ' is-drop-target' : ''}${isSelected ? ' card-selected' : ''}${isArrowFollowTarget ? ' arrow-follow-target' : ''}${mark ? ` is-mark-${mark.role}` : ''}`}
+      className={`${className ?? ''}${card.exhausted && card.zone === 'field' ? ' is-sideways' : ''}${isDragging ? ' is-dragging' : ''}${isOver ? ' is-drop-target' : ''}${isSelected ? ' card-selected' : ''}${isArrowFollowTarget ? ' arrow-follow-target' : ''}${mark ? ` is-mark-${mark.role}${mark.tone ? ` is-tone-${mark.tone}` : ''}` : fights}`}
       mark={mark}
+      fight={fightTag}
       style={{ ...style, ...dragStyle }}
       arrowButton={arrowButton}
       onArrowPointerDown={handleArrowPointerDown}

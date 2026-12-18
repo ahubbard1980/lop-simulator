@@ -8,6 +8,7 @@ import { useFitScale } from './useFitScale';
 import { boardCardScale, useBoardLayout } from './boardScale';
 import { useLandFlights } from './landFlight';
 import { playChampionEntrance } from './championEntrance';
+import { clickCard, inList, listed, usableNow } from './playCards';
 
 /** A Champion lands with a flare of its affinity (championEntrance.ts). */
 function championLanding(card: CardInstance) {
@@ -69,16 +70,24 @@ interface FieldZoneProps {
 export function FieldZone({ player, cards, viewer, isOpponent }: FieldZoneProps) {
   const dispatch = useGameStore((s) => s.dispatch);
   const hosts = cards.filter((c) => !c.attachedTo).sort((a, b) => a.zoneIndex - b.zoneIndex);
+  // Whatever is attached to them, whoever it belongs to: a Sigil on the enemy's
+  // creature is drawn there, though it's still on its own player's field.
+  const all = useGameStore((s) => s.state?.cards);
   const attachmentsByHost = new Map<string, CardInstance[]>();
-  cards.forEach((c) => {
-    if (c.attachedTo) {
-      if (!attachmentsByHost.has(c.attachedTo)) attachmentsByHost.set(c.attachedTo, []);
-      attachmentsByHost.get(c.attachedTo)!.push(c);
-    }
+  Object.values(all ?? {}).forEach((c) => {
+    if (!c.attachedTo || c.zone !== 'field') return;
+    const on = attachmentsByHost.get(c.attachedTo);
+    if (on) on.push(c);
+    else attachmentsByHost.set(c.attachedTo, [c]);
   });
+  // In a response window, what can respond glows.
+  const glows = useGameStore((s) => (s.state?.pending?.[0]?.stage === 'answer' && player === viewer ? listed(usableNow(s.state, player).ability) : ''));
 
-  const toggleTap = (card: CardInstance) => (e: React.MouseEvent) => {
+  // Its abilities, or an attack; turning it by hand when there's neither.
+  const onCard = (card: CardInstance) => (e: React.MouseEvent) => {
     e.preventDefault();
+    const { state } = useGameStore.getState();
+    if (state && clickCard(state, viewer, card)) return;
     dispatch({ type: 'TAP_CARD', player: viewer, cardId: card.id, exhausted: !card.exhausted });
   };
 
@@ -105,10 +114,10 @@ export function FieldZone({ player, cards, viewer, isOpponent }: FieldZoneProps)
                   card={card}
                   size="md"
                   scale={cardScale}
-                  className="card-land"
+                  className={`card-land${inList(glows, card.id) ? ' is-usable' : ''}`}
                   dropTarget
                   flipped180={isOpponent}
-                  onClick={toggleTap(card)}
+                  onClick={onCard(card)}
                   viewer={viewer}
                   arrowButton
                 />
@@ -119,7 +128,8 @@ export function FieldZone({ player, cards, viewer, isOpponent }: FieldZoneProps)
                     size="sm"
                     scale={sigilScale}
                     flipped180={isOpponent}
-                    className="attached-sigil card-land"
+                    className={`attached-sigil card-land${sig.owner !== card.owner ? ' is-enemys' : ''}`}
+                    onClick={onCard(sig)}
                     style={{ position: 'absolute', top: -16 * cardScale, right: (-16 - i * 14) * cardScale, zIndex: 5 + i }}
                     viewer={viewer}
                   />

@@ -1,5 +1,6 @@
 import { customAlphabet } from 'nanoid';
 import type { Deck } from '../deck/types';
+import { ENGINE_PROTOCOL } from '../engine/protocol';
 import type { GameState } from '../engine/types';
 import { supabase } from './supabaseClient';
 
@@ -73,6 +74,9 @@ export async function joinRoom(
   return { roomId: room.id as string };
 }
 
+/** The board an online game starts from, marked with the version it began on. */
+const stamped = (state: GameState): GameState => ({ ...state, online: { protocol: ENGINE_PROTOCOL } });
+
 export async function publishInitialState(roomId: string, state: GameState): Promise<void> {
   const db = requireSupabase();
   // Explicit epoch 1 rather than relying on the column default — this is
@@ -87,7 +91,7 @@ export async function publishInitialState(roomId: string, state: GameState): Pro
   // matches no row and simply picks up the winner's board from the room row.
   const { error } = await db
     .from('rooms')
-    .update({ initial_state: state, status: 'active', game_epoch: 1 })
+    .update({ initial_state: stamped(state), status: 'active', game_epoch: 1 })
     .eq('id', roomId)
     .eq('status', 'waiting');
   if (error) throw new Error(error.message);
@@ -112,7 +116,7 @@ export async function restartRoom(roomId: string, state: GameState, fromEpoch: n
   const db = requireSupabase();
   const { data, error } = await db
     .from('rooms')
-    .update({ initial_state: state, game_epoch: fromEpoch + 1 })
+    .update({ initial_state: stamped(state), game_epoch: fromEpoch + 1 })
     .eq('id', roomId)
     .eq('game_epoch', fromEpoch)
     .select('id');

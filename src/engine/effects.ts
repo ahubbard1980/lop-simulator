@@ -1,9 +1,11 @@
 import { tokenOptionsFor } from './cardEffects';
-import { banishedTokens, canPayResonance, cardsInZone, drawCards, movedCounters, newTokenId, nextSharedZoneIndex, nextZoneIndex, payFor, payResonance, playerName, pushLog, sendToDustrealm, topZoneIndex, tallyOf } from './boardOps';
-import { affinityOf, isCreature, isMorphed, isType } from './creatureTypes';
+import { banishedTokens, canPayResonance, cardsInZone, drawCards, movedCounters, newTokenId, nextZoneIndex, payResonance, playerName, pushLog, sendToDustrealm, topZoneIndex, tallyOf } from './boardOps';
+import { affinityOf, isCreature, isType } from './creatureTypes';
 import { arrivesReady, isAscended } from './keywords';
 import { rollDie } from './rng';
-import { mightBeTougher, statsOf } from './stats';
+import { castInstead } from './rules/cast';
+import { hurt } from './rules/damage';
+import { statsOf } from './stats';
 import type { CardInstance, GameState, Pending, PlayerId, TempEffect } from './types';
 
 // The building blocks abilities are written with (lordAbilities.ts): who and
@@ -42,6 +44,16 @@ export interface Pick {
   show?: (c: Ctx) => CardInstance[];
   /** How many times one card can be chosen (counters removed from it, damage put on it). Once, if left out. */
   each?: (card: CardInstance, c: Ctx) => number;
+  /** With `each`: how many different cards at most. */
+  most?: number;
+  /** The most all of them can add up to ("with total resonance cost 5 or less"). */
+  total?: { max: number; of: (card: CardInstance) => number; name: string };
+  /** Nothing is chosen by a spell or ability here, so Protection asks nothing (dividing damage). */
+  free?: boolean;
+  /** What's wrong with choosing these, if anything is. */
+  fits?: (ids: string[]) => string | null;
+  /** Chosen to begin with. */
+  start?: string[];
   /** What each choice of a card stands for, when it can be chosen more than once. */
   unit?: string;
   /** Always ask, even with a single thing to choose: there may be more to come. */
@@ -130,6 +142,7 @@ export class Fx implements Ctx {
   counter(target: CardInstance | undefined, name: string, n = 1) {
     if (!target || n <= 0) return;
     target.counters[name] = (target.counters[name] ?? 0) + n;
+    if (name === 'Frost') (target.frostBy ??= []).push(...Array<PlayerId>(n).fill(this.me));
     // Frost exhausts what it lands on. (A Lord never exhausts: its abilities cost more.)
     if (name === 'Frost' && target.zone !== 'nexusLord') target.exhausted = true;
     this.log(`${n === 1 ? `${/^[AI]/.test(name) ? 'An' : 'A'} ${name} counter goes` : `${n} ${name} counters go`} on ${target.name} (${target.counters[name]})`);
@@ -138,6 +151,7 @@ export class Fx implements Ctx {
     if (!target) return 0;
     const gone = Math.min(n, target.counters[name] ?? 0);
     const left = (target.counters[name] ?? 0) - gone;
+    if (name === 'Frost') target.frostBy?.splice(0, gone);
     if (left > 0) target.counters[name] = left;
     else delete target.counters[name];
     return gone;
@@ -157,6 +171,10 @@ export class Fx implements Ctx {
     this.log(`${this.name(player)} draws ${drew}`);
   }
   focus(n: number, player: PlayerId = this.me) {
+    if (this.state.turnUse?.[player]?.noFocus) {
+      this.log(`${this.name(player)} can't gain Focus this turn`);
+      return;
+    }
     this.state.players[player].focus += n;
     this.log(`${this.name(player)} gains ${n} Focus (${this.state.players[player].focus})`);
   }
@@ -222,7 +240,7 @@ export class Fx implements Ctx {
       made.push(this.state.cards[id]);
     }
     const t = made[0];
-    this.log(`${this.name(this.me)} conjures ${count === 1 ? 'a' : count} ${t.power ?? 'X'}/${t.toughness ?? 'X'} ${t.name}${count === 1 ? '' : 's'}`);
+    this.log(`${this.name(this.me)} conjures ${count === 1 ? 'a' : count} ${t.power ?? 'X'}/${t.toughness ?? 'X'} ${t.name} token${count === 1 ? '' : 's'}`);
     return made;
   }
   /** "Until end of turn" (see TempEffect). */
@@ -275,31 +293,10 @@ export class Fx implements Ctx {
   /** Damage to a creature, or to a player (their Lord's card). */
   damage(target: CardInstance | undefined, n: number) {
     if (!target || n <= 0) return;
-    if (target.zone === 'nexusLord') {
-      const p = this.state.players[target.owner];
-      p.health = Math.max(0, p.health - n);
-      this.log(`${this.lord.name.split(',')[0]} inflicts ${n} damage on ${p.name} (${p.health})`);
-      if (target.owner !== this.me) {
-        const use = tallyOf(this.state, this.me);
-        use.dealt = (use.dealt ?? 0) + n;
-      }
-      return;
-    }
-    if (target.zone !== 'field') return;
-    let left = n;
-    const resist = isMorphed(target) ? 0 : [...(target.rulesText ?? '').matchAll(/(?:^|[,\n])\s*Resistance (\d+)/gi)].reduce((s, m) => s + Number(m[1]), 0);
-    left = Math.max(0, left - resist);
-    const warded = this.uncounter(target, 'Ward', left);
-    left -= warded;
-    const stopped = [resist ? `Resistance ${resist}` : '', warded ? `${warded} Ward counter${warded === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
-    this.log(`${this.lord.name.split(',')[0]} inflicts ${n} damage on ${target.name}${stopped ? ` — ${stopped} prevent${warded > 1 || (resist && warded) ? '' : 's'} ${n - left}` : ''}`);
-    if (left <= 0) return;
-    target.damage = (target.damage ?? 0) + left;
-    const now = statsOf(this.state, target);
-    if (!now || target.damage < now.defense) return;
-    // Something in play may make it tougher than this can work out: ask.
-    if (mightBeTougher(this.state, target)) this.ask('dies', { cardIds: [target.id], who: target.owner });
-    else this.kill(target);
+    hurt(this.state, [{ source: this.lord, by: this.me, to: target.id, n }]);
+    // What it has destroyed, or a Venom counter's worth, is gone before the next instruction.
+    const now = target.zone === 'field' ? statsOf(this.state, target) : null;
+    if (now && (target.damage ?? 0) >= now.defense) this.kill(target);
   }
   /** Puts a card onto the field from anywhere else, under this player's control. */
   enter(target: CardInstance | undefined, opts: { ready?: boolean } = {}) {
@@ -319,22 +316,9 @@ export class Fx implements Ctx {
     delete target.damage;
     delete target.temp;
   }
-  /** Plays a card from wherever it is: a Chant onto the stack, anything else onto the field. */
+  /** Casts a card from wherever it is: onto the stack, as soon as this is done. */
   play(target: CardInstance | undefined, opts: { free?: boolean } = {}) {
-    if (!target) return;
-    if (!opts.free) payFor(this.state, target, this.me, this.me);
-    if (target.type === 'Chant') {
-      if (target.owner !== this.me) {
-        target.home ??= target.owner;
-        target.owner = this.me;
-      }
-      target.zoneIndex = nextSharedZoneIndex(this.state, 'chants');
-      target.zone = 'chants';
-      target.faceDown = false;
-      target.exhausted = false;
-      target.revealedTo = [];
-    } else this.enter(target);
-    this.log(`${this.name(this.me)} casts ${target.name}${opts.free ? ' without paying for it' : ''}`);
+    if (target) castInstead(this.state, `${this.item.id}.${target.id}`, this.me, target, this.at, !!opts.free);
   }
   steal(target: CardInstance | undefined) {
     if (!target || target.owner === this.me) return;
@@ -399,10 +383,11 @@ export function siphonFocus(draft: GameState, player: PlayerId, n: number) {
   const enemy = draft.players[other(player)];
   const lost = Math.min(n, enemy.focus);
   enemy.focus -= lost;
-  me.focus += n;
+  const gains = !draft.turnUse?.[player]?.noFocus;
+  if (gains) me.focus += n;
   const use = tallyOf(draft, player);
   use.siphoned = (use.siphoned ?? 0) + 1;
-  pushLog(draft, player, `${me.name} Siphons ${n}: gains ${n} Focus (${me.focus}), ${enemy.name} loses ${lost} (${enemy.focus})`);
+  pushLog(draft, player, `${me.name} Siphons ${n}: ${gains ? `gains ${n} Focus (${me.focus})` : "can't gain Focus this turn"}, ${enemy.name} loses ${lost} (${enemy.focus})`);
   const lord = lordOf(draft, player);
   if (lost < n && lord?.isFlipped && lord.name.startsWith('Mirexa')) {
     enemy.health = Math.max(0, enemy.health - (n - lost));

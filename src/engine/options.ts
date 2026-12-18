@@ -1,5 +1,8 @@
 import type { CardInstance, GameState, PlayerId } from './types';
-import { arrivesReady, hasRush, isAscended } from './keywords';
+import { isAscended } from './keywords';
+import { couldAttack } from './rules/combat';
+import { isBound } from './stats';
+import { leylineYield } from './boardOps';
 import { isSeated } from './leylineStep';
 import { isCreature, isMorphed, isType } from './creatureTypes';
 
@@ -153,24 +156,7 @@ function sideOf(state: GameState, player: PlayerId): Side {
   };
 }
 
-/** Came into play this turn and not free of Bound: it can't attack, or exhaust for its own ability. */
-function isBound(side: Side, card: CardInstance): boolean {
-  if (!isCreature(card) || card.arrivedTurn !== side.state.turn || card.temp?.some((t) => t.keyword === 'Rush')) return false;
-  if (hasRush(card.rulesText, side.ascended) || /\bRush\b/.test(withoutReminders(card.rulesText ?? ''))) return false;
-  // Something of theirs may have given it Rush: "Chaotic creatures you
-  // control gain Rush", "conjure two 1/1 chaotic Spawns with Rush".
-  if (card.exhausted || arrivesReady(card.rulesText, side.ascended)) return true;
-  return !Object.values(side.state.cards).some(
-    (c) =>
-      c.owner === side.player &&
-      c.id !== card.id &&
-      c.zone !== 'hand' &&
-      c.zone !== 'deck' &&
-      /(?:gains?|with|have|has) Rush\b/.test(withoutReminders(liveText(c)).replace(/This (?:has|gains) Rush/g, '')),
-  );
-}
-
-const canExhaust = (side: Side, card: CardInstance) => !card.exhausted && !isBound(side, card);
+const canExhaust = (side: Side, card: CardInstance) => !card.exhausted && !isBound(side.state, card);
 
 /** What this card can Channel right now, and whether it has to exhaust to. */
 function channels(side: Side, card: CardInstance): number {
@@ -270,33 +256,9 @@ function hasCastable(side: Side, resonance: number): boolean {
   return false;
 }
 
-// ---------- Combat ----------
-
-function canAttack(side: Side, card: CardInstance): boolean {
-  if (card.zone !== 'field' || !isCreature(card) || card.attachedTo || card.exhausted || isBound(side, card)) return false;
-  if (isMorphed(card)) return true;
-  const text = withoutReminders(card.rulesText ?? '');
-  if (/This cannot attack/i.test(text) && !(side.ascended && /\{a[a-z]*ded[a-z]*\}This can attack/i.test(text))) return false;
-  if (card.power !== 0) return true;
-  // A 0-attack creature (a Plant) has nothing to attack with, unless
-  // something might be raising its attack.
-  return (
-    Object.keys(card.counters).some((k) => k.startsWith('+')) ||
-    card.temp?.some((t) => (t.power ?? 0) > 0) ||
-    side.inPlay.some((c) => c.attachedTo === card.id || /(?:gets?|gains?|have|has) \+[1-9X]/.test(liveText(c)))
-  );
-}
-
-/** Exhausting this creature, or pointing it at the enemy, could only be an attack. */
-export function looksLikeAttack(state: GameState, card: CardInstance): boolean {
-  if (card.zone !== 'field' || !isCreature(card)) return false;
-  const side = sideOf(state, card.owner);
-  return canAttack(side, card) && !side.abilities(card).some((a) => a.exhaust);
-}
-
 /** How much Resonance exhausting this permanent Channels (0 if it doesn't). */
 export function channelOf(state: GameState, card: CardInstance): number {
-  if (card.zone === 'leylineRow') return card.resonanceLocked ? 0 : 1;
+  if (card.zone === 'leylineRow') return card.resonanceLocked ? 0 : leylineYield(state, card);
   if (card.zone !== 'field') return 0;
   const side = sideOf(state, card.owner);
   // Elowen ascended, with 8 Primal Leylines: her Plants Channel 2.
@@ -423,7 +385,7 @@ export function optionLeft(state: GameState, player: PlayerId): 'card' | 'attack
   const side = sideOf(state, player);
   const resonance = resonanceOf(side);
   if (hasCastable(side, resonance)) return 'card';
-  if (!usedThisTurn(side)?.attacked?.length && side.inPlay.some((c) => canAttack(side, c))) return 'attack';
+  if (couldAttack(state, player)) return 'attack';
   const cost = side.lord ? edictCost(side, liveText(side.lord)) : null;
   if (cost !== null && cost <= freeFocus(side) && !lordActed(side)) return 'edict';
   if (canUseSignature(side)) return 'signature';

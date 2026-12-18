@@ -5,7 +5,7 @@ import { useUIStore } from '../engine/uiStore';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import { SFX, hoverSoundFor, playSfx, preloadSfx } from '../audio/sfx';
 import { ConcentrateSigil } from './ConcentrateFx';
-import { prefersReducedMotion } from './landFlight';
+import { prefersReducedMotion, useAfterFx } from './landFlight';
 
 // The Concentrate phase's signage, on the board's center divider (see
 // engine/concentrate.ts).
@@ -33,7 +33,7 @@ const INTRO_MS = 2600;
 const BLOOM_SCALE = 440 / (0.84 * 68);
 
 export function ConcentrateBanner() {
-  const concentrating = useGameStore((s) => !!s.state?.concentrate);
+  const concentrating = useAfterFx(useGameStore((s) => !!s.state?.concentrate));
   // Back Up is aimed at this phase, so a late press can't back out of a later one.
   const phase = useGameStore((s) => s.state?.concentrate?.id);
   const dispatch = useGameStore((s) => s.dispatch);

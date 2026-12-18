@@ -9,6 +9,13 @@ import type { CardInstance } from './types';
 const CREATURES = new Set(['Creature', 'Champion', 'Ancient', 'Token']);
 export const isCreature = (card: Pick<CardInstance, 'type'>): boolean => CREATURES.has(card.type);
 
+let quick: Set<string> | null = null;
+/** A Chant that can be cast in response: an Interrupt. */
+export function isInterrupt(card: Pick<CardInstance, 'type' | 'name'>): boolean {
+  quick ??= new Set(CARD_DRAFTS_SNAPSHOT.filter((c) => c.type === 'Chant' && c.secondaryTypes.includes('Interrupt')).map((c) => c.name));
+  return card.type === 'Chant' && quick.has(card.name);
+}
+
 let byName: Map<string, Set<string>> | null = null;
 
 function printedTypes(name: string): Set<string> {
@@ -33,6 +40,7 @@ export function isType(card: CardInstance, ...types: string[]): boolean {
   if (!isCreature(card)) return false;
   const also = card.types?.map((t) => t.toLowerCase()) ?? [];
   if (isMorphed(card)) return types.some((t) => t === 'Spawn' || also.includes(t.toLowerCase()));
+  if (/This is all Creature types/i.test(card.rulesText ?? '')) return true;
   const printed = printedTypes(card.name);
   const named = card.type === 'Token' || printed.size === 0 ? card.name.toLowerCase().split(/\s+/) : [];
   return types.some((t) => {
@@ -41,8 +49,12 @@ export function isType(card: CardInstance, ...types: string[]): boolean {
   });
 }
 
+/** Every type printed on it, or given to it. */
+export const creatureTypesOf = (card: CardInstance): string[] =>
+  [...new Set([...printedTypes(card.name), ...(card.types ?? [])].map((t) => t.replace(/^./, (l) => l.toUpperCase())))];
+
 /** Its affinity as it stands. */
-export const affinityOf = (card: CardInstance): string | undefined => (isMorphed(card) ? 'Chaos' : card.affinity);
+export const affinityOf = (card: CardInstance): string | undefined => (isMorphed(card) ? 'Chaos' : (card.became?.affinity ?? card.affinity));
 
 let lords: Map<string, { intelligence: number; leadership: number }> | null = null;
 

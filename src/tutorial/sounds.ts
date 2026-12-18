@@ -11,6 +11,8 @@ const hit = (n: number): Sfx => ({ ...SFX.lordSlam, gain: n >= 8 ? 5 : n >= 3 ? 
 const BLAST: Sfx = { ...SFX.concentrateBurst, rate: 1.25 };
 /** +1/+1: the Chant sparkle, higher. */
 const BOOST: Sfx = { ...SFX.chantPlay, rate: 1.3, gain: 2.6 };
+/** A creature leaving for the Dustrealm: the slide the draws used to make (hand-drop.mp3, 80% speed). */
+const LEAVES: Sfx = { src: '/audio/sfx/hand-drop.mp3', start: 0.28, end: 1, gain: 6.5, rate: 0.8 };
 /** A move that isn't the one asked for. */
 const REFUSED: Sfx = { ...SFX.click, rate: 0.6, gain: 0.8 };
 
@@ -25,7 +27,7 @@ export const sounds = {
   hit: (n: number) => playSfx(hit(n)),
   blast: () => playSfx(BLAST),
   /** A creature leaving for the Dustrealm. */
-  dies: () => playSfx(SFX.handDrop),
+  dies: () => playSfx(LEAVES),
   boost: () => playSfx(BOOST),
   chosen: () => playSfx(SFX.click),
   refused: () => playSfx(REFUSED),
@@ -36,5 +38,5 @@ export const sounds = {
 };
 
 export function preloadTutorialSounds() {
-  [SFX.lordSlam, SFX.concentrateBurst, SFX.chantPlay, SFX.enterPlay, SFX.passAction, SFX.newTurn, SFX.cardLand, SFX.click].forEach(preloadSfx);
+  [SFX.lordSlam, SFX.concentrateBurst, SFX.chantPlay, SFX.enterPlay, SFX.passAction, SFX.newTurn, SFX.cardLand, SFX.click, LEAVES].forEach(preloadSfx);
 }

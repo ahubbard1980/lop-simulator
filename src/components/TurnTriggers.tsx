@@ -10,8 +10,8 @@ import { prefersReducedMotion } from "./landFlight";
 // Start-of-turn triggers (engine/turnTriggers.ts), at the middle left of
 // the board on the center divider. The player resolving now — Initiative
 // first — sees each of their triggering cards float off the board into a
-// stack here, each with a glowing border: do what the card says, click it,
-// and it dissolves. When the last is gone the other player's float in, and
+// stack here, each with a glowing border: click one and it does what it says
+// (pending.ts startOfTurn) and dissolves. When the last is gone the other player's float in, and
 // when theirs are gone too the Action Phase begins (Pass is held till then).
 //
 // They wait for the new turn to settle — the TURN banner (TurnFx, 2.1s)
@@ -117,7 +117,7 @@ export function TurnTriggers() {
         <span className="turn-triggers-title">Start of Turn</span>
         <span className="turn-triggers-who">
           {canResolve
-            ? `${name(resolver)} — ${now.length === 1 ? "resolve this trigger, then click it" : `resolve these ${now.length} triggers, clicking each when done`}`
+            ? `${name(resolver)} — click ${now.length === 1 ? "it" : `each of these ${now.length}`} to resolve`
             : `${name(resolver)} ${resolver === viewer ? "are" : "is"} resolving…`}
         </span>
         {waiting > 0 && (
@@ -243,7 +243,7 @@ function TriggerStack({
           disabled={!canResolve}
           title={
             canResolve
-              ? `${card.name} — click once you've resolved it`
+              ? `${card.name} — click to resolve`
               : card.name
           }
           onClick={() => resolve(card.id)}

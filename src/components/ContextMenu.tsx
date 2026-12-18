@@ -198,12 +198,15 @@ export function ContextMenu() {
           ) : (
           <button
             className={`context-menu-item${item.danger ? ' context-menu-item-danger' : ''}`}
+            aria-disabled={!!item.why}
             onClick={() => {
+              if (item.why) return;
               item.onClick?.();
               closeContextMenu();
             }}
           >
             {item.label}
+            {item.why && <small>{item.why}</small>}
           </button>
           )}
         </div>

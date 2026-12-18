@@ -1,5 +1,6 @@
 import type { CardInstance, GameState, PlayerId, TurnTrigger } from './types';
 import { startsWithSomething } from './pending';
+import { startsIdle } from './rules/triggers';
 
 // Start-of-turn triggers. When a new turn begins (everything readies, both
 // players draw), every face-up permanent whose ability starts "At the start
@@ -8,8 +9,9 @@ import { startsWithSomething } from './pending';
 // Action Phase waits until both are done (TurnTriggers.tsx shows them, and
 // Pass is held until the queue is empty).
 //
-// Nothing here resolves an ability — the player does what the card says and
-// clicks it off. This only finds which cards to remind them of.
+// This only finds which cards have one, and lines them up. Clicking one
+// carries it out (pending.ts startOfTurn); one the game can't read, the
+// player does by hand and then clicks off.
 
 /** "At the start of (the|each) turn" / "At the beginning of (the) turn", as an ability's opening — or "When this enters the field and at the start of the turn". */
 const TRIGGER = /at the (?:start|beginning) of (?:the |each |your )?turn/gi;
@@ -57,6 +59,8 @@ export function collectTurnTriggers(state: GameState): TurnTrigger[] {
       .filter((c) => c.owner === player && c.zone in ZONE_ORDER && hasTurnStartTrigger(c, lordAscended))
       // A Lord's, when the game knows there's nothing for it to do this turn, stays quiet.
       .filter((c) => c.zone !== 'nexusLord' || startsWithSomething(state, c) !== false)
+      // Nor one whose condition isn't met.
+      .filter((c) => c.zone === 'nexusLord' || state.scripted || (c.counters.Animation ?? 0) > 0 || !startsIdle(state, c))
       .sort((a, b) => ZONE_ORDER[a.zone] - ZONE_ORDER[b.zone] || a.position.x - b.position.x || a.zoneIndex - b.zoneIndex)
       .forEach((c) => out.push({ cardId: c.id, player }));
   }

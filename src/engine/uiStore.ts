@@ -5,6 +5,8 @@ export interface ContextMenuItem {
   label: string;
   /** Not used by a token row (its Create button calls token.onCreate). */
   onClick?: () => void;
+  /** It can't be used now, and why. */
+  why?: string;
   danger?: boolean;
   separatorBefore?: boolean;
   /** Renders as a token row instead of a plain item — the token's art, a
@@ -34,6 +36,27 @@ export interface CardMark {
   /** How many times it's been chosen, when that can be more than once. */
   n?: number;
   note?: string;
+  /** Being chosen to attack or to block: shown as that, not just as "chosen". */
+  tone?: 'attack' | 'block';
+}
+
+/**
+ * Attackers or blockers being chosen, before they're declared
+ * (CombatBar.tsx). `picks`: an attacker and the creature it hunts, or null
+ * for the enemy; a blocker and the attacker it blocks. `now`: the one just
+ * clicked, waiting for its prey or its attacker.
+ */
+export interface CombatPlan {
+  kind: 'attack' | 'block';
+  picks: Record<string, string | null>;
+  now?: string;
+}
+
+/** Why something can't be done, or what to do about it, for a moment (Notice.tsx). */
+export interface Notice {
+  id: number;
+  text: string;
+  action?: { label: string; run: () => void };
 }
 
 interface PeekState {
@@ -100,6 +123,18 @@ interface UIState {
   aiming: { cardId: string; ability: string } | null;
   startAiming: (what: { cardId: string; ability: string }) => void;
   stopAiming: () => void;
+  /** The card whose abilities are open (AbilityMenu.tsx). */
+  cardMenu: string | null;
+  openCardMenu: (cardId: string) => void;
+  closeCardMenu: () => void;
+
+  combatPlan: CombatPlan | null;
+  setCombatPlan: (plan: CombatPlan | null) => void;
+
+  notice: Notice | null;
+  notify: (text: string, action?: Notice['action']) => void;
+  clearNotice: () => void;
+
   marks: Record<string, CardMark> | null;
   setMarks: (marks: Record<string, CardMark> | null) => void;
 }
@@ -147,6 +182,17 @@ export const useUIStore = create<UIState>((set) => ({
   aiming: null,
   startAiming: (aiming) => set({ aiming }),
   stopAiming: () => set({ aiming: null }),
+  cardMenu: null,
+  openCardMenu: (cardId) => set({ cardMenu: cardId }),
+  closeCardMenu: () => set({ cardMenu: null }),
+
+  combatPlan: null,
+  setCombatPlan: (combatPlan) => set({ combatPlan }),
+
+  notice: null,
+  notify: (text, action) => set((s) => ({ notice: { id: (s.notice?.id ?? 0) + 1, text, ...(action ? { action } : {}) } })),
+  clearNotice: () => set({ notice: null }),
+
   marks: null,
   setMarks: (marks) => set({ marks }),
 }));

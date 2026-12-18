@@ -8,6 +8,7 @@ import { canConcentrate } from '../engine/concentrate';
 import { choosingLeyline, hasLeylineInHand, lateLeyline } from '../engine/leylineStep';
 import { useFitScale } from './useFitScale';
 import { useLandFlights } from './landFlight';
+import { clickCard, inList, listed, usableNow } from './playCards';
 import { BOARD_CARD_W, CARD_RATIO, LEYLINE_STACK_DX, LEYLINE_STACK_DY, boardCardScale, useBoardLayout } from './boardScale';
 
 interface LeylineRowProps {
@@ -73,8 +74,13 @@ export function LeylineRow({ player, cards, viewer, isOpponent, pendingPaymentLe
     }
   });
 
+  const glows = useGameStore((s) => (s.state?.pending?.[0]?.stage === 'answer' && player === viewer ? listed(usableNow(s.state, player).ability) : ''));
+  // Channeled and not yet spent (Comprehensive Rules 7.2).
+  const pool = useGameStore((s) => (s.state?.scripted ? 0 : (s.state?.turnUse?.[player]?.channeled ?? 0)));
   const toggleTap = (card: CardInstance) => (e: React.MouseEvent) => {
     e.preventDefault();
+    const { state } = useGameStore.getState();
+    if (state && clickCard(state, viewer, card)) return;
     dispatch({ type: 'TAP_CARD', player: viewer, cardId: card.id, exhausted: !card.exhausted });
   };
 
@@ -94,6 +100,11 @@ export function LeylineRow({ player, cards, viewer, isOpponent, pendingPaymentLe
   return (
     <DroppableZone id={zoneDropId(player, 'leylineRow')} className={`leyline-row-zone${awaitingLeyline ? ' ls-open' : ''}`}>
       <ZoneCorners />
+      {pool > 0 && (
+        <span className="resonance-pool" title="Channeled and not spent yet: used before any more Leylines are exhausted, and lost at the end of the turn">
+          {pool} Resonance ready
+        </span>
+      )}
       <div ref={containerRef} className="leyline-row-measure">
         <div ref={contentRef} className="leyline-row" style={{ transform: `scale(${scale})`, gap: 10 * s }}>
           {columns.map((column) => (
@@ -112,7 +123,7 @@ export function LeylineRow({ player, cards, viewer, isOpponent, pendingPaymentLe
                   size="md"
                   scale={cardScale}
                   flipped180={isOpponent}
-                  className={`leyline-card card-land${pendingPaymentLeylineIds?.has(card.id) ? ' leyline-pending-payment' : ''}${concentrateClass(card)}`}
+                  className={`leyline-card card-land${pendingPaymentLeylineIds?.has(card.id) ? ' leyline-pending-payment' : ''}${concentrateClass(card)}${inList(glows, card.id) ? ' is-usable' : ''}`}
                   style={{ position: 'absolute', left: i * dx, top: i * dy, zIndex: i }}
                   onClick={toggleTap(card)}
                   viewer={viewer}

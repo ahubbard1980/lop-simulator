@@ -103,6 +103,15 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
     return { ...point, hash };
   };
 
+  /** Either side on another version: say so, and send nothing until it's fixed. */
+  const reasons = new Set<string>();
+  const mismatch = (why: 'opponent' | 'game', on: boolean) => {
+    if (on) reasons.add(why);
+    else reasons.delete(why);
+    mp().setSession({ versionMismatch: reasons.size > 0 });
+    game().setNetBlocked(reasons.size > 0);
+  };
+
   /** Rebuild the game from the server: the room's initial state and every confirmed row. */
   const hardResync = async () => {
     if (resyncing || stopped) return;
@@ -133,8 +142,9 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
   };
 
   const onCheckpoint = (cp: Checkpoint) => {
-    mp().setSession({ versionMismatch: cp.protocol !== ENGINE_PROTOCOL });
-    if (!attached) return;
+    mismatch('opponent', cp.protocol !== ENGINE_PROTOCOL);
+    // Different rules give different boards: nothing to compare, and nothing a resync would fix.
+    if (!attached || cp.protocol !== ENGINE_PROTOCOL) return;
     if (cp.epoch > currentEpoch) {
       // They're on a newer game: this client missed a restart.
       void refreshRoom();
@@ -173,6 +183,8 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
     mp().setSession({ gameEpoch: room.game_epoch, synced: false, desync: 'none', rejectedMove: null });
     game().startGameFromState(room.initial_state!, true);
     game().setRemoteSink((action) => outbox?.send(action));
+    // A game begun on another version replays differently here (after the reset, which clears it).
+    mismatch('game', room.initial_state?.online?.protocol !== ENGINE_PROTOCOL);
     useUIStore.getState().setActiveViewer(mySeat);
     mp().setSession({ connectionStatus: 'active', opponentName });
     inbox?.reconcile(); // a new game: fetch whatever's already been played in it
@@ -214,8 +226,10 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
       roomId,
       seat: mySeat,
       getCheckpoint: checkpoint,
-      onPresence: ({ opponentOnline, opponentProtocol }) =>
-        mp().setSession({ opponentOnline, versionMismatch: opponentProtocol !== null && opponentProtocol !== ENGINE_PROTOCOL }),
+      onPresence: ({ opponentOnline, opponentProtocol }) => {
+        mp().setSession({ opponentOnline });
+        mismatch('opponent', opponentProtocol !== null && opponentProtocol !== ENGINE_PROTOCOL);
+      },
       onCheckpoint,
       onOpponentJoined: () => inbox?.reconcile(),
     });

@@ -81,16 +81,16 @@ export const SFX = {
   newTurn: { src: '/audio/sfx/new-turn.mp3', start: 0.25, gain: 4, single: true },
   // One card moving, played once per card: each card dealt into the
   // Mulligan window and each one dropping from it into the hand
-  // (MulliganWindow.tsx), and each card drawn from the deck (Hand.tsx). Only
-  // the clip's first second is used: silent to 0.3s, a tick, then a slide
-  // that's over by ~0.8s. Starts on the tick so it lands with the card. A
-  // quiet recording (peaks ~0.06), lifted to sit above the dice roll.
-  // Bursts of 6.
-  // Played at 80% speed, about four semitones deeper.
-  handDrop: { src: '/audio/sfx/hand-drop.mp3', start: 0.28, end: 1, gain: 6.5, rate: 0.8, voices: 8 },
+  // (MulliganWindow.tsx), and each card drawn from the deck (Hand.tsx), as it
+  // leaves the deck. A single thick, premium card (the designer's own clip):
+  // a soft slide, then a crisp snap. Cut from just before the
+  // slide, with the slide lifted 5x so it reads under the snap (0.38s in, as
+  // the card nears the hand), peak-normalised. Bursts of 6.
+  // (Before it: hand-drop.mp3, a tick and a slide, at 80% speed.)
+  handDrop: { src: '/audio/sfx/card-draw-slide.wav', gain: 0.7, voices: 8 },
   // The last card of a run of several (see cardDrawSound): the same, a
-  // little higher (90% speed), to round the run off.
-  handDropLast: { src: '/audio/sfx/hand-drop.mp3', start: 0.28, end: 1, gain: 6.5, rate: 0.9, voices: 8 },
+  // little higher (108% speed), to round the run off.
+  handDropLast: { src: '/audio/sfx/card-draw-slide.wav', gain: 0.7, rate: 1.08, voices: 8 },
   // Letting go of a card that's entering play, into the field or the
   // Leyline row (Board.tsx), in place of the release slide: a fast swoosh
   // that builds from ~0.1s to its peak at ~0.4s. Starts 0.2s in so the
@@ -101,6 +101,49 @@ export const SFX = {
   // ~0.2s, peaks around 0.6s and is gone by ~1.5s. A quiet recording (peaks
   // ~0.12), lifted to the enter-play swoosh's loudness.
   chantPlay: { src: '/audio/sfx/chant-play.mp3', start: 0.2, gain: 3.5, single: true },
+  // The five affinities' stack sounds, a little over the stack swoosh they
+  // replace (about 1.6x the level they were matched at, so each reads as a
+  // moment). Anything of Divinity on the stack, in place of its usual sound: a Chant or
+  // a creature going on, and a trigger going on and coming off. A burst of
+  // divine magic (the designer's own clip): it hits at once, peaks ~0.3s in and
+  // is gone by 1.7s; a bright, quiet recording (peaks ~0.3), lifted to the
+  // stack swoosh's loudness. Triggers come in quick runs, so copies overlap.
+  divineCast: { src: '/audio/sfx/divine-cast.mp3', gain: 2.1, end: 1.85, fade: 0.4, voices: 3 },
+  // …and anything Primal: a rush of forest and leaves (the designer's own
+  // clip). It opens on 0.3s of quiet, bursts to its peak ~0.1s later and
+  // trails off in a long rustle, faded out by 2s. A quiet recording (peaks
+  // ~0.18), its burst lifted to the divine burst's loudness.
+  primalCast: { src: '/audio/sfx/primal-cast.mp3', start: 0.28, gain: 3.5, end: 2, fade: 0.7, voices: 3 },
+  // …and anything of Chaos: reality warping and twisting (the designer's own
+  // clip). It swells in from 0.08s, surges at ~0.5s, and has twisted away by
+  // ~2.2s. Deep and low, which reads quieter than its level, so it's turned
+  // well up. (It replaced chaos-cast.mp3, a burst of chaotic magic.)
+  chaosCast: { src: '/audio/sfx/chaos-spell.mp3', start: 0.06, gain: 2.4, end: 2.3, fade: 0.7, voices: 3 },
+  // …and anything Arcane: a mystical shimmer (the designer's own clip), a
+  // bright sparkle over a low pulse. It peaks ~0.2s in and is gone by 1.7s; a
+  // quiet recording (peaks ~0.27), lifted to the divine burst's loudness.
+  arcaneCast: { src: '/audio/sfx/arcane-cast.mp3', start: 0.08, gain: 2.4, end: 1.85, fade: 0.45, voices: 3 },
+  // …and anything of Corruption: a burst of demonic magic (the designer's own
+  // clip), a dark low swell. It peaks ~0.45s in and has faded by 2.1s. A loud,
+  // full recording, brought down to the divine burst's loudness.
+  corruptionCast: { src: '/audio/sfx/corruption-cast.mp3', start: 0.12, gain: 0.72, end: 2.2, fade: 0.6, voices: 3 },
+  // A Corruption Chant or Enchantment resolving, in place of stackResolve: an
+  // evil sound (the designer's own clip). It hits at once, swells to its peak
+  // ~0.5s in and decays by 2.8s, faded from 1.8s. A loud recording, set level
+  // with the Corruption stack sound.
+  corruptionResolve: { src: '/audio/sfx/corruption-resolve.mp3', gain: 0.85, end: 2.6, fade: 0.8, voices: 2 },
+  // …and a Divinity one: an angelic choir (the designer's own clip). It
+  // sounds at once, peaks ~0.8s in and fades by 2.5s; set level with the
+  // Corruption one.
+  divineResolve: { src: '/audio/sfx/divine-resolve.mp3', gain: 0.95, end: 2.6, fade: 0.8, voices: 2 },
+  // …and a Chaos one (the designer's own clip). It hits at full strength
+  // ~0.1s in (kept, so the hit lands as the card dissolves) and decays by
+  // 2.4s. A loud, bright recording, brought level with the Corruption one.
+  chaosResolve: { src: '/audio/sfx/chaos-resolve.mp3', gain: 0.65, end: 2.5, fade: 0.8, voices: 2 },
+  // …and an Arcane one (the designer's own clip), a low resonant swell. It
+  // peaks ~0.55s in and has faded by 1.8s. A loud recording but bass-heavy
+  // (low sounds read quieter), set a touch over the others' level.
+  arcaneResolve: { src: '/audio/sfx/arcane-resolve.mp3', gain: 0.75, end: 2, fade: 0.6, voices: 2 },
   // The Concentrate phase opening (ConcentrateBanner.tsx), as its rune circle
   // blooms: a burst of magical energy from the first moment, swelling to its
   // peak ~0.6s in (as the circle reaches full size) and gone by ~1.5s. As loud
@@ -137,6 +180,62 @@ export const SFX = {
   // book thump, played at 75% speed (about five semitones deeper), at the
   // enter-play swoosh's loudness.
   cardLand: { src: '/audio/sfx/select-book.mp3', start: 0.28, gain: 3.5, rate: 0.75 },
+  // Combat (CombatFx.tsx). Each moment has a sound of its own, all of them
+  // physical — steel, wood, impact — where the stack's are magical, so the
+  // two families never blur. Every clip hits from its first moment. Gains
+  // bring them to the cardLand / enter-play level (clip RMS × gain ≈ 0.08),
+  // the Lord hit higher, as a moment.
+  // Choosing to attack (the Attack button, a creature's Attack, or dragging
+  // one at the enemy): a sword swung (the designer's own clip). A quiet clip
+  // (peaks ~0.19): the swing is its first 0.3s, the tail trimmed.
+  attackSwing: { src: '/audio/sfx/attack-swing.mp3', gain: 3, end: 1.2, fade: 0.5 },
+  // An attacker picked: one footfall of an army on the march (the designer's
+  // own clip of six; this is the second, 0.55-0.88s, the cleanest, with quiet
+  // either side). A quiet recording, lifted to sit a little over a click.
+  marchStep: { src: '/audio/sfx/march-step.mp3', start: 0.53, end: 0.92, fade: 0.08, gain: 2 },
+  // Attackers declared: a sword drawn, a bright shing over a low drum.
+  attackDeclare: { src: '/audio/sfx/attack-declare.mp3', gain: 0.4, end: 0.75, fade: 0.2 },
+  // Blockers declared: a wooden shield snapping up, one solid thud.
+  blockBrace: { src: '/audio/sfx/block-brace.mp3', gain: 0.5, end: 0.5, fade: 0.15 },
+  // Each attacker rising into its charge: a sword swung (the designer's own
+  // clip). The swish builds from 0.2s, peaks ~0.4s and trails off by 1.1s;
+  // set well under the impact it leads into.
+  chargeSwing: { src: '/audio/sfx/charge-swing.mp3', start: 0.18, end: 1.1, fade: 0.4, gain: 1.15, voices: 4 },
+  // An attacker connecting with its target, creature or Lord: a devastating
+  // fantasy impact (the designer's own clip). Silent for 0.08s, then it slams
+  // in with a heavy 0.5s body and rumbles down past 2s; started on the slam,
+  // cut at 2s, and level with its alternate below: the loudest moment of a charge.
+  attackHit: { src: '/audio/sfx/attack-hit.mp3', start: 0.07, end: 2, fade: 0.6, gain: 1.5, voices: 6 },
+  // (Before it: a monstrous beast's impact.)
+  // Its alternate, so blow after blow doesn't repeat (CombatFx picks between
+  // them): another devastating fantasy impact, also the designer's. It hits at
+  // 0.03s, pounds on with a second surge at ~0.7s, and rumbles down by ~1.9s;
+  // started on the hit, left long, and set a touch above the beast impact.
+  attackHit2: { src: '/audio/sfx/attack-hit-2.mp3', start: 0.02, end: 1.9, fade: 0.6, gain: 2.3, voices: 6 },
+  // (Before it: steel where creatures met, and a deep blow for a Lord.)
+  // Creature strikes creature: steel on steel, a sharp hit and a short ring.
+  // Extra voices for several blows at once. The two impacts are the loudest
+  // moment of a charge (about 1.6x where they were).
+  combatClash: { src: '/audio/sfx/combat-clash.mp3', gain: 0.74, end: 0.5, fade: 0.15, voices: 6 },
+  // Damage getting through to a Nexus Lord: one deep, heavy impact.
+  combatHit: { src: '/audio/sfx/lord-hit.mp3', gain: 0.64, end: 0.7, fade: 0.25 },
+  // A creature that fell burning away: a soft flare of fire peaking ~0.25s
+  // in (as the card flashes and chars), crackle, and a dissipating breath.
+  creatureDies: { src: '/audio/sfx/creature-dies.mp3', gain: 0.32, end: 1.1, fade: 0.3, voices: 3 },
+  // The stack (ChantsZone.tsx). A trigger going on, and coming off as it
+  // resolves: a swoosh of magic (the designer's own clip). It opens on 0.4s of
+  // silence, swells to its peak at 0.78s and is gone by 1.7s — trimmed to the
+  // swell, so it peaks ~0.46s after the call.
+  stackSwoosh: { src: '/audio/sfx/stack-swoosh.mp3', start: 0.32, gain: 0.38, end: 1.75, fade: 0.4, voices: 3 },
+  // An ability flying on lands with a crisp card snap. Its clip has a soft
+  // lead-in: starting at 0.12s puts the snap 0.12s after the call, so it's
+  // called that much before the landing.
+  stackPlace: { src: '/audio/sfx/stack-place.mp3', start: 0.12, gain: 0.56, end: 0.45, fade: 0.1, voices: 4 },
+  // An ability activated (a creature's, or a Nexus Lord's): a rune igniting,
+  // a low glassy pulse, in place of a trigger's swell.
+  abilityActivate: { src: '/audio/sfx/ability-activate.mp3', gain: 0.42, end: 0.85, fade: 0.25 },
+  // Anything on the stack resolving: a rising swish into a warm ring.
+  stackResolve: { src: '/audio/sfx/stack-resolve.mp3', gain: 1.1, end: 0.75, fade: 0.2 },
   // A card going into the deck or sideboard in the Deck Builder, or a copy
   // coming out of it (DeckBuilder.tsx): a short card placement, 0.7s, sounding from its first
   // moment and peaking at ~0.15s. Quiet (peaks ~0.19), lifted to the card

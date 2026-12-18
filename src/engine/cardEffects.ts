@@ -266,6 +266,8 @@ const IN_PLAY = new Set<ZoneName>(['field', 'leylineRow']);
  * so online they happen once and replay like any other action.
  */
 export function etbFollowUps(prev: GameState, next: GameState, action: Action): ActionInput[] {
+  // Only the tutorial: anywhere else, cards play themselves (engine/rules).
+  if (!next.scripted) return [];
   if (ABILITY_ACTIONS.has(action.type)) {
     // Cards an ability put into play do what they do on entering, too.
     return Object.keys(next.cards).flatMap((id) => (prev.cards[id]?.zone !== next.cards[id].zone ? followUpsFor(prev, next, action, id) : []));

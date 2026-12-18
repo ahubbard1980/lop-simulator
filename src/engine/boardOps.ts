@@ -149,31 +149,52 @@ export function payFor(draft: GameState, card: CardInstance, payer: PlayerId, by
   }
 }
 
+/** What a Leyline Channels: 1 — or 2 for a Primal one, with "If you control 6 or more leylines, Primal leylines you control channel 2" in play and its controller's Lord Ascended. */
+export function leylineYield(state: GameState, leyline: CardInstance): number {
+  if (leyline.affinity !== 'Primal') return 1;
+  const cards = Object.values(state.cards);
+  const twice = cards.some((c) => c.owner === leyline.owner && c.zone === 'field' && /Primal leylines you control channel \{resonance:2\}/i.test(c.rulesText ?? ''));
+  if (!twice || !cards.some((c) => c.zone === 'nexusLord' && c.owner === leyline.owner && c.isFlipped)) return 1;
+  return cards.filter((c) => c.owner === leyline.owner && c.zone === 'leylineRow').length >= 6 ? 2 : 1;
+}
+
 /** Can they cover this much Resonance: what they've Channeled and not spent, and ready Leylines? */
 export function canPayResonance(state: GameState, payer: PlayerId, amount: number): boolean {
-  const ready = cardsInZone(state, payer, 'leylineRow').filter((c) => !c.exhausted).length;
+  const ready = cardsInZone(state, payer, 'leylineRow').reduce((n, c) => n + (c.exhausted ? 0 : leylineYield(state, c)), 0);
   return ready + (state.turnUse?.[payer]?.channeled ?? 0) >= amount;
 }
 
 /** Spends this much Resonance: what's already Channeled first, then ready Leylines. */
-export function payResonance(draft: GameState, payer: PlayerId, cost: number): { tapped: string[]; channeled: number } {
-  const leylines = cardsInZone(draft, payer, 'leylineRow');
-  const use = draft.turnUse?.[payer];
-  const channeled = Math.min(cost, use?.channeled ?? 0);
-  if (use && channeled > 0) use.channeled! -= channeled;
-  const shortfall = cost - channeled;
+/** The Leylines that would pay this much, on top of what's in the pool. */
+export function leylinesFor(state: GameState, payer: PlayerId, cost: number): { leylines: CardInstance[]; left: number } {
   // Basic Leylines (no rarity emblem — just plain "Channel 1", no
   // bespoke ability) get tapped before non-basic ones, which print
   // an activated ability the player might still want to use
   // manually later this turn. `.sort` is stable, so this only
   // reorders across the basic/non-basic split — zoneIndex order
-  // (from cardsInZone above) is preserved within each group.
-  const untapped = leylines.filter((c) => !c.exhausted);
-  untapped.sort((a, b) => (a.rarity ? 1 : 0) - (b.rarity ? 1 : 0));
-  const toTap = untapped.slice(0, shortfall);
+  // (from cardsInZone) is preserved within each group.
+  const ready = cardsInZone(state, payer, 'leylineRow').filter((c) => !c.exhausted);
+  ready.sort((a, b) => (a.rarity ? 1 : 0) - (b.rarity ? 1 : 0));
+  const leylines: CardInstance[] = [];
+  let left = cost - Math.min(cost, state.turnUse?.[payer]?.channeled ?? 0);
+  for (const c of ready) {
+    if (left <= 0) break;
+    left -= leylineYield(state, c);
+    leylines.push(c);
+  }
+  return { leylines, left };
+}
+
+export function payResonance(draft: GameState, payer: PlayerId, cost: number): { tapped: string[]; channeled: number } {
+  const { leylines: toTap, left } = leylinesFor(draft, payer, cost);
+  const use = draft.turnUse?.[payer];
+  const channeled = Math.min(cost, use?.channeled ?? 0);
+  if (use && channeled > 0) use.channeled! -= channeled;
   toTap.forEach((c) => {
     draft.cards[c.id].exhausted = true;
   });
-  return { tapped: toTap.map((c) => c.id), channeled };
+  // More than it needed stays in the pool.
+  if (left < 0) tallyOf(draft, payer).channeled = (draft.turnUse?.[payer]?.channeled ?? 0) - left;
+  return { tapped: toTap.map((c) => c.id), channeled: channeled + Math.min(0, left) };
 }
 

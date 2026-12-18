@@ -3601,198 +3601,6 @@ button {
   box-shadow: 0 0 0 3px var(--gold-bright);
 }
 
-/* ---------- Chants (shared LIFO stack) ---------- */
-.chants-column {
-  width: 150px;
-  flex: 0 0 auto;
-  background: linear-gradient(180deg, var(--sidebar-bg-2), var(--sidebar-bg));
-  border-left: 1px solid var(--sidebar-border);
-  border-right: 1px solid var(--sidebar-border);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 14px 8px;
-  gap: 4px;
-  overflow-y: auto;
-  scrollbar-width: none;
-  position: relative;
-}
-.chants-column::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: linear-gradient(180deg, transparent, var(--gold), transparent);
-  opacity: 0.6;
-}
-.chants-column::-webkit-scrollbar {
-  display: none;
-}
-/* Chants on the stack waiting to resolve: the column's edge line turns
-   violet and breathes, so a pending stack is noticed at a glance. */
-.chants-column.has-chants::before {
-  background: linear-gradient(180deg, transparent, #b48cff 30%, #e8c977 50%, #b48cff 70%, transparent);
-  animation: chants-pending 3.4s ease-in-out infinite;
-}
-@keyframes chants-pending {
-  0%,
-  100% {
-    opacity: 0.45;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-/* Title between two fine gold rules, each ending in a small diamond. */
-.chants-header {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-}
-.chants-rule {
-  position: relative;
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(232, 201, 119, 0.75));
-}
-.chants-rule::after {
-  content: '';
-  position: absolute;
-  right: -2px;
-  top: -2.5px;
-  width: 5px;
-  height: 5px;
-  background: var(--gold-bright);
-  transform: rotate(45deg);
-  box-shadow: 0 0 4px rgba(232, 201, 119, 0.7);
-}
-.chants-rule-r {
-  background: linear-gradient(270deg, transparent, rgba(232, 201, 119, 0.75));
-}
-.chants-rule-r::after {
-  right: auto;
-  left: -2px;
-}
-.chants-label {
-  font-family: 'Cinzel', serif;
-  font-weight: 700;
-  color: var(--gold-bright);
-  font-size: 13px;
-  letter-spacing: 2px;
-  text-transform: uppercase;
-  text-shadow: 0 0 8px rgba(232, 201, 119, 0.35), 0 1px 2px rgba(0, 0, 0, 0.8);
-}
-.chants-hint {
-  font-size: 10px;
-  color: var(--muted-fg);
-  text-align: center;
-  margin: 2px 0 10px;
-  line-height: 1.3;
-}
-.chants-count {
-  display: inline-block;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  margin-right: 2px;
-  border-radius: 8px;
-  background: rgba(150, 100, 230, 0.35);
-  border: 1px solid rgba(200, 170, 255, 0.7);
-  color: #efe4ff;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 14px;
-  box-shadow: 0 0 6px rgba(180, 140, 255, 0.45);
-}
-.chants-zone {
-  position: relative;
-  flex: 1;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  width: 100%;
-}
-/* A faint magic circle turning slowly behind the stack (ChantSigil). */
-.chants-sigil {
-  position: absolute;
-  top: 18px;
-  left: 50%;
-  width: 136px;
-  height: 136px;
-  translate: -50% 0;
-  pointer-events: none;
-  fill: none;
-  stroke: #c4a0ff;
-  stroke-width: 0.8;
-  opacity: 0.14;
-  transition: opacity 0.6s ease;
-}
-.chants-column.has-chants .chants-sigil {
-  opacity: 0.24;
-}
-.chants-sigil-dash {
-  stroke-dasharray: 2 3;
-}
-.chants-sigil-outer {
-  animation: chants-sigil-turn 90s linear infinite;
-}
-.chants-sigil-inner {
-  animation: chants-sigil-turn 60s linear infinite reverse;
-}
-@keyframes chants-sigil-turn {
-  to {
-    transform: rotate(360deg);
-  }
-}
-.chants-pile {
-  position: relative;
-  z-index: 1;
-  width: 115px;
-  transition: height 0.35s cubic-bezier(0.3, 1.2, 0.5, 1);
-}
-/* Resolve order: a violet thread down the stack's left edge with a node per
-   card; the next to resolve (1, the newest) is the gold one. */
-.chants-spine {
-  position: absolute;
-  left: -9.5px;
-  width: 1px;
-  background: linear-gradient(180deg, rgba(196, 160, 255, 0.25), rgba(196, 160, 255, 0.7));
-  pointer-events: none;
-}
-.chants-order {
-  position: absolute;
-  left: -16px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 9px;
-  font-weight: 700;
-  color: #e8dcff;
-  background: #261a3d;
-  border: 1px solid rgba(196, 160, 255, 0.6);
-  user-select: none;
-}
-.chants-order-next {
-  color: #1c1409;
-  background: linear-gradient(160deg, #fff1c4, #e8c977 55%, #b8903f);
-  border-color: #fff1c4;
-  animation: chants-next 2.2s ease-in-out infinite;
-}
-@keyframes chants-next {
-  0%,
-  100% {
-    box-shadow: 0 0 3px rgba(232, 201, 119, 0.6);
-  }
-  50% {
-    box-shadow: 0 0 9px 2px rgba(232, 201, 119, 0.9);
-  }
-}
 /* ChantsZone.tsx: the sigil ring that opens under a Chant as it settles
    onto the stack (its flight in is landFlight.ts's, tinted violet). */
 .chant-land-ring {
@@ -3824,84 +3632,6 @@ button {
     opacity: 0;
   }
 }
-/* The empty stack: a card-shaped slot with gold corner brackets, a violet
-   wash and a small turning glyph. */
-.chants-empty {
-  position: relative;
-  width: 115px;
-  height: 161px;
-  border: 1px solid rgba(196, 160, 255, 0.28);
-  border-radius: 6px;
-  background: radial-gradient(ellipse at 50% 42%, rgba(140, 90, 220, 0.16), rgba(20, 14, 34, 0.4) 72%);
-  box-shadow: inset 0 0 18px rgba(120, 80, 200, 0.2);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  font-size: 10px;
-  letter-spacing: 0.3px;
-  line-height: 1.35;
-  color: rgba(220, 205, 255, 0.6);
-  text-align: center;
-  padding: 10px;
-}
-.chants-empty-corner {
-  position: absolute;
-  width: 11px;
-  height: 11px;
-  border: 0 solid rgba(232, 201, 119, 0.75);
-}
-.chants-empty-tl {
-  top: -1px;
-  left: -1px;
-  border-top-width: 1.5px;
-  border-left-width: 1.5px;
-  border-top-left-radius: 6px;
-}
-.chants-empty-tr {
-  top: -1px;
-  right: -1px;
-  border-top-width: 1.5px;
-  border-right-width: 1.5px;
-  border-top-right-radius: 6px;
-}
-.chants-empty-bl {
-  bottom: -1px;
-  left: -1px;
-  border-bottom-width: 1.5px;
-  border-left-width: 1.5px;
-  border-bottom-left-radius: 6px;
-}
-.chants-empty-br {
-  bottom: -1px;
-  right: -1px;
-  border-bottom-width: 1.5px;
-  border-right-width: 1.5px;
-  border-bottom-right-radius: 6px;
-}
-.chants-empty-glyph {
-  width: 44px;
-  height: 44px;
-  fill: none;
-  stroke: rgba(206, 176, 255, 0.7);
-  stroke-width: 1;
-  filter: drop-shadow(0 0 4px rgba(180, 140, 255, 0.6));
-  animation: chants-sigil-turn 40s linear infinite;
-}
-.chants-empty-glyph-dash {
-  stroke-dasharray: 2 3;
-}
-@media (prefers-reduced-motion: reduce) {
-  .chants-column.has-chants::before,
-  .chants-sigil-outer,
-  .chants-sigil-inner,
-  .chants-order-next,
-  .chants-empty-glyph {
-    animation: none;
-  }
-}
-
 /* ---------- Sidebar ---------- */
 .sidebar {
   width: 320px;
@@ -9034,7 +8764,7 @@ button {
    Leyline Row waiting for one (.ls-open). Decline stands in for Pass. */
 .board-root.is-leyline-step .field-row,
 .board-root.is-leyline-step .pile-column,
-.board-root.is-leyline-step .chants-column,
+.board-root.is-leyline-step .stack-line,
 .board-root.is-leyline-step .nexus-lord-name,
 .board-root.is-leyline-step .nexus-lord-counters,
 .board-root.is-leyline-step .ascended-field-canvas,
@@ -9138,7 +8868,7 @@ button {
    title sweeping in, then settles into a plaque with Back Up. */
 .field-row,
 .pile-column,
-.chants-column,
+.stack-line,
 .nexus-lord-name,
 .counter-health,
 .ascended-field-canvas {
@@ -9149,7 +8879,7 @@ button {
 .board-root.is-concentrating .field-row,
 .board-root.is-concentrating .hand-card-slot:not(.ls-playable),
 .board-root.is-concentrating .pile-column,
-.board-root.is-concentrating .chants-column,
+.board-root.is-concentrating .stack-line,
 .board-root.is-concentrating .nexus-lord-name,
 .board-root.is-concentrating .counter-health,
 .board-root.is-concentrating .pass-action-btn,
@@ -9162,7 +8892,7 @@ button {
 }
 .board-root.is-concentrating .field-row,
 .board-root.is-concentrating .pile-column,
-.board-root.is-concentrating .chants-column {
+.board-root.is-concentrating .stack-line {
   will-change: filter;
 }
 .board-root.is-concentrating .initiative-indicator {
@@ -10722,4 +10452,995 @@ button {
 }
 .live-stat.is-large.is-defense {
   right: 7.5%;
+}
+
+/* ---------- Combat and casting (CombatBar.tsx, CombatFx.tsx, DividePanel.tsx, playCards.ts) ---------- */
+
+/* While something is being asked, the bar sits over the arrows and the cards. */
+.board-divider:has(.ability-prompt) {
+  z-index: 2550;
+}
+
+/* The steps of combat, over the bar on the divider: where it has got to is lit. */
+.combat-track {
+  position: absolute;
+  left: 50%;
+  top: calc(-58px * var(--bs, 1));
+  z-index: 23;
+  transform: translate(-50%, -50%);
+  display: flex;
+  margin: 0;
+  padding: calc(3px * var(--bs, 1)) calc(6px * var(--bs, 1));
+  list-style: none;
+  border-radius: 999px;
+  background: rgba(14, 8, 6, 0.92);
+  border: 1px solid rgba(255, 138, 108, 0.45);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+  animation: ability-prompt-in 0.22s ease-out;
+}
+.combat-track li {
+  position: relative;
+  padding: calc(3px * var(--bs, 1)) calc(13px * var(--bs, 1));
+  border-radius: 999px;
+  font-family: 'Cinzel', serif;
+  font-weight: 800;
+  font-size: calc(10.5px * var(--bs, 1));
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #8d7b72;
+}
+.combat-track li.is-done {
+  color: #d9a692;
+}
+.combat-track li.is-now {
+  color: #2a0d05;
+  background: linear-gradient(180deg, #ffb59c, #e0653f);
+}
+
+.ability-prompt.is-attack .ability-bar {
+  border-color: #ff9177;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.6), 0 0 26px rgba(255, 110, 80, 0.42), 0 10px 26px rgba(0, 0, 0, 0.8);
+}
+.ability-btn.is-attack {
+  color: #2a0d05;
+  background: linear-gradient(180deg, #ffb59c, #d9572f);
+  border-color: #ffd3c4;
+}
+.ability-btn.is-quiet {
+  color: #c9b9a6;
+  background: none;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.ability-count.is-wrong {
+  max-width: calc(170px * var(--bs, 1));
+  white-space: normal;
+  line-height: 1.2;
+  color: #ffb29c;
+}
+.ability-about {
+  display: block;
+  font-style: normal;
+  font-size: calc(11.5px * var(--bs, 1));
+  color: #b7aa90;
+}
+.ability-ready {
+  font-style: normal;
+  color: #ffe9a8;
+}
+/* Choices that are whole sentences: a list under the question. */
+.ability-prompt.is-tall .ability-bar {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  max-width: calc(560px * var(--bs, 1));
+  padding-block: calc(12px * var(--bs, 1));
+}
+.ability-prompt.is-tall .ability-words {
+  flex: 1 1 0;
+}
+.ability-prompt.is-tall .ability-buttons {
+  flex: 1 1 100%;
+  flex-direction: column;
+  align-items: stretch;
+  max-height: calc(440px * var(--bs, 1));
+  overflow-y: auto;
+  padding: 2px calc(8px * var(--bs, 1)) 2px 0;
+}
+.ability-prompt.is-tall .ability-btn {
+  height: auto;
+  min-height: calc(36px * var(--bs, 1));
+  padding-block: calc(8px * var(--bs, 1));
+  font-family: inherit;
+  font-weight: 600;
+  font-size: calc(13.5px * var(--bs, 1));
+  letter-spacing: 0;
+  line-height: 1.3;
+  white-space: normal;
+  text-align: left;
+}
+/* Turning it down, or taking it back, comes after the choices. */
+.ability-prompt.is-tall .ability-btn:not(.is-main) {
+  order: 2;
+  align-self: flex-start;
+}
+
+/* The card asking, beside its words. */
+.ability-source {
+  flex: none;
+  width: calc(33px * var(--bs, 1));
+  height: calc(46px * var(--bs, 1));
+  margin-left: calc(-8px * var(--bs, 1));
+  border-radius: calc(3px * var(--bs, 1));
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(232, 196, 104, 0.6);
+}
+.ability-source img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Dividing a creature's damage: each card it's fighting, and how much it gets. */
+.divide-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(5px * var(--bs, 1));
+  width: calc(150px * var(--bs, 1));
+  padding: calc(8px * var(--bs, 1));
+  border-radius: calc(8px * var(--bs, 1));
+  border: 1px solid rgba(232, 196, 104, 0.35);
+  background: rgba(255, 255, 255, 0.03);
+}
+.divide-card img {
+  width: 100%;
+  border-radius: calc(5px * var(--bs, 1));
+}
+.divide-card.is-dying {
+  border-color: #ff8a6b;
+  background: rgba(255, 96, 60, 0.12);
+}
+.divide-card.is-player {
+  border-color: #ffe09a;
+}
+.divide-name {
+  font-weight: 700;
+  font-size: calc(12.5px * var(--bs, 1));
+  text-align: center;
+  color: #fbf3df;
+}
+.divide-need {
+  font-size: calc(11.5px * var(--bs, 1));
+  text-align: center;
+  color: #cfc4ad;
+}
+.divide-card.is-dying .divide-need {
+  color: #ffb29c;
+}
+.divide-step {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--bs, 1));
+  margin-top: auto;
+}
+.divide-step b {
+  min-width: calc(28px * var(--bs, 1));
+  text-align: center;
+  font-size: calc(20px * var(--bs, 1));
+  color: #fff6dc;
+}
+.divide-step button {
+  width: calc(30px * var(--bs, 1));
+  height: calc(30px * var(--bs, 1));
+  border-radius: 50%;
+  font-size: calc(17px * var(--bs, 1));
+  font-weight: 800;
+  line-height: 1;
+  color: #f1e3c0;
+  background: linear-gradient(180deg, #35301f, #16130b);
+  border: 1px solid rgba(232, 196, 104, 0.6);
+  cursor: pointer;
+}
+.divide-step button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Cards in the hand that can be cast now, and ones in play that can respond. */
+.hand-card-slot.is-castable .card-face {
+  box-shadow: 0 0 0 1.5px rgba(150, 214, 255, 0.9), 0 0 13px rgba(110, 190, 255, 0.55);
+}
+.card-view.is-usable {
+  cursor: pointer;
+  box-shadow: 0 0 0 2px rgba(150, 214, 255, 0.95), 0 0 18px 4px rgba(110, 190, 255, 0.65);
+}
+.attached-sigil.is-enemys {
+  outline: 2px solid rgba(255, 138, 108, 0.75);
+  outline-offset: 1px;
+}
+
+/* Resonance Channeled and not spent yet. */
+.resonance-pool {
+  position: absolute;
+  left: calc(10px * var(--bs, 1));
+  bottom: calc(6px * var(--bs, 1));
+  z-index: 4;
+  padding: calc(3px * var(--bs, 1)) calc(10px * var(--bs, 1));
+  border-radius: 999px;
+  font-size: calc(12px * var(--bs, 1));
+  font-weight: 700;
+  color: #dff3ff;
+  background: rgba(12, 34, 54, 0.92);
+  border: 1px solid rgba(140, 208, 255, 0.75);
+  box-shadow: 0 0 12px rgba(110, 190, 255, 0.4);
+}
+
+/* Attack, beside Pass, while there's something to attack with. */
+.action-row {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+.action-row .pass-action-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+}
+.action-row .attack-btn + .pass-action-btn .btn-icon {
+  display: none;
+}
+.action-row .attack-btn:first-child,
+.action-row .attack-btn + .pass-action-btn {
+  padding-inline: 8px;
+  letter-spacing: 0.05em;
+}
+.pass-action-btn.attack-btn {
+  color: #2a0d05;
+  text-shadow: 0 1px 0 rgba(255, 220, 205, 0.5);
+  background: linear-gradient(180deg, #ffbea8 0%, #e8744f 47%, #c7512d 53%, #a83f1f 100%);
+  border-color: #ffd3c4;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -2px 0 rgba(70, 20, 5, 0.35), 0 0 0 1px rgba(60, 20, 10, 0.7), 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+.pass-action-btn.attack-btn:hover {
+  color: #1d0803;
+  border-color: #ffe6dc;
+}
+.pass-action-btn.attack-btn.is-pressed {
+  filter: brightness(1.25);
+}
+
+.arrow-fight .arrow-glow {
+  stroke: rgba(255, 110, 80, 0.28);
+}
+.arrow-fight .arrow-body {
+  filter: drop-shadow(0 0 2px rgba(255, 110, 80, 0.7));
+}
+.arrow-fight .arrow-flow {
+  stroke: #ffeae3;
+}
+.arrow-fight .arrow-head {
+  fill: #ff8d6e;
+  stroke: #ffe1d6;
+  filter: drop-shadow(0 0 4px rgba(255, 110, 80, 0.85));
+}
+.arrow-fight .arrow-reticle-ring,
+.arrow-fight .arrow-reticle-pulse {
+  stroke: rgba(255, 170, 145, 0.85);
+  filter: none;
+}
+.arrow-fight.is-block .arrow-glow {
+  stroke: rgba(90, 160, 255, 0.28);
+}
+.arrow-fight.is-block .arrow-body {
+  filter: drop-shadow(0 0 2px rgba(90, 160, 255, 0.7));
+}
+.arrow-fight.is-block .arrow-head {
+  fill: #8cc4ff;
+  stroke: #e6f3ff;
+  filter: drop-shadow(0 0 4px rgba(90, 160, 255, 0.85));
+}
+.arrow-fight.is-block .arrow-reticle-ring,
+.arrow-fight.is-block .arrow-reticle-pulse {
+  stroke: rgba(160, 208, 255, 0.85);
+}
+
+/* The copies of cards that fight, and the damage they do. */
+.combat-ghosts {
+  position: fixed;
+  inset: 0;
+  z-index: 2600;
+  pointer-events: none;
+}
+.combat-ghost {
+  position: absolute;
+  filter: drop-shadow(0 10px 12px rgba(0, 0, 0, 0.5));
+  will-change: transform;
+}
+/* A charging card's affinity light, its ground shadow, and its afterimages. */
+.combat-aura {
+  position: absolute;
+  inset: 0;
+  border-radius: 7%;
+  opacity: 0;
+  box-shadow:
+    0 0 26px 7px rgba(var(--fx), 0.85),
+    0 0 60px 14px rgba(var(--fx), 0.35),
+    inset 0 0 14px rgba(var(--fx), 0.55);
+  pointer-events: none;
+}
+.combat-shadow {
+  position: absolute;
+  border-radius: 9%;
+  opacity: 0;
+  background: rgba(0, 0, 0, 0.85);
+  filter: blur(14px);
+  will-change: transform, opacity;
+}
+.combat-echo {
+  position: absolute;
+  opacity: 0;
+  filter: brightness(1.35) saturate(1.3);
+  will-change: transform, opacity;
+}
+.fx-slash {
+  position: fixed;
+  z-index: 4920;
+  height: 5px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(var(--fx), 0), rgba(255, 252, 240, 1) 45%, rgba(255, 252, 240, 1) 55%, rgba(var(--fx), 0));
+  box-shadow:
+    0 0 10px 2px rgba(var(--fx), 0.9),
+    0 0 24px 6px rgba(var(--fx), 0.45);
+}
+.combat-number {
+  position: fixed;
+  z-index: 2700;
+  pointer-events: none;
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: 40px;
+  line-height: 1;
+  color: #ff6a48;
+  -webkit-text-stroke: 5px #240702;
+  paint-order: stroke fill;
+}
+.combat-number.is-none {
+  font-size: 28px;
+  color: #cfd6df;
+}
+.combat-number.is-big {
+  font-size: 62px;
+}
+
+/* Why a card can't be played, over the hand (Notice.tsx). */
+.board-notice {
+  position: absolute;
+  left: 50%;
+  bottom: calc(210px * var(--bs, 1));
+  z-index: 40;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: min(680px, 80%);
+  padding: 9px 10px 9px 18px;
+  border-radius: 8px;
+  font-size: 14px;
+  color: #f6ecd8;
+  background: rgba(20, 15, 9, 0.96);
+  border: 1px solid rgba(232, 196, 104, 0.6);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.7);
+  animation: ability-prompt-in 0.2s ease-out;
+}
+.board-notice .ability-btn {
+  flex: none;
+}
+.board-notice-x {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+  color: #cbbd9c;
+  background: none;
+  cursor: pointer;
+}
+.board-notice-x:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.context-menu-item[aria-disabled='true'] {
+  color: #8c8a86;
+  cursor: default;
+}
+.context-menu-item small {
+  display: block;
+  margin-top: 1px;
+  font-size: 11.5px;
+  color: #d79a86;
+}
+.card-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 310px;
+}
+.card-menu .lord-menu-head {
+  padding-bottom: 2px;
+}
+.card-menu .lord-ability.is-attack {
+  border-color: rgba(255, 145, 119, 0.7);
+  background: linear-gradient(100deg, rgba(255, 110, 80, 0.28), rgba(255, 110, 80, 0.08));
+}
+.card-menu-turn {
+  align-self: flex-start;
+  padding: 4px;
+  font: inherit;
+  font-size: 12px;
+  color: #a8987a;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.card-menu-turn:hover {
+  color: #f4dc96;
+}
+@media (prefers-reduced-motion: reduce) {
+  .combat-track,
+  .board-notice {
+    animation: none;
+  }
+}
+
+/* ---------- Effects (stackFx.ts) ---------- */
+.fx-flare,
+.fx-land,
+.fx-hit,
+.fx-impact,
+.fx-declare {
+  position: fixed;
+  pointer-events: none;
+  z-index: 4900;
+  border-radius: 50%;
+}
+.fx-flare {
+  translate: -50% -50%;
+  border: 2px solid rgba(var(--fx), 0.95);
+  box-shadow:
+    0 0 24px rgba(var(--fx), 0.8),
+    inset 0 0 18px rgba(var(--fx), 0.6);
+  animation: fx-flare 0.75s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+@keyframes fx-flare {
+  from {
+    transform: scale(0.5);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+.fx-comet {
+  position: fixed;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 4950;
+  background: radial-gradient(circle, #fff 0 30%, rgba(var(--fx), 0.95) 55%, rgba(var(--fx), 0) 72%);
+  box-shadow:
+    0 0 16px 6px rgba(var(--fx), 0.75),
+    0 0 40px 12px rgba(var(--fx), 0.35);
+}
+.fx-spark {
+  position: fixed;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 4940;
+  background: rgb(var(--fx));
+  box-shadow: 0 0 8px 2px rgba(var(--fx), 0.8);
+}
+.fx-land {
+  width: 120px;
+  height: 120px;
+  margin: -60px 0 0 -60px;
+  border: 2px solid rgba(var(--fx), 0.95);
+  box-shadow:
+    0 0 22px rgba(var(--fx), 0.85),
+    inset 0 0 16px rgba(var(--fx), 0.55);
+  animation: fx-ring 0.7s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+.fx-land::after {
+  content: '';
+  position: absolute;
+  inset: 12px;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 244, 214, 0.9);
+}
+@keyframes fx-ring {
+  from {
+    transform: scale(0.25) rotate(0deg);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.35) rotate(60deg);
+    opacity: 0;
+  }
+}
+.fx-beams {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 4850;
+  overflow: visible;
+}
+.fx-beam-glow,
+.fx-beam-core {
+  fill: none;
+  stroke-linecap: round;
+}
+.fx-beam-glow {
+  stroke: rgba(var(--fx), 0.45);
+  stroke-width: 10;
+  filter: blur(4px);
+}
+.fx-beam-core {
+  stroke: rgba(255, 250, 235, 0.95);
+  stroke-width: 2.5;
+}
+.fx-hit {
+  width: 96px;
+  height: 96px;
+  margin: -48px 0 0 -48px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.9) 0, rgba(var(--fx), 0.6) 25%, rgba(var(--fx), 0) 62%);
+  animation: fx-hit 0.6s ease-out both;
+}
+@keyframes fx-hit {
+  from {
+    transform: scale(0.3);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+.fx-impact {
+  width: 110px;
+  height: 110px;
+  margin: -55px 0 0 -55px;
+  border: 3px solid rgba(255, 236, 200, 0.95);
+  box-shadow:
+    0 0 26px rgba(var(--fx), 0.9),
+    inset 0 0 22px rgba(var(--fx), 0.7);
+  animation: fx-impact 0.55s cubic-bezier(0.1, 0.7, 0.3, 1) both;
+}
+.fx-impact.is-big {
+  width: 180px;
+  height: 180px;
+  margin: -90px 0 0 -90px;
+}
+@keyframes fx-impact {
+  from {
+    transform: scale(0.15);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+.fx-shard {
+  position: fixed;
+  width: 22px;
+  height: 3px;
+  margin: -1.5px 0 0 0;
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 4910;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, rgba(255, 250, 230, 1), rgba(var(--fx), 0.9) 60%, rgba(var(--fx), 0));
+  box-shadow: 0 0 6px rgba(var(--fx), 0.9);
+}
+.fx-ember {
+  position: fixed;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 2650;
+  background: radial-gradient(circle, #fff3c4 0 30%, rgb(var(--fx)) 60%, rgba(var(--fx), 0) 100%);
+  box-shadow: 0 0 8px 2px rgba(var(--fx), 0.7);
+}
+.fx-declare {
+  translate: -50% -50%;
+  border-radius: 12px;
+  border: 2px solid rgba(var(--fx), 0.95);
+  box-shadow:
+    0 0 22px rgba(var(--fx), 0.8),
+    inset 0 0 16px rgba(var(--fx), 0.5);
+  animation: fx-declare 0.7s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+@keyframes fx-declare {
+  from {
+    transform: scale(0.92);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+}
+/* Combat roles. Attackers step forward, ringed in fire and tagged; blockers in
+   steel blue; the attacker's creatures that stay home step back. While
+   attackers are being chosen, the ones picked look like attackers already and
+   the rest only shimmer, so the two can't be mistaken. */
+/* Every card in play carries its combat glows on two layers of its own, faded in and
+   out by opacity alone (nothing to repaint), so picking, declaring and
+   standing down all ease rather than jump: a soft shimmer on what could
+   fight, and the fire (or steel) ring on what will. */
+.card-combat-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+}
+.card-combat-glow::before,
+.card-combat-glow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  opacity: 0;
+  transition: opacity 0.32s ease;
+}
+.card-combat-glow::before {
+  box-shadow: 0 0 0 2px rgba(255, 243, 205, 0.8), 0 0 14px 4px rgba(255, 214, 110, 0.5);
+}
+.card-combat-glow::after {
+  box-shadow: 0 0 0 3px #ff6a48, 0 0 0 5px rgba(60, 10, 0, 0.85), 0 0 30px 10px rgba(255, 80, 48, 0.78);
+}
+.card-view.is-blocking > .card-combat-glow::after,
+.card-view.is-mark-picked.is-tone-block > .card-combat-glow::after {
+  box-shadow: 0 0 0 3px #6fb4ff, 0 0 0 5px rgba(0, 18, 50, 0.85), 0 0 28px 9px rgba(90, 160, 255, 0.75);
+}
+.card-view.is-attacking > .card-combat-glow::after,
+.card-view.is-blocking > .card-combat-glow::after,
+.card-view.is-mark-picked.is-tone-attack > .card-combat-glow::after,
+.card-view.is-mark-picked.is-tone-block > .card-combat-glow::after {
+  opacity: 1;
+}
+/* What can be picked (to fight, or for an ability) shimmers on that layer too.
+   The card's own animation is left exactly as it was: changing it, even to
+   pulse and back, makes the browser replay the card's landing bounce. */
+.card-view.card-land.is-mark-legal {
+  animation: card-land 0.95s cubic-bezier(0.2, 0.9, 0.3, 1.15) backwards;
+}
+.card-view.is-mark-legal > .card-combat-glow::before {
+  animation: mark-soft-glow 1.8s ease-in-out infinite;
+}
+@keyframes mark-soft-glow {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+.card-view.is-attacking,
+.card-view.is-mark-picked.is-tone-attack {
+  scale: 1.07;
+  z-index: 3;
+  box-shadow: none;
+  transition: scale 0.42s cubic-bezier(0.22, 1.2, 0.36, 1), transform 0.55s cubic-bezier(0.3, 1.35, 0.5, 1), filter 0.2s ease;
+}
+.card-view.is-blocking,
+.card-view.is-mark-picked.is-tone-block {
+  scale: 1.05;
+  z-index: 3;
+  box-shadow: none;
+  transition: scale 0.42s cubic-bezier(0.22, 1.2, 0.36, 1), transform 0.55s cubic-bezier(0.3, 1.35, 0.5, 1), filter 0.2s ease;
+}
+
+.card-view.is-sitting-out {
+  filter: brightness(0.5) saturate(0.45);
+}
+.card-fight-tag {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px 3px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-family: var(--font-display, inherit);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fff4e8;
+  pointer-events: none;
+  animation: fight-tag-in 0.3s cubic-bezier(0.3, 1.5, 0.5, 1) both;
+}
+.card-fight-tag svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.card-fight-tag.is-attack {
+  background: linear-gradient(180deg, #d8442a, #7c1608);
+  border: 1.5px solid #ffb199;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.75), 0 0 12px rgba(255, 90, 50, 0.6);
+}
+.card-fight-tag.is-block {
+  background: linear-gradient(180deg, #2f78c8, #0d2f62);
+  border: 1.5px solid #a8d2ff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.75), 0 0 12px rgba(90, 160, 255, 0.6);
+}
+.card-fight-tag.is-block svg {
+  fill: rgba(168, 210, 255, 0.35);
+}
+@keyframes fight-tag-in {
+  from { opacity: 0; scale: 0.6; }
+  to { opacity: 1; scale: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-fight-tag { animation: none; }
+  .card-view.is-mark-legal > .card-combat-glow::before { animation: none; opacity: 0.8; }
+}
+/* Sideways (exhausted) fighters already overlap their neighbours a little: no extra size, and a compact tag. */
+.card-fight-tag {
+  gap: 4px;
+  padding: 2px 8px 2px 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+}
+.card-fight-tag svg {
+  width: 11px;
+  height: 11px;
+}
+.card-view.is-sideways.is-attacking,
+.card-view.is-sideways.is-blocking {
+  scale: 1;
+}
+
+/* ---------- The stack (ChantsZone.tsx) ----------
+   On the centre line at the left, just right of the deck piles — the start-
+   of-turn triggers' place, and their look: each spell, trigger or ability as
+   its card in a glowing gold frame. Oldest at the left; each newer one half a
+   card along and over it, so the next to resolve is at the right, on top. */
+.stack-line {
+  position: absolute;
+  left: calc(26px * var(--bs, 1));
+  top: 50%;
+  z-index: 13;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(10px * var(--bs, 1));
+  pointer-events: none;
+}
+.stack-line-plate {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: calc(330px * var(--bs, 1));
+  padding: calc(6px * var(--bs, 1)) calc(12px * var(--bs, 1));
+  border-radius: calc(6px * var(--bs, 1));
+  background: linear-gradient(180deg, rgba(30, 24, 12, 0.94), rgba(10, 8, 4, 0.94));
+  border: 1px solid rgba(232, 196, 104, 0.75);
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.55), 0 0 18px rgba(232, 196, 104, 0.3), 0 8px 20px rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+  animation: turn-triggers-plate-in 0.45s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+.stack-line-title {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(8px * var(--bs, 1));
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: calc(14px * var(--bs, 1));
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #f4dc96;
+  text-shadow: 0 0 8px rgba(232, 196, 104, 0.6), 0 1px 0 #000;
+}
+.stack-line-count {
+  min-width: calc(18px * var(--bs, 1));
+  padding: 0 calc(5px * var(--bs, 1));
+  border-radius: 999px;
+  font-size: calc(11px * var(--bs, 1));
+  letter-spacing: 0;
+  text-align: center;
+  color: #1a1206;
+  background: #f0cf73;
+  text-shadow: none;
+}
+.stack-line-next {
+  font-size: calc(11px * var(--bs, 1));
+  line-height: 1.35;
+  color: #e8dcc0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.stack-line-label {
+  color: #a8987a;
+}
+.stack-line-row {
+  display: flex;
+  align-items: flex-start;
+  padding-left: calc(6px * var(--bs, 1));
+  pointer-events: auto;
+}
+.stack-line-row > .stack-slot + .stack-slot {
+  margin-left: calc(-70px * var(--bs, 1));
+}
+.stack-slot {
+  position: relative;
+  flex: 0 0 auto;
+  width: calc(140px * var(--bs, 1));
+  aspect-ratio: 115 / 161;
+  border: 2px solid #f0cf73;
+  border-radius: calc(8px * var(--bs, 1));
+  background: #000;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 0 14px 2px rgba(240, 207, 115, 0.45), -8px 10px 22px rgba(0, 0, 0, 0.75);
+  transition:
+    transform 0.18s cubic-bezier(0.3, 1.4, 0.5, 1),
+    border-color 0.2s ease;
+}
+.stack-slot.is-theirs {
+  border-color: #e3a487;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 0 14px 2px rgba(227, 130, 100, 0.45), -8px 10px 22px rgba(0, 0, 0, 0.75);
+}
+.stack-line-row > .stack-slot:hover {
+  z-index: 30;
+  transform: translateY(calc(-6px * var(--bs, 1))) scale(1.04);
+  border-color: #fff3cc;
+}
+.stack-slot-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: calc(6px * var(--bs, 1));
+}
+.stack-slot .stack-card {
+  border-radius: calc(6px * var(--bs, 1));
+}
+.stack-slot-name {
+  display: block;
+  padding: calc(30px * var(--bs, 1)) calc(8px * var(--bs, 1));
+  font-family: 'Cinzel', serif;
+  font-size: calc(12px * var(--bs, 1));
+  color: #f4dc96;
+}
+/* The next to resolve breathes and catches a sweep of light, as the
+   start-of-turn triggers do; the rest wait quietly under it. */
+.stack-slot::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  box-shadow: 0 0 26px 6px rgba(255, 220, 130, 0.85);
+  pointer-events: none;
+  opacity: 0;
+}
+.stack-slot.is-next::before {
+  animation: turn-trigger-glow 1.8s ease-in-out infinite;
+}
+.stack-slot.is-theirs::before {
+  box-shadow: 0 0 26px 6px rgba(255, 150, 110, 0.8);
+}
+.stack-slot-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(6px * var(--bs, 1));
+  overflow: hidden;
+  pointer-events: none;
+}
+.stack-slot.is-next .stack-slot-sweep::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 45%;
+  background: linear-gradient(105deg, transparent, rgba(255, 240, 200, 0.4) 50%, transparent);
+  transform: translateX(-110%);
+  animation: turn-trigger-sweep 2.6s ease-in-out infinite;
+}
+/* What it is, at its foot on the side that stays in view. */
+.stack-slot-ribbon {
+  position: absolute;
+  left: calc(6px * var(--bs, 1));
+  bottom: calc(-9px * var(--bs, 1));
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4px * var(--bs, 1));
+  padding: calc(2px * var(--bs, 1)) calc(8px * var(--bs, 1)) calc(2px * var(--bs, 1)) calc(6px * var(--bs, 1));
+  border-radius: 999px;
+  white-space: nowrap;
+  font-family: 'Cinzel', serif;
+  font-weight: 800;
+  font-size: calc(9.5px * var(--bs, 1));
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #fff6e0;
+  background: linear-gradient(180deg, rgba(var(--fx, 186, 140, 255), 0.95), rgba(var(--fx, 186, 140, 255), 0.55) 60%, rgba(14, 10, 6, 0.95));
+  border: 1px solid rgba(255, 240, 200, 0.7);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+.stack-slot-ribbon svg {
+  width: calc(10px * var(--bs, 1));
+  height: calc(10px * var(--bs, 1));
+  fill: currentColor;
+}
+/* Its place in line, on the side that stays in view: 1 resolves next. */
+.stack-slot-order {
+  position: absolute;
+  left: calc(-9px * var(--bs, 1));
+  top: calc(-9px * var(--bs, 1));
+  z-index: 2;
+  width: calc(22px * var(--bs, 1));
+  height: calc(22px * var(--bs, 1));
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: calc(12px * var(--bs, 1));
+  color: #f4dc96;
+  background: #15100a;
+  border: 1.5px solid rgba(240, 207, 115, 0.8);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+.stack-slot-order.is-next {
+  color: #1a1206;
+  background: #f0cf73;
+  box-shadow: 0 0 10px rgba(240, 207, 115, 0.8), 0 2px 6px rgba(0, 0, 0, 0.7);
+}
+.stack-slot.is-ghost {
+  pointer-events: none;
+}
+/* Under another, only the icon shows, so the labels don't run together. */
+.stack-line-row > .stack-slot:not(:last-child) .stack-slot-ribbon-label,
+.stack-slot.is-ghost .stack-slot-order {
+  display: none;
+}
+.stack-line-row > .stack-slot:not(:last-child) .stack-slot-ribbon {
+  padding: calc(3px * var(--bs, 1)) calc(5px * var(--bs, 1));
+}
+/* Prompts step to the stack's right while it's there. */
+.stack-line ~ .ability-prompt {
+  left: calc(var(--stack-right, 0px) + 18px * var(--bs, 1));
+  transform: translateY(-50%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .stack-line-plate,
+  .stack-slot.is-next::before,
+  .stack-slot.is-next .stack-slot-sweep::before {
+    animation: none;
+  }
 }

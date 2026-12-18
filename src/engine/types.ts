@@ -3,6 +3,9 @@
 
 import type { Rarity } from '../data/rarity';
 import type { Deck } from '../deck/types';
+import type { Happening } from './rules/events';
+import type { Effect, Filter } from './rules/parts';
+import type { Link } from './rules/lasting';
 
 export type PlayerId = 'p1' | 'p2';
 
@@ -90,13 +93,56 @@ export interface CardInstance {
   types?: string[];
   /** Whose card it is, while another player controls it: where it goes when it leaves play. */
   home?: PlayerId;
+  /** Keywords it came into play with, on top of its text ("a 1/1 Spawn with Rush"). */
+  keywords?: string[];
+  /** Who put each of its Frost counters there, oldest first. */
+  frostBy?: PlayerId[];
+  /** It has taken damage from a source with Venom: destroyed at the next check. */
+  venomed?: boolean;
+  /** Creatures that have damaged it this turn. */
+  hurtBy?: string[];
+  /** The turn it last attacked: once a turn, whoever controls it. */
+  attackedTurn?: number;
+  /** Banished only while this card is on the field; or until end of turn. */
+  heldBy?: string;
+  /** Chosen for it as it came into play: a creature type, an affinity, Intelligence or Leadership. */
+  chosen?: string;
+  /** What it has become while in play: "It is a 2/2 corrupt Thrall in addition to its other types". */
+  became?: { size: [number, number]; affinity?: string };
+  /** How it came into play. */
+  came?: { cast?: boolean; opener?: boolean; paidForIt?: boolean };
+  /** Put back into a hand this turn by something that says it can't be played again until the next. */
+  lockedTurn?: number;
+  /** Cards that marked it while it was in a hand: they're watching for it to be played (Priest of Valthorian). */
+  marks?: string[];
+  /** The enemy it has cursed. */
+  cursed?: PlayerId;
+  /** Which of its options have been chosen ("one that hasn't been chosen yet"). */
+  used?: number[];
+  /** "The first time this would…" replacements it has used up. */
+  spent?: string[];
 }
 
 /** An "until end of turn" change to a card, gone with the turn. */
 export interface TempEffect {
   power?: number;
   toughness?: number;
-  keyword?: 'Steadfast' | 'Rush';
+  keyword?: string;
+  /** More than one keyword at once ("Soar", "Protection 1"). */
+  keywords?: string[];
+  /** Abilities it has been given, as a card would print them. */
+  gives?: string[];
+  cantBlock?: boolean;
+  cantAttack?: boolean;
+  /** It doesn't ready at the start of the next turn. */
+  staysExhausted?: boolean;
+  /** It has lost its abilities — for the turn, or for as long as it has this counter. */
+  silenced?: boolean;
+  whileCounter?: string;
+  /** Lasts through this turn's end and into the next turn. */
+  nextTurn?: boolean;
+  /** Sacrificed at end of turn. */
+  doomed?: boolean;
   /** In words, for the card's badge: "Can't block". */
   note?: string;
   /** It's a 1/1 chaotic Spawn with no abilities (Xalith). */
@@ -105,6 +151,8 @@ export interface TempEffect {
   learns?: boolean;
   /** Goes back to this player at end of turn. */
   returnTo?: PlayerId;
+  /** Lasts as long as this link does, not the turn (rules/lasting.ts). */
+  link?: string;
 }
 
 export interface PlayerState {
@@ -126,6 +174,137 @@ export interface LogEntry {
   player: PlayerId | null;
   message: string;
   kind: 'action' | 'chat';
+}
+
+/** A creature's attack in the combat under way. */
+export interface Attack {
+  cardId: string;
+  /** With Hunt, the enemy creature it attacks; otherwise it attacks the enemy. */
+  prey?: string;
+  /** The creatures blocking it, in the order they were declared. */
+  blockers: string[];
+}
+
+/** Combat under way (engine/rules/combat.ts). */
+export interface CombatState {
+  id: string;
+  /** Whose combat it is. */
+  player: PlayerId;
+  /** attacked → blocking → blocked → damage → ending */
+  step: 'attacked' | 'blocking' | 'blocked' | 'first' | 'second' | 'ending' | 'over';
+  attacks: Attack[];
+  /** Creatures that have dealt their damage this combat. */
+  struck: string[];
+  /** It's this player's Action, not one that follows another. */
+  alone?: boolean;
+  /** How each creature's damage has been divided, by its id, then by what it's dealt to. */
+  shares?: Record<string, Record<string, number>>;
+}
+
+/** One step of combat damage: who hit what, and how much got through. */
+export interface Blow {
+  id: string;
+  hits: { from: string; to: string; n: number }[];
+}
+
+export interface Division {
+  cardId: string;
+  player: PlayerId;
+  /** What it can deal damage to; the enemy's Lord stands for the enemy. */
+  among: string[];
+  total: number;
+  /** What each must be given before the enemy can be given any (Stampede), or before others. */
+  lethal: Record<string, number>;
+  /** The Lord's card, when Stampede lets the rest through to the enemy. */
+  through?: string;
+  /** Has to be given lethal damage before the others. */
+  first?: string[];
+}
+
+/** What a card's ability or spell is waiting for a player to decide. */
+export interface Ask {
+  kind: 'cards' | 'buttons' | 'divide';
+  prompt: string;
+  /** Chosen to pay a cost with. */
+  cost?: 'sacrifice' | 'reassemble';
+  /** Only these. */
+  among?: string[];
+  min?: number;
+  max?: number;
+  /** 'buttons' */
+  options?: { label: string; value: number; off?: string }[];
+  /** It can be turned down. */
+  may?: boolean;
+  /** 'divide': a creature's combat damage, shared out. */
+  division?: Division;
+}
+
+/** A card's spell or ability on the stack, carrying what it still has to do (engine/rules/run.ts). */
+export interface Doing {
+  /** announce: choices being made and its cost paid. waiting: on the stack. resolve: being carried out. */
+  phase: 'announce' | 'waiting' | 'resolve';
+  kind: 'spell' | 'activated' | 'triggered' | 'window' | 'note';
+  /** The source as it was, for when it has left play. */
+  source?: CardInstance;
+  text: string;
+  /** `text` is now the modes chosen. */
+  chosenModes?: boolean;
+  /** Still to do, and (announcing) already decided. */
+  todo: Effect[];
+  plan: Effect[];
+  ask?: Ask;
+  /** Picked before it was asked for, by dropping the card on it. */
+  aim?: string;
+  /** What's been chosen or affected last (and how those cards were then), and what was conjured. */
+  seen?: CardInstance[];
+  it: string[];
+  /** A trigger's: the cards it's about. */
+  about?: string[];
+  made: string[];
+  roll?: number;
+  rolls?: number[];
+  tally: Record<string, number>;
+  /** Everything chosen as it was used: what it's aimed at. */
+  chose: string[];
+  did?: boolean;
+  opener?: boolean;
+  intervened?: boolean;
+  paidMore?: boolean;
+  paidForIt?: boolean;
+  /** What it costs, paid once its choices are made. */
+  cost?: { resonance: number; focus: number; exhaust?: boolean; counter?: string; sacrifice?: 'this' | Filter; reassemble?: number; banishThis?: boolean; optional?: number };
+  /** Cards chosen to pay it with: sacrificed, or banished for Reassemble. */
+  payWith?: string[];
+  /** Cast without paying its Resonance cost. */
+  free?: boolean;
+  /** Where a card came from, to go back to if it's taken back before it's paid for. */
+  from?: ZoneName;
+  /** The part of the card it is, for "once each turn". */
+  key?: string;
+  edict?: boolean;
+  /** Used in a response window: no Action. */
+  response?: boolean;
+  /** What its source was attached to. */
+  host?: string;
+  /** Where the card goes once it has resolved, if not the Dustrealm. */
+  after?: 'banish';
+  /** Can't be read: the player does it, then says so. */
+  byHand?: boolean;
+  /** 'window': players who have let it go by, in a row. */
+  passes?: number;
+  position?: { x: number; y: number };
+  /** Enters with this counter (Consecrate). */
+  counter?: string;
+  /** A copy of a spell or ability: no card moves when it's done. */
+  copy?: boolean;
+  /** Two piles of cards, as the enemy split them. */
+  piles?: string[][];
+  /** A keyword picked. */
+  word?: string;
+  /** Cards revealed to it from a hand, to hide again. */
+  shown?: string[];
+  /** Dice already rerolled by its own text. */
+  rerolled?: number[];
 }
 
 /** A visual "I'm targeting/blocking that" pointer drawn from one card to
@@ -192,6 +371,8 @@ export interface GameState {
   /** Absent when no hand is being shown (and in states from before reveals existed). */
   handReveal?: HandReveal;
   mode: 'goldfish' | 'hotseat';
+  /** An online match (stamped on the room's board): the version it was started on. Online, a player can act only from their own seat. */
+  online?: { protocol: number };
   rngState: number;
   /** The best-of-three this game is part of; absent in states from before matches existed. */
   match?: MatchState;
@@ -210,6 +391,21 @@ export interface GameState {
   turnUse?: Partial<Record<PlayerId, TurnUse>>;
   /** The tutorial: every pass is scripted, so none is skipped. */
   scripted?: boolean;
+  /** What has just happened, for triggered abilities to see (engine/rules/events.ts). */
+  happened?: Happening[];
+  /** Effects that last as long as a card stays as it is (engine/rules/lasting.ts). */
+  links?: Link[];
+  /** Triggers that have gone off, waiting for what's resolving to finish before they go on the stack. */
+  waiting?: Pending[];
+  combat?: CombatState;
+  /** The damage dealt in this turn's last combat, a step at a time, for the board to show (CombatFx.tsx). */
+  blows?: Blow[];
+  /** The last few spells and abilities to resolve, for the screen. */
+  resolved?: Resolved[];
+  /** The player holding the Action has taken it: they can attack, or hand over. */
+  acted?: boolean;
+  /** The turn is ending: its triggers resolve, then the next turn begins. Who pressed it, and the action's id. */
+  ending?: { by: PlayerId; id: string };
   /** Present during the Leyline step after the start-of-turn draw: each
    * player plays a Leyline or declines, then the triggers line up. */
   leylineStep?: LeylineStepState;
@@ -230,6 +426,22 @@ export interface GameState {
 }
 
 /** An ability or trigger waiting on a player (engine/pending.ts). */
+/** What an item on the stack is, to the screen. */
+export type StackKind = 'spell' | 'copy' | 'trigger' | 'ability' | 'edict' | 'ultimate' | 'ascend' | 'learn';
+
+/** A spell or ability that has just resolved, kept briefly for the screen to show (engine/rules/shown.ts). */
+export interface Resolved {
+  id: string;
+  player: PlayerId;
+  /** The card it came from. */
+  source: string;
+  kind: StackKind;
+  name: string;
+  text: string;
+  /** What it chose or affected. */
+  targets: string[];
+}
+
 export interface Pending {
   id: string;
   /** Who controls it. */
@@ -251,6 +463,8 @@ export interface Pending {
   cardIds?: string[];
   /** The step to go on to after this one (a Learn in the middle of an ability). */
   then?: string;
+  /** It's a card's, not a Lord's: what it does and how far it has got. */
+  doing?: Doing;
   /** The other player is playing a response to it. */
   responding?: boolean;
   /** What was paid, to give back if it's taken back before it's answered. */
@@ -265,6 +479,33 @@ export interface LordRecord {
 }
 
 export interface TurnUse {
+  /** The Actions they've taken this turn, in order. */
+  actions?: ('cast' | 'ability' | 'edict' | 'ultimate' | 'combat')[];
+  /** They've declared combat. */
+  fought?: boolean;
+  /** Edicts and Ultimates used, their Champions' too. */
+  edicts?: number;
+  /** They can't use any this turn. */
+  noEdicts?: boolean;
+  /** They've gained Focus. */
+  gainedFocus?: boolean;
+  /** Extra Actions still to come: after their next one, they act again. */
+  extraActions?: number;
+  /** They can't gain Focus this turn. */
+  noFocus?: boolean;
+  /** Enemy spells and abilities can't choose them this turn. */
+  veiled?: boolean;
+  /** Creatures that entered under their control. */
+  arrivals?: number;
+  /** Intelligence and Leadership gained for the turn. */
+  intelligence?: number;
+  leadership?: number;
+  /** Their Lord's printed Intelligence and Leadership have changed places. */
+  swapped?: boolean;
+  /** The next Chant they cast can be an Interrupt for no extra cost. */
+  nextChantQuick?: boolean;
+  /** Who acted first this turn is this player. */
+  wentFirst?: boolean;
   /** Their Lord's Edict or Ultimate was used from its menu. */
   lordActed?: boolean;
   /** Lets the other player's abilities resolve without being asked, for the turn. */
@@ -304,6 +545,10 @@ export interface TurnUse {
   skipped?: boolean;
   /** They've said they can still act, whatever the board looks like. */
   stillActing?: boolean;
+  /** Their last Edict, as it went on the stack: what a copy is made from. */
+  lastEdict?: Pending;
+  /** Only these of their creatures can block this turn. */
+  onlyBlock?: string[];
 }
 
 export interface TurnTrigger {

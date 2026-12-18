@@ -5,7 +5,11 @@ import { useMultiplayerStore } from '../net/multiplayerStore';
 import { abilityNamed, choicesFor, ctxOf, lordMenu, pendingView, pickRange, type Choice } from '../engine/pending';
 import type { Ctx, Pick } from '../engine/effects';
 import type { CardInstance, PlayerId } from '../engine/types';
+import { isCardItem } from '../engine/rules/legal';
+import { autoLets } from '../engine/rules/flow';
+import { DividePanel } from './DividePanel';
 import { LearnChooser } from './LearnChooser';
+import { usableNow } from './playCards';
 import { prefersReducedMotion } from './landFlight';
 import { hoverSoundFor, playSfx, preloadSfx, SFX } from '../audio/sfx';
 
@@ -30,6 +34,8 @@ interface Asking {
   key: string;
   title: string;
   text: string;
+  /** What it's for: the card's own words. */
+  about?: string;
   picks: Pick[];
   ctx: Ctx;
   /** Resonance the ability itself costs. */
@@ -37,8 +43,12 @@ interface Asking {
   send: (picks: string[][]) => void;
   /** Learn has a window of its own. */
   learn?: boolean;
+  /** The card asking, shown beside the words. */
+  source?: CardInstance;
+  /** A creature's damage, shared out (DividePanel.tsx). */
+  divide?: boolean;
   /** Its button for turning it down, if it can be. */
-  no: { label: string; run: () => void };
+  no: { label: string; run: () => void } | null;
 }
 
 export function AbilityPrompt() {
@@ -88,16 +98,26 @@ export function AbilityPrompt() {
     }
     if (view && mine && view.item.stage === 'choose' && view.picks.length) {
       const { item } = view;
+      const d = isCardItem(item) ? item.doing : undefined;
+      const takeBack = view.canTakeBack;
       return {
-        key: item.id,
+        // One card can ask several things in turn: each starts afresh.
+        key: d ? `${item.id}:${d.todo.length}:${d.plan.length}:${d.chose.length}:${d.ask?.kind}:${d.ask?.prompt}` : item.id,
         title: view.title,
-        text: view.text,
+        text: view.ask ?? view.text,
+        ...(view.ask && view.text && view.text.length <= 150 ? { about: view.text } : {}),
+        source: view.source,
+        divide: d?.ask?.kind === 'divide',
         picks: view.picks,
         ctx: { ...view.ctx, picks: [] },
-        spare: 0,
+        spare: view.spare ?? 0,
         learn: item.step === 'learn',
         send: (picks) => dispatch({ type: 'CHOOSE', player: item.who, item: item.id, picks }),
-        no: { label: view.may ? 'Don’t' : 'Skip', run: () => dispatch({ type: 'CHOOSE', player: item.who, item: item.id }) },
+        no: takeBack
+          ? { label: 'Take Back', run: () => dispatch({ type: 'TAKE_BACK', player: item.player, item: item.id }) }
+          : view.may || !d
+            ? { label: view.may ? 'Don’t' : 'Skip', run: () => dispatch({ type: 'CHOOSE', player: item.who, item: item.id }) }
+            : null,
       };
     }
     return null;
@@ -105,11 +125,16 @@ export function AbilityPrompt() {
 
   // A soft note when there's something new for you to answer.
   const heard = useRef<string | null>(null);
-  const itemId = item && mine ? `${item.id}${item.stage}` : null;
+  const itemId = item && mine ? `${item.id}${item.stage}${item.who}` : null;
+  // Combat's windows have their own sounds (the attack's shing, the block's shield);
+  // a creature no one could answer isn't asked about at all (it resolves by itself).
+  const combatWindow = !!item?.doing && item.doing.kind === 'window';
+  const unanswered = !!state && autoLets(state, item);
   useEffect(() => {
-    if (itemId && heard.current !== itemId) playSfx(SFX.cardLand);
+    if (itemId && heard.current !== itemId && !combatWindow && !unanswered) playSfx(SFX.cardLand);
     heard.current = itemId;
     setLetAll(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId]);
 
   // What the other player's ability is aimed at, marked on the board.
@@ -143,8 +168,11 @@ export function AbilityPrompt() {
       />
     );
   }
+  if (asking?.divide && item && isCardItem(item) && item.doing.ask?.division) {
+    return <DividePanel key={asking.key} state={state} division={item.doing.ask.division} title={asking.title} onDone={(ids) => asking.send([ids])} />;
+  }
   if (asking) return <Chooser key={asking.key} asking={asking} />;
-  if (!view || !item) return null;
+  if (!view || !item || unanswered) return null;
   const name = (p: PlayerId) => state.players[p].name;
   const click = (run: () => void) => () => {
     playSfx(SFX.click);
@@ -174,32 +202,41 @@ export function AbilityPrompt() {
     );
   }
 
+  // Sentences to choose between go one under another.
+  const tall = !!view.options && (view.options.length > 4 || view.options.some((o) => o.label.length > 26));
+  const inCombat = isCardItem(item) && item.doing.kind === 'window';
+  const usable = item.stage === 'answer' && !item.responding ? usableNow(state, item.who) : null;
+  const ready = usable ? usable.cast.size + usable.ability.size : 0;
   const answer = (a: 'ok' | 'respond' | 'countered') => click(() => dispatch({ type: 'ANSWER_ABILITY', player: item.who, item: item.id, answer: a, ...(a === 'ok' && letAll ? { letAll: true } : {}) }));
   return (
-    <div className={`ability-prompt${item.stage === 'answer' ? ' is-theirs' : ''}`} role="region" aria-label={view.title}>
+    <div className={`ability-prompt${item.stage === 'answer' ? ' is-theirs' : ''}${tall ? ' is-tall' : ''}`} role="region" aria-label={view.title}>
       <div className="ability-bar">
+        {!inCombat && <SourceCard card={view.source} />}
         <div className="ability-words">
           <span className="ability-title">
-            {item.stage === 'answer' && `${name(item.player)}: `}
+            {item.stage === 'answer' && item.player !== item.who && !inCombat && `${name(item.player)}: `}
             {view.title}
           </span>
           <span className="ability-text">
-            {item.responding ? 'Play your response. It resolves first; then say what happened to this.' : view.text}
+            {item.responding ? 'Play your response by hand. It resolves first; then say what happened to this.' : ended((item.stage === 'choose' && view.ask) || view.text)}
+            {ready > 0 && <i className="ability-ready"> Glowing cards can respond: drag one from your hand, or click one in play.</i>}
             {!item.responding && !!view.targets.length && <b> Chosen: {view.targets.map((c) => (c.zone === 'nexusLord' ? name(c.owner) : c.name)).join(', ')}</b>}
           </span>
         </div>
         <div className="ability-buttons">
           {item.stage === 'answer' && !item.responding && (
             <>
-              <label className="ability-let-all" title="Let everything their Lord does this turn happen without asking you">
+              <label className="ability-let-all" title="Let everything the other player does this turn happen without asking you. You still choose your blockers">
                 <input type="checkbox" checked={letAll} onChange={(e) => setLetAll(e.target.checked)} />
                 Don’t ask again this turn
               </label>
-              <button type="button" className="ability-btn" onPointerOver={hoverSoundFor} onClick={answer('respond')}>
-                Respond
-              </button>
+              {!inCombat && (
+                <button type="button" className="ability-btn is-quiet" title="Respond with something the game can’t do for you, then say what happened to this" onPointerOver={hoverSoundFor} onClick={answer('respond')}>
+                  By Hand
+                </button>
+              )}
               <button type="button" className="ability-btn is-main" onPointerOver={hoverSoundFor} onClick={answer('ok')}>
-                OK
+                {inCombat ? 'Continue' : 'OK'}
               </button>
             </>
           )}
@@ -212,6 +249,11 @@ export function AbilityPrompt() {
                 It Resolves
               </button>
             </>
+          )}
+          {item.stage === 'choose' && view.canTakeBack && (
+            <button type="button" className="ability-btn" onPointerOver={hoverSoundFor} onClick={click(() => dispatch({ type: 'TAKE_BACK', player: item.player, item: item.id }))}>
+              Take Back
+            </button>
           )}
           {view.options?.map((o) => (
             <button
@@ -232,13 +274,27 @@ export function AbilityPrompt() {
   );
 }
 
+/** The card it comes from, small; pointing at it shows it in the preview. */
+function SourceCard({ card }: { card?: CardInstance }) {
+  if (!card?.imageUrl) return null;
+  const show = (id: string | null) => useUIStore.getState().setHoveredCard(id);
+  return (
+    <span className="ability-source" title={card.name} onPointerEnter={() => show(card.id)} onPointerLeave={() => show(null)}>
+      <img src={card.imageUrl} alt="" draggable={false} />
+    </span>
+  );
+}
+
+/** With its full stop. */
+const ended = (text: string) => (!text || /[.?!…]$/.test(text) ? text : `${text}.`);
+
 const faceOf = (c: CardInstance) => (c.type === 'NexusLord' && c.isFlipped ? (c.backImageUrl ?? c.imageUrl) : c.imageUrl);
 
 /** Choosing cards: one question after another, then all sent at once. */
 function Chooser({ asking }: { asking: Asking }) {
   const { picks, ctx, spare } = asking;
   const [done, setDone] = useState<string[][]>([]);
-  const [current, setCurrent] = useState<string[]>([]);
+  const [current, setCurrent] = useState<string[]>(picks[0]?.start ?? []);
   const pick = picks[done.length] as Pick | undefined;
   const at = useMemo(() => ({ ...ctx, picks: done }), [ctx, done]);
   const choices = useMemo(() => (pick ? choicesFor(at, pick, spare) : []), [at, pick, spare]);
@@ -251,11 +307,11 @@ function Chooser({ asking }: { asking: Asking }) {
     if (all.length >= picks.length) asking.send(all);
     else {
       setDone(all);
-      setCurrent([]);
+      setCurrent(picks[all.length]?.start ?? []);
     }
   };
   // One to choose: clicking it is choosing it. (A list waits for Confirm: those cards want reading.)
-  const single = max === 1 && min === 1 && !pick?.list;
+  const single = max === 1 && min === 1 && !pick?.list && !pick?.wait;
   const add = (choice: Choice) => {
     playSfx(SFX.click);
     // Put the card preview away: it would hang over what comes next.
@@ -268,7 +324,7 @@ function Chooser({ asking }: { asking: Asking }) {
     else if (chosen.length < max) setCurrent([...chosen, id]);
     else if (max === 1) setCurrent([id]);
   };
-  const back = () => (done.length ? (setDone(done.slice(0, -1)), setCurrent([])) : asking.no.run());
+  const back = () => (done.length ? (setDone(done.slice(0, -1)), setCurrent([])) : asking.no?.run());
 
   // The cards on the board that can be chosen glow, and left clicks go to them.
   const onBoard = !!pick && !pick.list;
@@ -311,7 +367,10 @@ function Chooser({ asking }: { asking: Asking }) {
 
   if (!pick) return null;
   const shown = pick.list ? (pick.show ? pick.show(at) : choices.map((c) => c.card)) : [];
-  const enough = chosen.length >= min;
+  // No more different cards than that, adding up to no more than that, and nothing else wrong with them.
+  const sum = pick.total ? chosen.reduce((n, id) => n + pick.total!.of(choices.find((c) => c.card.id === id)!.card), 0) : 0;
+  const wrong = (pick.most && new Set(chosen).size > pick.most ? `Choose at most ${pick.most}` : null) ?? (pick.total && sum > pick.total.max ? `${pick.total.name}: ${sum} of ${pick.total.max} at most` : null) ?? pick.fits?.(chosen) ?? null;
+  const enough = chosen.length >= min && !wrong;
   const unit = pick.unit ?? '';
   const count = unit ? `${max - chosen.length} ${unit}${unit === 'counter' && max - chosen.length !== 1 ? 's' : ''} left` : `${chosen.length} of ${min === max ? max : `up to ${max}`}`;
   return (
@@ -331,17 +390,19 @@ function Chooser({ asking }: { asking: Asking }) {
         </div>
       )}
       <div className="ability-bar">
+        <SourceCard card={asking.source} />
         <div className="ability-words">
           <span className="ability-title">{asking.title}</span>
           <span className="ability-text">
             {asking.text && asking.text !== pick.prompt ? `${asking.text} ` : ''}
-            {asking.text && !pick.list ? '' : `${pick.prompt}.`}
+            {asking.text && !pick.list && asking.text !== pick.prompt ? '' : ended(pick.prompt)}
+            {asking.about && asking.about !== pick.prompt && <i className="ability-about">{asking.about}</i>}
           </span>
         </div>
         <div className="ability-buttons">
-          {!single && <span className="ability-count">{count}</span>}
-          <button type="button" className="ability-btn" onPointerOver={hoverSoundFor} onClick={back} hidden={!done.length && pick.min === 0 && asking.no.label === 'Skip'}>
-            {done.length ? 'Back' : asking.no.label}
+          {!single && <span className={`ability-count${wrong ? ' is-wrong' : ''}`}>{wrong ?? count}</span>}
+          <button type="button" className="ability-btn" onPointerOver={hoverSoundFor} onClick={back} hidden={!done.length && (!asking.no || (pick.min === 0 && asking.no.label === 'Skip'))}>
+            {done.length ? 'Back' : asking.no?.label}
           </button>
           {!single && (
             <button

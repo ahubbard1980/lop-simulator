@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useGameStore } from '../engine/store';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import type { CardInstance } from '../engine/types';
@@ -41,7 +41,38 @@ export interface Source {
   tilt: number;
 }
 const sources = new Map<string, Source>();
+
+/** Cards on their way to a pile wait this long first: combat is still showing the blow that felled them (CombatFx.tsx). */
+export function holdPileArrivals(ms: number) {
+  heldUntil = performance.now() + ms;
+}
+let heldUntil = 0;
 let subscribed = false;
+
+/** Effects still playing out (blows, the fallen burning away, the stack resolving) for this long. */
+export function holdFx(ms: number) {
+  fxUntil = Math.max(fxUntil, performance.now() + ms);
+}
+let fxUntil = 0;
+
+/**
+ * A value that turns on only once combat has finished showing its blows:
+ * whatever it switches on (Concentrate's dimming and opening) waits its
+ * turn instead of covering the fight. It turns off at once.
+ */
+export function useAfterFx<T>(value: T): T {
+  const [shown, setShown] = useState(value);
+  useLayoutEffect(() => {
+    const wait = value ? Math.max(heldUntil, fxUntil) - performance.now() : 0;
+    if (wait <= 0) {
+      setShown(value);
+      return;
+    }
+    const t = window.setTimeout(() => setShown(value), wait + 120);
+    return () => window.clearTimeout(t);
+  }, [value]);
+  return shown;
+}
 
 export function prefersReducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -120,7 +151,15 @@ export function flyCardIn(
   target: HTMLElement,
   from: Source,
   delay: number,
-  opts: { tint?: string; tone?: [string, string]; onLand?: (target: HTMLElement) => void; thump?: boolean } = {},
+  opts: {
+    tint?: string;
+    tone?: [string, string];
+    /** The zone's own landing, in place of the gold ring. */
+    onLand?: (target: HTMLElement) => void;
+    thump?: boolean;
+    /** Out of sight until its delay is up. */
+    unseen?: boolean;
+  } = {},
 ) {
   const w = target.offsetWidth;
   const h = target.offsetHeight;
@@ -159,6 +198,10 @@ export function flyCardIn(
   Object.assign(face.style, { position: 'absolute', left: '0', top: '0', width: `${w}px`, height: `${h}px`, margin: '0', transform: 'none', transition: 'none' });
   ghost.appendChild(face);
   document.body.appendChild(ghost);
+  if (opts.unseen && delay > 0) {
+    ghost.style.visibility = 'hidden';
+    window.setTimeout(() => (ghost.style.visibility = ''), delay);
+  }
   // The real card waits, hidden. This flight replaces its own CSS drop-in
   // (.card-land and its ripple), so those are run to their end now, while
   // it's out of sight. Finished, they stay finished — the class is still
@@ -300,7 +343,8 @@ export function usePileArrivals(
     });
     if (!from || !topId || !opts || prefersReducedMotion()) return;
     const el = root.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(topId)}"]`);
-    if (el) flyCardIn(el, from, 0, opts);
+    const wait = Math.max(0, heldUntil - performance.now());
+    if (el) flyCardIn(el, from, wait, { ...opts, unseen: wait > 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cards, topId, containerRef]);
 }

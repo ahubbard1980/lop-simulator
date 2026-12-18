@@ -8,6 +8,11 @@ import { useUIStore } from '../engine/uiStore';
 function sourcePoint(rect: DOMRect) {
   return { x: rect.left + rect.width / 2, y: rect.bottom - 6 };
 }
+/** In combat an arrow leaves the edge of the card that faces what it's going for. */
+function facingPoint(rect: DOMRect, to: DOMRect) {
+  const up = to.top + to.height / 2 < rect.top + rect.height / 2;
+  return { x: rect.left + rect.width / 2, y: up ? rect.top + 8 : rect.bottom - 8 };
+}
 function targetPoint(rect: DOMRect) {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
@@ -112,14 +117,19 @@ function arrowGeometry(from: Pt, to: Pt): ArrowGeometry {
 }
 
 /** One arrow's drawing: glow, tapered body, travelling light, head, source anchor and (if placed) a target reticle. */
-function ArrowShape({ g, gradId, draft = false }: { g: ArrowGeometry; gradId: string; draft?: boolean }) {
+/** Gold by hand; red for an attack, blue for a block. */
+type Tone = 'attack' | 'block';
+const TONES: Record<Tone | 'gold', [string, string]> = { gold: ['#e8c977', '#fff1c4'], attack: ['#ff6a4a', '#ffd0bf'], block: ['#6fb4ff', '#dcefff'] };
+
+function ArrowShape({ g, gradId, draft = false, tone }: { g: ArrowGeometry; gradId: string; draft?: boolean; tone?: Tone }) {
+  const [body, tip] = TONES[tone ?? 'gold'];
   return (
     <>
       <defs>
         <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1={g.from.x} y1={g.from.y} x2={g.to.x} y2={g.to.y}>
-          <stop offset="0" stopColor="#e8c977" stopOpacity="0.35" />
-          <stop offset="0.6" stopColor="#e8c977" stopOpacity="0.9" />
-          <stop offset="1" stopColor="#fff1c4" />
+          <stop offset="0" stopColor={body} stopOpacity="0.35" />
+          <stop offset="0.6" stopColor={body} stopOpacity="0.9" />
+          <stop offset="1" stopColor={tip} />
         </linearGradient>
       </defs>
       <path d={g.spine} className="arrow-glow" />
@@ -148,6 +158,25 @@ export function ArrowLayer() {
   const dispatch = useGameStore((s) => s.dispatch);
   const activeViewer = useUIStore((s) => s.activeViewer);
   const arrowDraft = useUIStore((s) => s.arrowDraft);
+  const plan = useUIStore((s) => s.combatPlan);
+  // The combat under way, and what's being chosen for it.
+  const fights = useMemo(() => {
+    const out: { id: string; from: string; to: string; tone: Tone }[] = [];
+    if (!state) return out;
+    const lordOf = (of: string) => Object.values(state.cards).find((c) => c.zone === 'nexusLord' && c.owner !== state.cards[of]?.owner)?.id ?? '';
+    const add = (from: string, to: string, tone: Tone) => to && out.push({ id: `${tone}-${from}`, from, to, tone });
+    const planned = plan?.kind === 'block' ? plan.picks : {};
+    const combat = state.combat;
+    combat?.attacks.forEach((a) => {
+      const blocked = a.blockers.length > 0 || Object.values(planned).includes(a.cardId);
+      if (a.prey) add(a.cardId, a.prey, 'attack');
+      else if (!blocked) add(a.cardId, lordOf(a.cardId), 'attack');
+      a.blockers.forEach((b) => add(b, a.cardId, 'block'));
+    });
+    Object.entries(planned).forEach(([b, a]) => a && add(b, a, 'block'));
+    if (plan?.kind === 'attack') Object.entries(plan.picks).forEach(([a, prey]) => add(a, prey ?? lordOf(a), 'attack'));
+    return out;
+  }, [state, plan]);
   const arrows = useMemo(() => (state ? Object.values(state.arrows) : []), [state]);
 
   const neededIds = useMemo(() => {
@@ -157,8 +186,9 @@ export function ArrowLayer() {
       ids.add(a.toCardId);
     });
     if (arrowDraft) ids.add(arrowDraft.fromCardId);
+    fights.forEach((f) => ids.add(f.from).add(f.to));
     return ids;
-  }, [arrows, arrowDraft]);
+  }, [arrows, arrowDraft, fights]);
 
   // Card positions live in the DOM, not in React state, so they have to be
   // re-measured after each relevant commit rather than computed inline
@@ -171,14 +201,20 @@ export function ArrowLayer() {
     const measure = () => {
       const next: Record<string, DOMRect> = {};
       neededIds.forEach((id) => {
-        const el = document.querySelector(`[data-card-id="${id}"]`);
+        const all = Array.from(document.querySelectorAll(`[data-card-id="${id}"]`));
+        const el = all.find((e) => e.closest('.player-area, .stack-line')) ?? all[0];
         if (el) next[id] = el.getBoundingClientRect();
       });
       setRects(next);
     };
     measure();
+    // Cards turn and shuffle along for a moment after things change.
+    const later = [140, 420, 1000].map((ms) => window.setTimeout(measure, ms));
     window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    return () => {
+      later.forEach((t) => window.clearTimeout(t));
+      window.removeEventListener('resize', measure);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [neededIds, state]);
 
@@ -204,6 +240,18 @@ export function ArrowLayer() {
           <ArrowShape g={g} gradId={`arrow-grad-${id}`} />
         </g>
       ))}
+      {fights.map(({ id, from, to, tone }) => {
+        const a = rects[from];
+        const b = rects[to];
+        return (
+          a &&
+          b && (
+            <g key={id} className={`arrow-fight is-${tone}`}>
+              <ArrowShape g={arrowGeometry(facingPoint(a, b), targetPoint(b))} gradId={`arrow-grad-${id}`} tone={tone} />
+            </g>
+          )
+        );
+      })}
       {draftG && (
         <g className="arrow-draft">
           <ArrowShape g={draftG} gradId="arrow-grad-draft" draft />

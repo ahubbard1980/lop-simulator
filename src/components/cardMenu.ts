@@ -8,6 +8,8 @@ import { liveRevealIds } from '../engine/reducer';
 import { lordDef } from '../engine/pending';
 import { isSeated } from '../engine/leylineStep';
 import { countersOfCard } from '../engine/counterKinds';
+import { castWays } from '../engine/rules/cast';
+import { playsFor } from './playCards';
 
 const OTHER_PLAYER: Record<PlayerId, PlayerId> = { p1: 'p2', p2: 'p1' };
 
@@ -103,12 +105,25 @@ export function buildCardMenuItems(card: CardInstance, viewer: PlayerId, dispatc
     .map((a) => a.id);
 
   const tokens = tokenItems(card, viewer, dispatch);
+  const game = useGameStore.getState().state;
+  // Casting it by the rules, each way it can be; what can't be now says why.
+  const ways: ContextMenuItem[] =
+    game && !game.scripted && playsFor(viewer, card.owner) && (card.zone === 'hand' || card.zone === 'dustrealm')
+      ? castWays(game, card.owner, card).map((w) => ({
+          label: `${w.label}${w.resonance ? ` for ${w.resonance} Resonance` : ''}`,
+          ...(w.why ? { why: w.why } : {}),
+          onClick: () => dispatch({ player: card.owner, type: 'CAST', cardId: card.id, way: w.key }),
+        }))
+      : [];
+  const inPlay = card.zone === 'field' || card.zone === 'leylineRow';
   const items: ContextMenuItem[] = [
     ...tokens,
+    ...ways,
+    ...(inPlay && game && !game.scripted ? [{ label: card.exhausted ? 'Ready it' : 'Exhaust it', onClick: () => dispatch({ ...base, type: 'TAP_CARD' as const, cardId: card.id, exhausted: !card.exhausted }) }] : []),
     {
       // A Chant is played onto the shared Chants stack, not the field.
-      separatorBefore: tokens.length > 0,
-      label: card.type === 'Chant' ? 'Play to Chants' : 'Put in play',
+      separatorBefore: tokens.length > 0 || ways.length > 0,
+      label: `${card.type === 'Chant' ? 'Play to Chants' : 'Put in play'}${ways.length ? ' by hand' : ''}`,
       onClick: () =>
         dispatch({ ...base, type: 'MOVE_CARD', cardId: card.id, toZone: card.type === 'Chant' ? 'chants' : 'field', toOwner: card.owner }),
     },

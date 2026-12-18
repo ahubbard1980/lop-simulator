@@ -54,7 +54,7 @@ function tempNotes(card: CardInstance): string[] {
     ...new Set([
       ...(temp.some((x) => x.spawn) ? ['1/1 Spawn'] : []),
       ...(p || t ? [`${signed(p)}/${signed(t)} this turn`] : []),
-      ...temp.flatMap((x) => x.keyword ?? []),
+      ...temp.flatMap((x) => [...(x.keyword ? [x.keyword] : []), ...(x.keywords ?? [])]),
       ...temp.flatMap((x) => x.note ?? []),
       ...(temp.some((x) => x.returnTo) ? ['Taken this turn'] : []),
     ]),
@@ -111,6 +111,8 @@ interface CardViewProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'onCl
   onArrowPointerDown?: (e: React.PointerEvent) => void;
   /** Being chosen for an ability: how many times, or what it adds to the cost. */
   mark?: CardMark;
+  /** Attacking or blocking (or being chosen to): tagged as such. */
+  fight?: 'attack' | 'block';
 }
 
 // Placeholder "art": a colored panel keyed by affinity/type, standing in for
@@ -151,7 +153,7 @@ function useRetryingSrc(url: string | undefined): { src: string | undefined; onE
 export const CARD_BACK = '/cards/card-back.webp?v=5';
 
 export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardView(
-  { card, size = 'md', scale = 1, faceDown, style, className, onClick, onContextMenu, showCounters = true, dimmed, flipped180, forceUpright, arrowButton, onArrowPointerDown, mark, ...rest },
+  { card, size = 'md', scale = 1, faceDown, style, className, onClick, onContextMenu, showCounters = true, dimmed, flipped180, forceUpright, arrowButton, onArrowPointerDown, mark, fight, ...rest },
   ref,
 ) {
   const base = SIZES[size];
@@ -253,6 +255,16 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
         </div>
       )}
       {card.zone === 'field' && !isFaceDown && <LiveStats card={card} width={w} turn={baseDeg} />}
+      {/* Its combat glows (index.css), faded in and out by opacity. */}
+      {card.zone === 'field' && <span className="card-combat-glow" aria-hidden="true" />}
+      {fight && (
+        <span className={`card-fight-tag is-${fight}`} style={{ transform: `translate(-50%, -50%) rotate(${-baseDeg}deg) translateY(${-w * 0.36}px)` }}>
+          <svg viewBox="-8 -8 16 16" aria-hidden="true">
+            <path d={fight === 'attack' ? 'M-6 -6 L5 5 M3 7 L7 3 M6 -6 L-5 5 M-3 7 L-7 3' : 'M0 -7 L6 -4.5 V0.5 C6 4 3 6.2 0 7.2 C-3 6.2 -6 4 -6 0.5 V-4.5 Z'} />
+          </svg>
+          {fight === 'attack' ? 'Attacking' : 'Blocking'}
+        </span>
+      )}
       {(mark?.n || mark?.note) && <span className="card-mark-note" style={{ transform: `translate(-50%, -50%) rotate(${-baseDeg}deg)` }}>{mark.n ?? mark.note}</span>}
       {showCounters && (Object.keys(card.counters).length > 0 || !!card.damage || !!card.temp?.length) && (
         <div className="card-counters">

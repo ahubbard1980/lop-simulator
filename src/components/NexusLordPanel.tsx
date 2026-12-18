@@ -18,6 +18,8 @@ import { LordAura } from './LordAura';
 import { LordZoom } from './LordZoom';
 import { LordFlip, type LordFlipPhase } from './LordFlip';
 import { SFX, hoverSoundFor, playSfx } from '../audio/sfx';
+import { canDeclare } from '../engine/rules/combat';
+import { startAttack } from './playCards';
 
 interface NexusLordPanelProps {
   player: PlayerId;
@@ -38,6 +40,11 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
   const triggersPending = useGameStore((s) => !!s.state?.turnTriggers?.length);
   // Nor can the game move on while an opening hand is still being chosen.
   const choosingHands = useGameStore((s) => !!s.state && mulliganPending(s.state));
+  // They've taken their Action, and can still declare combat before it goes over.
+  const acted = useGameStore((s) => !!s.state?.acted) && hasAction;
+  const canAttack = useGameStore((s) => !!s.state && player === viewer && canDeclare(s.state, player));
+  const choosingAttack = useUIStore((s) => s.combatPlan?.kind === 'attack');
+  const fighting = useGameStore((s) => !!s.state?.combat);
   // Who passed without acting, if nothing has been done since: the other
   // player passing without acting too begins Concentrate.
   const passedOut = useGameStore((s) => s.state?.passedOut);
@@ -170,8 +177,26 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
             <span>{!choosingLeyline ? 'Leyline Done' : player === viewer ? 'Decline' : 'Choosing…'}</span>
           </button>
         ) : (
+        <div className="action-row">
+        {canAttack && (
+          <button
+            type="button"
+            className={`pass-action-btn attack-btn${choosingAttack ? ' is-pressed' : ''}`}
+            title="Declare combat: choose which creatures attack"
+            onPointerOver={hoverSoundFor}
+            onClick={() => {
+              playSfx(SFX.click);
+              const { state } = useGameStore.getState();
+              if (choosingAttack) useUIStore.getState().setCombatPlan(null);
+              else if (state) startAttack(state, player);
+            }}
+          >
+            <SwordsIcon />
+            <span>Attack</span>
+          </button>
+        )}
         <button
-          className={`pass-action-btn${hasAction ? ' pass-action-btn-active' : ''}${spent ? ' is-spent' : passedOut === player && !hasAction ? ' is-passed' : ''}${canObject ? ' can-object' : ''}${resolving ? ' is-held' : ''}`}
+          className={`pass-action-btn${hasAction ? ' pass-action-btn-active' : ''}${spent ? ' is-spent' : passedOut === player && !hasAction ? ' is-passed' : ''}${canObject ? ' can-object' : ''}${resolving || fighting ? ' is-held' : ''}`}
           title={
             choosingHands
               ? 'Waiting for opening hands to be kept'
@@ -193,7 +218,7 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
                     ? 'Passed without acting: if the other player passes too, Concentrate begins; if they act, the Action comes back to you'
                     : 'Pass the Action to the other player — if both players pass in a row without acting, Concentrate begins'
           }
-          disabled={choosingHands || resolving || concentrating || triggersPending || (spent && player !== viewer)}
+          disabled={choosingHands || resolving || fighting || concentrating || triggersPending || (spent && player !== viewer)}
           onPointerOver={hoverSoundFor}
           onPointerEnter={() => {
             onButton.current = true;
@@ -217,7 +242,13 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
             <span>
               {passedOut === player && !hasAction
                 ? 'Passed'
-                : hasAction && (passedOut || passEnds)
+                : fighting && hasAction
+                  ? 'In Combat'
+                  : acted
+                  ? 'End Action'
+                  : canAttack && !passedOut && !passEnds
+                    ? 'Pass'
+                    : hasAction && (passedOut || passEnds)
                   ? 'Pass · Concentrate'
                   : nothingLeft
                     ? 'No Actions · Pass'
@@ -225,6 +256,7 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
             </span>
           )}
         </button>
+        </div>
         )}
         {/* Global, not per-player — only shown on the viewer's own panel so
             it doesn't render twice (once per mirrored side). */}
@@ -240,7 +272,7 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
                   : 'Advance the turn, hand Initiative to the other player, and ready all permanents'
             }
             onPointerOver={hoverSoundFor}
-            disabled={choosingHands || resolving || readyForTurn || inLeylineStep}
+            disabled={choosingHands || resolving || fighting || readyForTurn || inLeylineStep}
             onClick={() => {
               playSfx(waitsForBoth ? SFX.passAction : SFX.newTurn);
               dispatch({ type: 'NEW_TURN', player: viewer, fromTurn: turn });
@@ -268,6 +300,15 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
         )}
       </div>
     </DroppableZone>
+  );
+}
+
+function SwordsIcon() {
+  return (
+    <svg className="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 4l11 11M4 4l1 4M4 4l4 1M13 17l4-4M16 16l4 4" />
+      <path d="M20 4L9 15M20 4l-1 4M20 4l-4 1M11 17l-4-4M8 16l-4 4" />
+    </svg>
   );
 }
 

@@ -16,7 +16,7 @@ function useHealth(): { tone: Tone; label: string; detail: string } {
   const moves = `${queued} move${queued === 1 ? '' : 's'}`;
   if (!s.online)
     return { tone: 'bad', label: 'Offline', detail: queued ? `${moves} will send when you reconnect` : 'Moves will send when you reconnect' };
-  if (s.versionMismatch) return { tone: 'bad', label: 'Version mismatch', detail: 'Your opponent is on a different version — both refresh' };
+  if (s.versionMismatch) return { tone: 'bad', label: 'Version mismatch', detail: 'A different version is in play — both refresh; a game begun on an older version needs a new game' };
   if (s.desync === 'persistent') return { tone: 'bad', label: 'Out of sync', detail: "Boards still don't match — both players should refresh" };
   if (s.desync === 'repairing') return { tone: 'warn', label: 'Resyncing…', detail: 'Rebuilding the board from the server' };
   if (s.link === 'down') return { tone: 'warn', label: 'Reconnecting…', detail: queued ? `${moves} queued` : 'Catching up as soon as the link is back' };
@@ -88,7 +88,7 @@ export function NetBanner() {
   const moves = `${queued} move${queued === 1 ? '' : 's'}`;
   let banner: { tone: Tone; text: string } | null = null;
   if (!online) banner = { tone: 'bad', text: queued ? `You're offline — ${moves} will send when you reconnect` : "You're offline — reconnecting when the network is back" };
-  else if (versionMismatch) banner = { tone: 'bad', text: 'Your opponent is running a different version — both players should refresh' };
+  else if (versionMismatch) banner = { tone: 'bad', text: 'A different version is in play — both players should refresh. A game begun on an older version needs a new game.' };
   else if (desync === 'persistent') banner = { tone: 'bad', text: "Your boards don't match — both players should refresh" };
   else if (rejectShown) banner = { tone: 'bad', text: 'The server refused a move — it was taken back' };
   else if (linkDown) banner = { tone: 'warn', text: 'Connection lost — reconnecting…' };

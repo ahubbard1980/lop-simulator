@@ -50,6 +50,14 @@ export type Action = BaseAction &
     /** A start-of-turn trigger has been dealt with: click it off the queue.
      * `turn`: the turn it was shown in — a late click lands on nothing. */
     | { type: 'RESOLVE_TRIGGER'; cardId: string; turn?: number }
+    // Cards (engine/rules). Cast one from the hand or the Dustrealm, aimed at
+    // whatever it was dropped on; use an ability printed on one.
+    | { type: 'CAST'; cardId: string; toCardId?: string; position?: { x: number; y: number }; way?: 'hand' | 'intervene' | 'reassemble' | 'consecrate' }
+    | { type: 'ACTIVATE'; cardId: string; key: string; toCardId?: string }
+    // Combat (engine/rules/combat.ts): the attackers all at once, each with
+    // the creature it hunts if it hunts one; then the blockers.
+    | { type: 'DECLARE_ATTACKERS'; attacks: { cardId: string; prey?: string }[] }
+    | { type: 'DECLARE_BLOCKERS'; blocks: { cardId: string; attacker: string }[] }
     // Nexus Lord abilities (engine/pending.ts). Use one of your Lord's, with
     // what you chose for it.
     | { type: 'LORD_ABILITY'; cardId: string; ability: string; picks?: string[][] }

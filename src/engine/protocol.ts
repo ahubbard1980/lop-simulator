@@ -30,4 +30,7 @@
 // triggers and Ascension; "until end of turn" changes and damage, cleared as
 // the turn ends; a Frosted permanent loses a counter instead of readying; an
 // Edict rules out Concentrating; LEARN and SIPHON.
-export const ENGINE_PROTOCOL = 16;
+// 17: cards play themselves (engine/rules): casting, the stack, activated and
+// triggered abilities, state-based checks and combat; Channeled Resonance
+// lasts the turn; a hand is discarded down to 6 as the turn ends.
+export const ENGINE_PROTOCOL = 17;

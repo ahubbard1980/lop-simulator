@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useDndMonitor } from '@dnd-kit/core';
 import type { CardInstance, PlayerId } from '../engine/types';
 import { DraggableCard } from './DraggableCard';
+import { inList, listed, usableNow } from './playCards';
 import { DroppableZone } from './DroppableZone';
 import { zoneDropId } from './dnd';
 import { useGameStore } from '../engine/store';
@@ -228,6 +229,8 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
   // turn — the Leylines you can play light up and the rest of your hand
   // greys out (only in your own view: the opponent's hand stays a row of
   // backs, so it gives nothing away).
+  // Cards that can be cast right now, for whoever can see them.
+  const castable = useGameStore((st) => (interactive && st.state ? listed(usableNow(st.state, player).cast) : ''));
   const leylineTime = useGameStore((st) => !!st.state && canPlayLeyline(st.state, player));
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   useDndMonitor({
@@ -480,7 +483,7 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
               key={card.id}
               data-hand-slot={card.id}
               data-rot={rot}
-              className={`hand-card-slot${isHovered ? ' is-hovered' : ''}${isShown ? ' is-revealed' : ''}${interactive && leylineTime && isLeylineCard(card) ? ' ls-playable' : ''}`}
+              className={`hand-card-slot${isHovered ? ' is-hovered' : ''}${isShown ? ' is-revealed' : ''}${interactive && leylineTime && isLeylineCard(card) ? ' ls-playable' : ''}${inList(castable, card.id) ? ' is-castable' : ''}`}
               style={{
                 width: cardW,
                 height: cardH,

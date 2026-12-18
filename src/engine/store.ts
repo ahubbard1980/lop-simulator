@@ -49,6 +49,9 @@ interface StoreState {
   /** My own actions, applied optimistically ahead of confirmation so drag/drop doesn't wait on a round trip. */
   pendingActions: Action[];
   remoteSink: ((action: Action) => void) | null;
+  /** Online, and this client can't play on: the other player, or the game, is on another version. */
+  netBlocked: boolean;
+  setNetBlocked: (blocked: boolean) => void;
   setRemoteSink: (sink: ((action: Action) => void) | null) => void;
   /** Merges rows from the server (live, or a catch-up batch). Idempotent; any arrival order. */
   applyConfirmedRows: (rows: ConfirmedRow[]) => void;
@@ -102,6 +105,7 @@ const NET_RESET = {
   confirmedState: null as GameState | null,
   pendingActions: [] as Action[],
   remoteSink: null,
+  netBlocked: false,
 };
 
 export const useGameStore = create<StoreState>((set, get) => ({
@@ -111,6 +115,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   state: null,
   ...NET_RESET,
   setRemoteSink: (sink) => set({ remoteSink: sink }),
+  setNetBlocked: (blocked) => set({ netBlocked: blocked }),
 
   startGame: (opts) => {
     // A random pool has no deck to sideboard from; the next game deals the same cards again.
@@ -126,6 +131,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const { baseState, log, pointer, remoteSink, pendingActions, state } = get();
     if (!baseState) return;
     if (gate && !input.auto && !gate(input)) return;
+    // Online with an opponent on another version: nothing is sent until both refresh.
+    if (get().netBlocked && get().remoteSink) return;
     const action: Action = { ...input, id: nanoid(10), timestamp: Date.now() } as Action;
 
     if (remoteSink && state) {
@@ -145,7 +152,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const truncated = log.slice(0, pointer);
     const newLog = [...truncated, action];
     const newPointer = newLog.length;
-    const next = recompute(baseState, newLog, newPointer);
+    // What's showing is the log so far, so only the new action needs applying.
+    const next = state ? reduceLog(state, [action]) : recompute(baseState, newLog, newPointer);
     set({ log: newLog, pointer: newPointer, state: next });
     if (state) etbFollowUps(state, next, action).forEach((a) => get().dispatch(a));
   },
@@ -173,7 +181,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
   },
 
   resetNetGame: (base, rows) => {
-    const merged = mergeRows([], rows) ?? [];
+    // Rows that came in while the server's were being fetched are kept too.
+    const merged = mergeRows(get().confirmedLog ?? [], rows) ?? get().confirmedLog ?? [];
     const confirmed = reduceLog(base, merged.map((r) => r.action));
     const confirmedIds = new Set(merged.map((r) => r.action.id));
     const pending = get().pendingActions.filter((a) => !confirmedIds.has(a.id));
