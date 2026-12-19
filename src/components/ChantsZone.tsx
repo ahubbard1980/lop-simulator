@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { SFX, playSfx, preloadSfx, type Sfx } from '../audio/sfx';
 import { affinityOf, isCreature } from '../engine/creatureTypes';
 import { autoLets } from '../engine/rules/flow';
+import { freshBlows } from '../engine/rules/steps';
 import { stackKindOf, stackNameOf, stackSourceOf, stackTextOf } from '../engine/rules/shown';
 import { useGameStore } from '../engine/store';
 import type { CardInstance, GameState, Pending, PlayerId, Resolved, StackKind } from '../engine/types';
@@ -302,8 +303,9 @@ function resolvingSounds(state: GameState, r: Resolved): { own: Sfx | null; reso
  * off the stack, and a beam runs to what it chose. One that went on and came
  * off between two frames (nothing to answer, no one to ask) still gets its
  * moment: it flies off its source to the stack, shows, and resolves.
+ * Begins `at` ms from now (else once the stage is free); returns when it's over.
  */
-function showResolved(fresh: Resolved[], state: GameState) {
+export function showResolved(fresh: Resolved[], state: GameState, at = stageDelay()): number {
   // Measured now, before the board redraws without what has gone.
   const before = new Map<string, DOMRect>();
   fresh.forEach((r) => r.targets.forEach((id) => {
@@ -311,7 +313,7 @@ function showResolved(fresh: Resolved[], state: GameState) {
     if (rect?.width) before.set(id, rect);
   }));
   // After whatever is still showing, one at a time, slowly enough to read.
-  let t = stageDelay();
+  let t = at;
   fresh.forEach((r) => {
     const tone = TONE[r.kind];
     const onStack =
@@ -375,6 +377,7 @@ function showResolved(fresh: Resolved[], state: GameState) {
   });
   stageUntil(t);
   holdFx(t + 700);
+  return t;
 }
 
 export function ChantsZone({ viewer }: ChantsZoneProps) {
@@ -404,6 +407,8 @@ export function ChantsZone({ viewer }: ChantsZoneProps) {
       useGameStore.subscribe((st, prev) => {
         const now = st.state?.resolved;
         if (!now?.length || now === prev.state?.resolved || !st.state || st.pointer <= prev.pointer || !watching()) return;
+        // Around combat damage, CombatFx shows them, each between the blows it came between.
+        if (freshBlows(prev.state, st.state).length) return;
         const seen = new Set(prev.state?.resolved?.map((r) => r.id));
         const fresh = now.filter((r) => !seen.has(r.id));
         if (fresh.length) showResolved(fresh, st.state);

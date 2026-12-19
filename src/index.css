@@ -10460,6 +10460,10 @@ button {
 .board-divider:has(.ability-prompt) {
   z-index: 2550;
 }
+/* Except a hunter's arrow being aimed (ArrowLayer.tsx), which crosses it. */
+.arrow-layer.is-aim {
+  z-index: 2560;
+}
 
 /* The steps of combat, over the bar on the divider: where it has got to is lit. */
 .combat-track {

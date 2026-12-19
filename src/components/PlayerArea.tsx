@@ -10,6 +10,7 @@ import { NexusLordPanel } from './NexusLordPanel';
 import { useCardsInRevealWindow } from './revealState';
 import { ConcentrateFx } from './ConcentrateFx';
 import { ASCEND_COLORS, ascendKind } from './ascendPalette';
+import { useShownHealth } from './shown';
 
 interface PlayerAreaProps {
   player: PlayerId;
@@ -96,13 +97,14 @@ export function PlayerArea({ player, isOpponent, pendingPaymentLeylineIds }: Pla
       <div className="lord-column">
         <NexusLordPanel player={player} card={lordCard} viewer={activeViewer} />
       </div>
-      <HealthPulse health={state.players[player]?.health} />
+      <HealthPulse player={player} health={state.players[player]?.health} />
     </div>
   );
 }
 
 /** A red (wounded) or green (healed) glow pulses in from this half's edges whenever its player's Health changes. */
-function HealthPulse({ health }: { health: number | undefined }) {
+function HealthPulse({ player, health: real }: { player: PlayerId; health: number | undefined }) {
+  const health = useShownHealth(player, real);
   const prevRef = useRef(health);
   const [pulse, setPulse] = useState<{ id: number; dir: 'up' | 'down' } | null>(null);
   useEffect(() => {

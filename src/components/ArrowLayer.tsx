@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 
@@ -125,138 +125,170 @@ function ArrowShape({ g, gradId, draft = false, tone }: { g: ArrowGeometry; grad
   const [body, tip] = TONES[tone ?? 'gold'];
   return (
     <>
-      <defs>
-        <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1={g.from.x} y1={g.from.y} x2={g.to.x} y2={g.to.y}>
-          <stop offset="0" stopColor={body} stopOpacity="0.35" />
-          <stop offset="0.6" stopColor={body} stopOpacity="0.9" />
-          <stop offset="1" stopColor={tip} />
-        </linearGradient>
-      </defs>
-      <path d={g.spine} className="arrow-glow" />
-      <path d={g.body} className="arrow-body" fill={`url(#${gradId})`} />
-      <path d={g.spine} className={`arrow-flow${draft ? ' arrow-flow-draft' : ''}`} />
-      <path d={g.head} className="arrow-head" />
-      <circle cx={g.from.x} cy={g.from.y} r={3.2} className="arrow-anchor" />
-      {!draft && (
-        <g className="arrow-reticle" transform={`translate(${g.to.x.toFixed(1)} ${g.to.y.toFixed(1)})`}>
-          <circle r={15} className="arrow-reticle-ring" />
-          <circle r={15} className="arrow-reticle-pulse" />
-        </g>
+        <defs>
+          <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1={g.from.x} y1={g.from.y} x2={g.to.x} y2={g.to.y}>
+            <stop offset="0" stopColor={body} stopOpacity="0.35" />
+            <stop offset="0.6" stopColor={body} stopOpacity="0.9" />
+            <stop offset="1" stopColor={tip} />
+          </linearGradient>
+        </defs>
+        <path d={g.spine} className="arrow-glow" />
+        <path d={g.body} className="arrow-body" fill={`url(#${gradId})`} />
+        <path d={g.spine} className={`arrow-flow${draft ? ' arrow-flow-draft' : ''}`} />
+        <path d={g.head} className="arrow-head" />
+        <circle cx={g.from.x} cy={g.from.y} r={3.2} className="arrow-anchor" />
+        {!draft && (
+          <g className="arrow-reticle" transform={`translate(${g.to.x.toFixed(1)} ${g.to.y.toFixed(1)})`}>
+            <circle r={15} className="arrow-reticle-ring" />
+            <circle r={15} className="arrow-reticle-pulse" />
+          </g>
+        )}
+      </>
+    );
+  }
+
+  // Renders every persisted targeting/blocking arrow (see reducer.ts's
+  // CREATE_ARROW/REMOVE_ARROW) plus the live in-progress one while a player is
+  // mid-drag from a card's arrow handle (see DraggableCard/CardView's
+  // arrowButton + Board.tsx's pointermove/pointerup wiring below). A fixed,
+  // full-viewport SVG overlay rather than per-zone elements, since an arrow
+  // routinely spans across the two players' halves.
+  export function ArrowLayer() {
+    const state = useGameStore((s) => s.state);
+    const dispatch = useGameStore((s) => s.dispatch);
+    const activeViewer = useUIStore((s) => s.activeViewer);
+    const arrowDraft = useUIStore((s) => s.arrowDraft);
+    const plan = useUIStore((s) => s.combatPlan);
+    // A hunter being aimed (CombatBar): its red arrow follows the pointer.
+    const aim = plan?.kind === 'attack' && plan.now && plan.now in plan.picks ? plan.now : null;
+    const pointer = useRef<{ x: number; y: number } | null>(null);
+    const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+    useEffect(() => {
+      const seen = (e: PointerEvent) => (pointer.current = { x: e.clientX, y: e.clientY });
+      window.addEventListener('pointermove', seen, true);
+      return () => window.removeEventListener('pointermove', seen, true);
+    }, []);
+    useEffect(() => {
+      setCursor(aim ? pointer.current : null);
+      if (!aim) return;
+      const follow = (e: PointerEvent) => setCursor({ x: e.clientX, y: e.clientY });
+      window.addEventListener('pointermove', follow, true);
+      return () => window.removeEventListener('pointermove', follow, true);
+    }, [aim]);
+    // The combat under way, and what's being chosen for it.
+    const fights = useMemo(() => {
+      const out: { id: string; from: string; to: string; tone: Tone }[] = [];
+      if (!state) return out;
+      const lordOf = (of: string) => Object.values(state.cards).find((c) => c.zone === 'nexusLord' && c.owner !== state.cards[of]?.owner)?.id ?? '';
+      const add = (from: string, to: string, tone: Tone) => to && out.push({ id: `${tone}-${from}`, from, to, tone });
+      const planned = plan?.kind === 'block' ? plan.picks : {};
+      const combat = state.combat;
+      combat?.attacks.forEach((a) => {
+        const blocked = a.blockers.length > 0 || Object.values(planned).includes(a.cardId);
+        if (a.prey) add(a.cardId, a.prey, 'attack');
+        else if (!blocked) add(a.cardId, lordOf(a.cardId), 'attack');
+        a.blockers.forEach((b) => add(b, a.cardId, 'block'));
+      });
+      Object.entries(planned).forEach(([b, a]) => a && add(b, a, 'block'));
+      if (plan?.kind === 'attack') Object.entries(plan.picks).forEach(([a, prey]) => a !== aim && add(a, prey ?? lordOf(a), 'attack'));
+      return out;
+    }, [state, plan, aim]);
+    const arrows = useMemo(() => (state ? Object.values(state.arrows) : []), [state]);
+
+    const neededIds = useMemo(() => {
+      const ids = new Set<string>();
+      arrows.forEach((a) => {
+        ids.add(a.fromCardId);
+        ids.add(a.toCardId);
+      });
+      if (arrowDraft) ids.add(arrowDraft.fromCardId);
+      if (aim) ids.add(aim);
+      fights.forEach((f) => ids.add(f.from).add(f.to));
+      return ids;
+    }, [arrows, arrowDraft, fights, aim]);
+
+    // Card positions live in the DOM, not in React state, so they have to be
+    // re-measured after each relevant commit rather than computed inline
+    // during render — render runs before the browser has applied whatever
+    // layout change (a card moving zones, a window resize) triggered this
+    // update, so an inline getBoundingClientRect() here would read the
+    // stale, pre-update position for that one frame.
+    const [rects, setRects] = useState<Record<string, DOMRect>>({});
+    useLayoutEffect(() => {
+      const measure = () => {
+        const next: Record<string, DOMRect> = {};
+        neededIds.forEach((id) => {
+          const all = Array.from(document.querySelectorAll(`[data-card-id="${id}"]`));
+          const el = all.find((e) => e.closest('.player-area, .stack-line')) ?? all[0];
+          if (el) next[id] = el.getBoundingClientRect();
+        });
+        setRects(next);
+      };
+      measure();
+      // Cards turn and shuffle along for a moment after things change.
+      const later = [140, 420, 1000].map((ms) => window.setTimeout(measure, ms));
+      window.addEventListener('resize', measure);
+      return () => {
+        later.forEach((t) => window.clearTimeout(t));
+        window.removeEventListener('resize', measure);
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [neededIds, state]);
+
+    if (!state) return null;
+
+    const shapes = arrows
+      .map((arrow) => {
+        const from = rects[arrow.fromCardId];
+        const to = rects[arrow.toCardId];
+        if (!from || !to) return null;
+        return { id: arrow.id, g: arrowGeometry(sourcePoint(from), targetPoint(to)) };
+      })
+      .filter((p): p is { id: string; g: ArrowGeometry } => !!p);
+
+    const draftFrom = arrowDraft ? rects[arrowDraft.fromCardId] : null;
+    const draftG = draftFrom && arrowDraft ? arrowGeometry(sourcePoint(draftFrom), { x: arrowDraft.x, y: arrowDraft.y }) : null;
+    const aimFrom = aim ? rects[aim] : null;
+    // Hidden while the pointer is still on the hunter itself.
+  const off = cursor && aimFrom ? Math.hypot(cursor.x - (aimFrom.left + aimFrom.width / 2), cursor.y - (aimFrom.top + aimFrom.height / 2)) : 0;
+  const aimTo = cursor && aimFrom && off > aimFrom.height * 0.6 ? cursor : null;
+    const aimG = aimFrom && aimTo ? arrowGeometry(facingPoint(aimFrom, new DOMRect(aimTo.x, aimTo.y, 0, 0)), aimTo) : null;
+
+    return (
+      <>
+      <svg className="arrow-layer">
+        {shapes.map(({ id, g }) => (
+          <g key={id} className="arrow-line-group" onClick={() => dispatch({ type: 'REMOVE_ARROW', player: activeViewer, arrowId: id })}>
+            <path d={g.spine} className="arrow-hit" />
+            <ArrowShape g={g} gradId={`arrow-grad-${id}`} />
+          </g>
+        ))}
+        {fights.map(({ id, from, to, tone }) => {
+          const a = rects[from];
+          const b = rects[to];
+          return (
+            a &&
+            b && (
+              <g key={id} className={`arrow-fight is-${tone}`}>
+                <ArrowShape g={arrowGeometry(facingPoint(a, b), targetPoint(b))} gradId={`arrow-grad-${id}`} tone={tone} />
+              </g>
+            )
+          );
+        })}
+        {draftG && (
+          <g className="arrow-draft">
+            <ArrowShape g={draftG} gradId="arrow-grad-draft" draft />
+          </g>
+        )}
+      </svg>
+      {/* A hunter being aimed: over the attack bar, which sits between it and its prey. */}
+      {aimG && (
+        <svg className="arrow-layer is-aim">
+          <g className="arrow-fight is-attack arrow-aim">
+            <ArrowShape g={aimG} gradId="arrow-grad-aim" draft tone="attack" />
+          </g>
+        </svg>
       )}
     </>
-  );
-}
-
-// Renders every persisted targeting/blocking arrow (see reducer.ts's
-// CREATE_ARROW/REMOVE_ARROW) plus the live in-progress one while a player is
-// mid-drag from a card's arrow handle (see DraggableCard/CardView's
-// arrowButton + Board.tsx's pointermove/pointerup wiring below). A fixed,
-// full-viewport SVG overlay rather than per-zone elements, since an arrow
-// routinely spans across the two players' halves.
-export function ArrowLayer() {
-  const state = useGameStore((s) => s.state);
-  const dispatch = useGameStore((s) => s.dispatch);
-  const activeViewer = useUIStore((s) => s.activeViewer);
-  const arrowDraft = useUIStore((s) => s.arrowDraft);
-  const plan = useUIStore((s) => s.combatPlan);
-  // The combat under way, and what's being chosen for it.
-  const fights = useMemo(() => {
-    const out: { id: string; from: string; to: string; tone: Tone }[] = [];
-    if (!state) return out;
-    const lordOf = (of: string) => Object.values(state.cards).find((c) => c.zone === 'nexusLord' && c.owner !== state.cards[of]?.owner)?.id ?? '';
-    const add = (from: string, to: string, tone: Tone) => to && out.push({ id: `${tone}-${from}`, from, to, tone });
-    const planned = plan?.kind === 'block' ? plan.picks : {};
-    const combat = state.combat;
-    combat?.attacks.forEach((a) => {
-      const blocked = a.blockers.length > 0 || Object.values(planned).includes(a.cardId);
-      if (a.prey) add(a.cardId, a.prey, 'attack');
-      else if (!blocked) add(a.cardId, lordOf(a.cardId), 'attack');
-      a.blockers.forEach((b) => add(b, a.cardId, 'block'));
-    });
-    Object.entries(planned).forEach(([b, a]) => a && add(b, a, 'block'));
-    if (plan?.kind === 'attack') Object.entries(plan.picks).forEach(([a, prey]) => add(a, prey ?? lordOf(a), 'attack'));
-    return out;
-  }, [state, plan]);
-  const arrows = useMemo(() => (state ? Object.values(state.arrows) : []), [state]);
-
-  const neededIds = useMemo(() => {
-    const ids = new Set<string>();
-    arrows.forEach((a) => {
-      ids.add(a.fromCardId);
-      ids.add(a.toCardId);
-    });
-    if (arrowDraft) ids.add(arrowDraft.fromCardId);
-    fights.forEach((f) => ids.add(f.from).add(f.to));
-    return ids;
-  }, [arrows, arrowDraft, fights]);
-
-  // Card positions live in the DOM, not in React state, so they have to be
-  // re-measured after each relevant commit rather than computed inline
-  // during render — render runs before the browser has applied whatever
-  // layout change (a card moving zones, a window resize) triggered this
-  // update, so an inline getBoundingClientRect() here would read the
-  // stale, pre-update position for that one frame.
-  const [rects, setRects] = useState<Record<string, DOMRect>>({});
-  useLayoutEffect(() => {
-    const measure = () => {
-      const next: Record<string, DOMRect> = {};
-      neededIds.forEach((id) => {
-        const all = Array.from(document.querySelectorAll(`[data-card-id="${id}"]`));
-        const el = all.find((e) => e.closest('.player-area, .stack-line')) ?? all[0];
-        if (el) next[id] = el.getBoundingClientRect();
-      });
-      setRects(next);
-    };
-    measure();
-    // Cards turn and shuffle along for a moment after things change.
-    const later = [140, 420, 1000].map((ms) => window.setTimeout(measure, ms));
-    window.addEventListener('resize', measure);
-    return () => {
-      later.forEach((t) => window.clearTimeout(t));
-      window.removeEventListener('resize', measure);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [neededIds, state]);
-
-  if (!state) return null;
-
-  const shapes = arrows
-    .map((arrow) => {
-      const from = rects[arrow.fromCardId];
-      const to = rects[arrow.toCardId];
-      if (!from || !to) return null;
-      return { id: arrow.id, g: arrowGeometry(sourcePoint(from), targetPoint(to)) };
-    })
-    .filter((p): p is { id: string; g: ArrowGeometry } => !!p);
-
-  const draftFrom = arrowDraft ? rects[arrowDraft.fromCardId] : null;
-  const draftG = draftFrom && arrowDraft ? arrowGeometry(sourcePoint(draftFrom), { x: arrowDraft.x, y: arrowDraft.y }) : null;
-
-  return (
-    <svg className="arrow-layer">
-      {shapes.map(({ id, g }) => (
-        <g key={id} className="arrow-line-group" onClick={() => dispatch({ type: 'REMOVE_ARROW', player: activeViewer, arrowId: id })}>
-          <path d={g.spine} className="arrow-hit" />
-          <ArrowShape g={g} gradId={`arrow-grad-${id}`} />
-        </g>
-      ))}
-      {fights.map(({ id, from, to, tone }) => {
-        const a = rects[from];
-        const b = rects[to];
-        return (
-          a &&
-          b && (
-            <g key={id} className={`arrow-fight is-${tone}`}>
-              <ArrowShape g={arrowGeometry(facingPoint(a, b), targetPoint(b))} gradId={`arrow-grad-${id}`} tone={tone} />
-            </g>
-          )
-        );
-      })}
-      {draftG && (
-        <g className="arrow-draft">
-          <ArrowShape g={draftG} gradId="arrow-grad-draft" draft />
-        </g>
-      )}
-    </svg>
   );
 }

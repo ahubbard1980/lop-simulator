@@ -1,11 +1,14 @@
 import { useEffect } from 'react';
 import { useGameStore } from '../engine/store';
 import { useMultiplayerStore } from '../net/multiplayerStore';
-import type { Blow, GameState, PlayerId } from '../engine/types';
+import type { Blow, GameState, PlayerId, Resolved } from '../engine/types';
+import { freshBlows } from '../engine/rules/steps';
 import { useUIStore } from '../engine/uiStore';
 import { playSfx, preloadSfx, SFX, type Sfx } from '../audio/sfx';
 import { holdFx, holdPileArrivals, prefersReducedMotion } from './landFlight';
-import { centreOf, embers, impact, pulse } from './stackFx';
+import { boardEl, centreOf, embers, impact, pulse, stageDelay, stageUntil } from './stackFx';
+import { showResolved } from './ChantsZone';
+import { numbersOf, statTones, useShown, type Numbers } from './shown';
 import { statsOf } from '../engine/stats';
 import { affinityOf } from '../engine/creatureTypes';
 import { AFFINITY_COLORS, type Affinity } from '../data/affinities';
@@ -14,13 +17,17 @@ import { AFFINITY_COLORS, type Affinity } from '../data/affinities';
 const BLOW = '255, 120, 70';
 const GUARD = '120, 190, 255';
 const ATTACK = '255, 90, 60';
+/** …and of a creature growing. */
+const GROWS = '255, 214, 120';
 
 // Combat damage, seen: each creature drives into what it's hitting, the
 // numbers come up where they land, and what was destroyed stays until the
 // blow has fallen. Each attack is its own moment: the attacker lifts — the
 // bigger it is, the higher — and slams down into what it's hitting, its
 // blockers meeting it as it lands, one attack after another in quick
-// succession. Swiftstrike plays first, then everyone else.
+// succession. Swiftstrike plays first; what it set off resolves, seen on the
+// stack; then everyone else. Life totals and creatures' numbers keep pace
+// (shown.ts).
 //
 // The rules have already dealt it all by the time this hears (the store tells
 // its subscribers before React draws again), so the cards are copied where
@@ -192,7 +199,44 @@ const slamMs = (t: number) => 180 + 50 * t;
 const HOLD_MS = 70;
 const backMs = (t: number) => 520 + 110 * t;
 
-function play(blows: Blow[], before: GameState | null, after: GameState, defender: PlayerId) {
+/** A copy's attack and defense, as they stand at this point in the fight. */
+function restat(ghost: HTMLElement, state: GameState, id: string, line: string | null | undefined) {
+  const card = state.cards[id];
+  if (!card || !line) return;
+  const { attack, defense } = statTones(card, line);
+  (
+    [
+      ['.is-attack', attack],
+      ['.is-defense', defense],
+    ] as const
+  ).forEach(([which, { n, tone }]) =>
+    ghost.querySelectorAll<HTMLElement>(`.live-stat${which}`).forEach((el) => {
+      el.classList.remove('is-up', 'is-down');
+      if (tone) el.classList.add(tone);
+      const b = el.querySelector('b');
+      if (b) b.textContent = String(n);
+    }),
+  );
+}
+
+/** When the fight being shown is over, and which one it is: a newer one takes the numbers over. */
+let busyUntil = 0;
+let showing = 0;
+
+/** What resolved between two points of the game. */
+const resolvedSince = (was: GameState | null, now: GameState): Resolved[] => {
+  const seen = new Set(was?.resolved?.map((r) => r.id));
+  return now.resolved?.filter((r) => !seen.has(r.id)) ?? [];
+};
+
+/** What has just resolved takes effect this long before its showing ends, and the next blows wind up from then. */
+const TAKES_EFFECT_MS = 370;
+/** From the last of one step's blows to what it set off going on the stack. */
+const THEN_MS = 420;
+
+function play(steps: ReturnType<typeof freshBlows>, before: GameState | null, after: GameState, defender: PlayerId) {
+  const blows = steps.map((s) => s.blow);
+  const from = Math.max(stageDelay(), busyUntil - performance.now(), 0);
   const alive = (id: string) => after.cards[id]?.zone === 'field';
   const fighters = new Map<string, Fighter>();
   const join = (id: string) => {
@@ -204,9 +248,13 @@ function play(blows: Blow[], before: GameState | null, after: GameState, defende
     return f;
   };
   blows.forEach((b) => b.hits.forEach((h) => [h.from, h.to].forEach(join)));
-  if (!fighters.size) return;
+  if (!fighters.size) {
+    const all = resolvedSince(before, after);
+    if (all.length) showResolved(all, after);
+    return;
+  }
 
-  const order = before?.combat?.attacks.map((a) => a.cardId) ?? [];
+  const order = (steps[0].before.combat ?? before?.combat)?.attacks.map((a) => a.cardId) ?? [];
   const size = new Map<string, number>();
   fighters.forEach((_, id) => size.set(id, sizeOf(before ?? after, id)));
   const bs = parseFloat(getComputedStyle(document.querySelector('.board-root') ?? document.body).getPropertyValue('--bs')) || boardScaleOf(fighters);
@@ -226,6 +274,8 @@ function play(blows: Blow[], before: GameState | null, after: GameState, defende
       hidden.push(el);
     });
   window.requestAnimationFrame(hide);
+  // One still showing gives the cards back as it ends: they step aside again.
+  if (from > 0) window.setTimeout(hide, from);
 
   const centre = (r: DOMRect) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
   const lordPanel = () => document.querySelector<HTMLElement>(`.player-area[data-player="${defender}"] .nexus-lord-panel`);
@@ -393,27 +443,83 @@ function play(blows: Blow[], before: GameState | null, after: GameState, defende
   };
 
   // Each card's last blow, given or taken: one that dies burns away after it.
-  let clock = 0;
+  let clock = from;
   let last = 0;
   const plan: { blow: Blow; exchanges: Exchange[] }[] = blows.map((blow) => ({ blow, exchanges: exchangesOf(blow, order) }));
   const times: number[][] = [];
+
+  // The board's numbers, held at what has been shown so far.
+  const run = ++showing;
+  const final = numbersOf(after);
+  let shown: Numbers = numbersOf(before ?? steps[0].before);
+  const say = (next: Numbers) => {
+    if (run !== showing) return;
+    shown = next;
+    useShown.setState({ now: next, final });
+    fighters.forEach((f, id) => restat(f.ghost, after, id, next.lines[id]));
+  };
+  const sayAt = (ms: number, next: () => Numbers) => window.setTimeout(() => say(next()), ms);
+  say(shown);
+  /** What resolved here, one after another on the stack; then it has taken effect, and whoever grew glows. */
+  const resolves = (items: Resolved[], then: GameState) => {
+    const end = showResolved(items, then, clock);
+    const to = numbersOf(then);
+    window.setTimeout(() => {
+      if (run !== showing) return;
+      let n = 0;
+      Object.entries(to.lines).forEach(([id, line]) => {
+        const [a, d] = line?.split('/').map(Number) ?? [];
+        const [wasA, wasD] = shown.lines[id]?.split('/').map(Number) ?? [];
+        if (!(a > wasA || d > wasD)) return;
+        const el = fighters.get(id)?.ghost ?? boardEl(id);
+        if (el) pulse(el, GROWS, n++ * 50);
+      });
+      say(to);
+    }, end - TAKES_EFFECT_MS);
+    clock = end - TAKES_EFFECT_MS + 70;
+  };
+
   plan.forEach(({ exchanges }, r) => {
+    // What was set off before these blows: by attacking, or by the blows before them.
+    const first = resolvedSince(r ? steps[r - 1].after : before, steps[r].before);
+    if (first.length) {
+      if (r) clock += THEN_MS - 180;
+      resolves(first, steps[r].before);
+    } else sayAt(clock, () => numbersOf(steps[r].before));
     const roundStart = clock;
     let prev = -Infinity;
     let end = roundStart;
-    times[r] = exchanges.map((ex) => {
+    times[r] = exchanges.map((ex, i) => {
       const t = Math.max(...ex.hits.map((h) => size.get(h.from) ?? 0.3));
       const impactAt = Math.max(roundStart + windMs(t) + slamMs(t), prev + Math.max(STAGGER_MS, windMs(t) * (1 - RISE_EARLY) + slamMs(t)));
       prev = impactAt;
       end = Math.max(end, impactAt + HOLD_MS + backMs(t));
       ex.hits.forEach((h) => [h.from, h.to].forEach((id) => id && lastAt.set(id, Math.max(lastAt.get(id) ?? 0, impactAt))));
+      // Landing, it counts: who it hit shows the damage, the enemy's life falls by it.
+      sayAt(impactAt, () => {
+        const then = numbersOf(steps[r].after);
+        if (i === exchanges.length - 1) return then;
+        const lines = { ...shown.lines };
+        ex.hits.forEach((h) => h.to in lines && (lines[h.to] = then.lines[h.to] ?? lines[h.to]));
+        const dealt = ex.hits.filter((h) => !h.to || after.cards[h.to]?.zone === 'nexusLord').reduce((n, h) => n + h.n, 0);
+        return { health: { ...shown.health, [defender]: Math.max(0, shown.health[defender] - dealt) }, lines };
+      });
       return impactAt;
     });
     // The next step (after Swiftstrike, everyone else) winds up as this one heads home.
     clock = prev + HOLD_MS + 180;
     last = Math.max(last, end);
   });
+  // And what the last of them set off.
+  const rest = resolvedSince(steps.at(-1)!.after, after);
+  stageUntil(clock);
+  if (rest.length) {
+    clock += THEN_MS - 180;
+    resolves(rest, after);
+  }
   const total = last + 160;
+  busyUntil = performance.now() + last;
+  window.setTimeout(() => run === showing && useShown.setState({ now: null, final: null }), Math.max(total, clock));
   holdPileArrivals(total - 120);
   holdFx(total + 950);
 
@@ -621,22 +727,21 @@ export function CombatFx() {
       window.requestAnimationFrame(() => declared(s, p));
     });
     const blows = useGameStore.subscribe((st, prev) => {
-      const now = st.state?.blows;
-      const was = prev.state?.blows;
-      if (!now?.length || now === was || !st.state || st.pointer <= prev.pointer) return;
+      if (!st.state || st.pointer <= prev.pointer) return;
+      const fresh = freshBlows(prev.state, st.state);
+      if (!fresh.length) return;
       // A client catching up on the log after a refresh replays it unseen.
       const net = useMultiplayerStore.getState();
       if ((net.mySeat !== null && !net.synced) || prefersReducedMotion()) return;
-      const seen = new Set(was?.map((b) => b.id));
-      const fresh = now.filter((b) => !seen.has(b.id) && b.hits.length);
-      if (!fresh.length) return;
       useUIStore.getState().setHoveredCard(null);
-      const attacker = prev.state?.combat?.player ?? st.state.actionHolder;
+      const attacker = (fresh[0].before.combat ?? prev.state?.combat)?.player ?? st.state.actionHolder;
       play(fresh, prev.state, st.state, attacker === 'p1' ? 'p2' : 'p1');
     });
     return () => {
       declarations();
       blows();
+      showing += 1;
+      useShown.setState({ now: null, final: null });
     };
   }, []);
   return null;

@@ -12,6 +12,7 @@ import { needsChecks, putRight } from './checks';
 import { emit } from './events';
 import { isCardItem, type CardItem } from './legal';
 import { advanceItem, beginResolving, drop, isRunning, makeItem } from './run';
+import { noteBlow } from './steps';
 
 // What happens next.
 //
@@ -39,6 +40,7 @@ export function drive(start: GameState, id: string): GameState {
     state = produce(before, (draft) => void step.run(draft));
     if (state === before) break;
     state = settle(before, state, step.by, null, `${id}.${i}`, 1);
+    noteBlow(before, state);
   }
   return state;
 }

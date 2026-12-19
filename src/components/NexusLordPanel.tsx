@@ -20,6 +20,7 @@ import { LordFlip, type LordFlipPhase } from './LordFlip';
 import { SFX, hoverSoundFor, playSfx } from '../audio/sfx';
 import { canDeclare } from '../engine/rules/combat';
 import { startAttack } from './playCards';
+import { useShownHealth } from './shown';
 
 interface NexusLordPanelProps {
   player: PlayerId;
@@ -30,6 +31,8 @@ interface NexusLordPanelProps {
 export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
   const dispatch = useGameStore((s) => s.dispatch);
   const playerState = useGameStore((s) => s.state?.players[player]);
+  // Combat being shown: as far as its blows have landed.
+  const health = useShownHealth(player, playerState?.health);
   const actionHolder = useGameStore((s) => s.state?.actionHolder);
   const hasAction = actionHolder === player;
   const turn = useGameStore((s) => s.state?.turn);
@@ -153,7 +156,7 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
         {card && <LordFlip card={card} onPhase={setFlipPhase} />}
         <div className="nexus-lord-counters">
           <ZoneCorners className="zone-corners-tight" />
-          <Counter label="Health" value={playerState.health} onIncrement={() => adjust('health', 1)} onDecrement={() => adjust('health', -1)} onSetExact={(v) => setExact('health', v)} />
+          <Counter label="Health" value={health ?? playerState.health} onIncrement={() => adjust('health', 1)} onDecrement={() => adjust('health', -1)} onSetExact={(v) => setExact('health', v)} />
           <Counter label="Focus" kind="focus" value={playerState.focus} onIncrement={() => adjust('focus', 1)} onDecrement={() => adjust('focus', -1)} onSetExact={(v) => setExact('focus', v)} />
         </div>
         {inLeylineStep ? (
