@@ -25,11 +25,9 @@ interface DraggableCardProps {
   showCounters?: boolean;
   /** Viewer for the default right-click action menu. Omit to disable the built-in menu (e.g. pile cards with their own menu). */
   viewer?: PlayerId;
-  /** Shows the bottom-center targeting-arrow handle. */
-  arrowButton?: boolean;
 }
 
-export function DraggableCard({ card, size, scale, faceDown, style, className, onClick, onContextMenu, dropTarget, disabled, flipped180, showCounters, viewer, arrowButton }: DraggableCardProps) {
+export function DraggableCard({ card, size, scale, faceDown, style, className, onClick, onContextMenu, dropTarget, disabled, flipped180, showCounters, viewer }: DraggableCardProps) {
   // Memoized so useDraggable/useDroppable get a referentially stable `data`
   // object across renders that don't actually change it — a fresh object
   // literal every render is what dnd-kit docs warn against, and with dozens
@@ -53,13 +51,6 @@ export function DraggableCard({ card, size, scale, faceDown, style, className, o
   });
   const openContextMenu = useUIStore((s) => s.openContextMenu);
   const isSelected = useUIStore((s) => s.selectedCardIds.has(card.id));
-  // While a click-to-place arrow is following the cursor (see Board.tsx),
-  // highlight whichever card it's currently hovering as the card that would
-  // receive it on the next click — the only visual cue for that mode, since
-  // the button isn't held down for a drag-hover state to fall out of dnd-kit.
-  const isArrowFollowTarget = useUIStore(
-    (s) => !!s.arrowDraft?.following && s.hoveredCardId === card.id && s.arrowDraft.fromCardId !== card.id,
-  );
   // An ability is being aimed, and this card is part of it (AbilityPrompt.tsx).
   const mark = useUIStore((s) => s.marks?.[card.id]);
   const dispatch = useGameStore((s) => s.dispatch);
@@ -97,21 +88,6 @@ export function DraggableCard({ card, size, scale, faceDown, style, className, o
         }
       : undefined;
 
-  const handleArrowPointerDown = (e: React.PointerEvent) => {
-    e.preventDefault();
-    const draft = useUIStore.getState().arrowDraft;
-    if (draft?.following && draft.fromCardId === card.id) {
-      // Second click on the same handle while an arrow is already following
-      // the cursor (click-to-place mode, see Board.tsx) — cancel it here,
-      // rather than falling through to startArrowDraft below, which would
-      // stomp `following` back to false and make the pointerup handler think
-      // this is a brand new press instead of the cancel click.
-      useUIStore.getState().cancelArrowDraft();
-      return;
-    }
-    useUIStore.getState().startArrowDraft(card.id, e.clientX, e.clientY);
-  };
-
   return (
     <CardView
       ref={setRefs}
@@ -123,12 +99,10 @@ export function DraggableCard({ card, size, scale, faceDown, style, className, o
       showCounters={showCounters}
       onClick={onClick}
       onContextMenu={handleContextMenu}
-      className={`${className ?? ''}${card.exhausted && card.zone === 'field' ? ' is-sideways' : ''}${isDragging ? ' is-dragging' : ''}${isOver ? ' is-drop-target' : ''}${isSelected ? ' card-selected' : ''}${isArrowFollowTarget ? ' arrow-follow-target' : ''}${mark ? ` is-mark-${mark.role}${mark.tone ? ` is-tone-${mark.tone}` : ''}` : fights}`}
+      className={`${className ?? ''}${card.exhausted && card.zone === 'field' ? ' is-sideways' : ''}${isDragging ? ' is-dragging' : ''}${isOver ? ' is-drop-target' : ''}${isSelected ? ' card-selected' : ''}${mark ? ` is-mark-${mark.role}${mark.tone ? ` is-tone-${mark.tone}` : ''}` : fights}`}
       mark={mark}
       fight={fightTag}
       style={{ ...style, ...dragStyle }}
-      arrowButton={arrowButton}
-      onArrowPointerDown={handleArrowPointerDown}
       {...attributes}
       {...listeners}
     />

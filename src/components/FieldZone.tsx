@@ -119,7 +119,6 @@ export function FieldZone({ player, cards, viewer, isOpponent }: FieldZoneProps)
                   flipped180={isOpponent}
                   onClick={onCard(card)}
                   viewer={viewer}
-                  arrowButton
                 />
                 {attachments.map((sig, i) => (
                   <DraggableCard

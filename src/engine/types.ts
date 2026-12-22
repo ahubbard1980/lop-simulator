@@ -279,6 +279,8 @@ export interface Doing {
   free?: boolean;
   /** Where a card came from, to go back to if it's taken back before it's paid for. */
   from?: ZoneName;
+  /** …and its place there. */
+  fromIndex?: number;
   /** The part of the card it is, for "once each turn". */
   key?: string;
   edict?: boolean;
@@ -352,8 +354,18 @@ export interface MatchState {
   decks: Record<PlayerId, Deck | null>;
   /** The player who conceded this game, once one has. */
   conceded?: PlayerId;
+  /** Online: the player who left, once the other has claimed the match for it. It ends there, whatever the score. */
+  left?: PlayerId;
   /** Between games: each player's deck for the next game, keyed in once they've submitted it. */
   submitted?: Partial<Record<PlayerId, Deck | null>>;
+}
+
+/** The rules an online game is played by: both players' copies of the app must agree on them (engine/cardData.ts). */
+export interface OnlineRules {
+  /** ENGINE_PROTOCOL. */
+  protocol: number;
+  /** The fingerprint of the card data the engine reads. */
+  cards?: string;
 }
 
 export interface GameState {
@@ -371,8 +383,8 @@ export interface GameState {
   /** Absent when no hand is being shown (and in states from before reveals existed). */
   handReveal?: HandReveal;
   mode: 'goldfish' | 'hotseat';
-  /** An online match (stamped on the room's board): the version it was started on. Online, a player can act only from their own seat. */
-  online?: { protocol: number };
+  /** An online match (stamped on the room's board): the rules it's played by. Online, a player can act only from their own seat. */
+  online?: OnlineRules;
   rngState: number;
   /** The best-of-three this game is part of; absent in states from before matches existed. */
   match?: MatchState;
@@ -389,7 +401,7 @@ export interface GameState {
   noActions?: PlayerId[];
   /** What each player has used up this turn, as far as the board shows it. */
   turnUse?: Partial<Record<PlayerId, TurnUse>>;
-  /** The tutorial: every pass is scripted, so none is skipped. */
+  /** The rules engine keeps out of this game: every move is made by hand. (The tutorial used to; nothing sets it now.) */
   scripted?: boolean;
   /** What has just happened, for triggered abilities to see (engine/rules/events.ts). */
   happened?: Happening[];
@@ -467,6 +479,9 @@ export interface Pending {
   doing?: Doing;
   /** The other player is playing a response to it. */
   responding?: boolean;
+  /** Set off by clicking it in the start-of-turn tray (TurnTriggers.tsx). While it only asks its
+   * owner something, the tray card was its showing: the stack doesn't show it a second time. */
+  fromTray?: boolean;
   /** What was paid, to give back if it's taken back before it's answered. */
   paid?: { focus?: number; tapped?: string[]; channeled?: number; counters?: { cardId: string; name: string; n: number }[]; final?: boolean };
 }

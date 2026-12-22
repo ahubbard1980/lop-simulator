@@ -22,7 +22,7 @@ function canon(v: unknown): string {
 }
 
 /** FNV-1a, 32-bit — plenty to tell two boards apart; this isn't security. */
-function fnv1a(text: string): string {
+export function fnv1a(text: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
@@ -32,9 +32,10 @@ function fnv1a(text: string): string {
 }
 
 // Tokens an ability conjures are made by each client from its own copy of the
-// cards, and a newer picture or wording of one isn't a different game.
+// cards, and a newer picture of one isn't a different game. (Its wording is:
+// the rules read a token's abilities off it.)
 function withoutPrint(cards: GameState['cards']): GameState['cards'] {
-  return Object.fromEntries(Object.entries(cards).map(([id, c]) => [id, c.type === 'Token' ? { ...c, imageUrl: undefined, rulesText: undefined } : c]));
+  return Object.fromEntries(Object.entries(cards).map(([id, c]) => [id, c.type === 'Token' ? { ...c, imageUrl: undefined } : c]));
 }
 
 export function stateChecksum(state: GameState): string {

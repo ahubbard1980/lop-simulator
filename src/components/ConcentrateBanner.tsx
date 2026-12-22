@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useGameStore } from '../engine/store';
+import { canConcentrate } from '../engine/concentrate';
 import { hasLeylineInHand, lateLeyline } from '../engine/leylineStep';
 import { useUIStore } from '../engine/uiStore';
 import { useMultiplayerStore } from '../net/multiplayerStore';
@@ -40,6 +41,12 @@ export function ConcentrateBanner() {
   const viewer = useUIStore((s) => s.activeViewer);
   // You can still play this turn's Leyline (and have one to play).
   const canPlayLate = useGameStore((s) => !!s.state && lateLeyline(s.state, viewer) && hasLeylineInHand(s.state, viewer));
+  // What this player can do here: only a ready Leyline that prints Concentrate, and not after an Edict or Ultimate.
+  const acted = useGameStore((s) => !!s.state?.turnUse?.[viewer]?.lordActed);
+  const canUse = useGameStore((s) => {
+    const { state } = s;
+    return !!state && Object.values(state.cards).some((c) => c.owner === viewer && !c.exhausted && canConcentrate(state, c));
+  });
   useEffect(() => preloadSfx(SFX.concentrateBurst), []);
 
   // The opening plays only when the phase begins while you watch — not on
@@ -123,7 +130,13 @@ export function ConcentrateBanner() {
           <div className="concentrate-banner-text">
             <span className="concentrate-banner-title">Concentrate</span>
             <span className="concentrate-banner-hint">
-              {canPlayLate && 'Play a Leyline from your hand · '}Exhaust a glowing Leyline: +1 Focus · both press New Turn to end
+              {canPlayLate && 'Play a Leyline from your hand · '}
+              {acted
+                ? 'You used an Edict or Ultimate, so you can’t Concentrate this turn'
+                : canUse
+                  ? 'Exhaust a glowing Leyline for 1 Focus (only Leylines with Concentrate on them)'
+                  : 'You have no ready Leyline with Concentrate on it'}
+              {' · both press New Turn to end'}
             </span>
           </div>
           <button

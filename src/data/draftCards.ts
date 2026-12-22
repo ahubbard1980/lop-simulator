@@ -279,6 +279,12 @@ export function currentLordName(name: string): string {
   return renamedLords.get(name) ?? name;
 }
 
+/** The name a renamed Nexus Lord's cardKey still carries (its drafts' identity), given today's name. */
+export function originalLordName(name: string): string {
+  for (const [original, now] of renamedLords) if (now === name) return original;
+  return name;
+}
+
 let nexusLordCache: Partial<Record<Affinity, NexusLordOption[]>> | null = null;
 export function applyDraftsToNexusLords(
   base: Partial<Record<Affinity, NexusLordOption[]>>,

@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "node tests/run.mjs",
     "preview": "vite preview",
     "sync-cards": "node scripts/syncCardDrafts.mjs && node scripts/check-lords.mjs",
     "tutorial-voice": "node scripts/makeTutorialVoice.mjs",

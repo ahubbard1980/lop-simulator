@@ -147,6 +147,7 @@ export function cast(draft: GameState, action: Extract<Action, { type: 'CAST' }>
   const parts = partsOf(card);
   const item = makeItem(action.id, player, card, 'spell', parts.spell?.text ?? '', needsOf(card), {
     from: card.zone,
+    fromIndex: card.zoneIndex,
     cost: {
       resonance: way.resonance,
       focus: 0,

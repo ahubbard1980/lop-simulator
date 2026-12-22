@@ -1,6 +1,5 @@
 import { duckMusic } from '../audio/music';
-import { sfxScale, useSoundSettings } from '../audio/settings';
-import { GAME_VOLUME } from '../audio/volume';
+import { loadClip, playClip, type Playing } from '../audio/mixer';
 import type { LineId } from './lines';
 
 // Curasais reading the tutorial's bubbles aloud. The clips are
@@ -21,42 +20,22 @@ const clips: Record<string, string> = Object.fromEntries(
   ]),
 );
 
-const level = () => Math.min(1, GAME_VOLUME * GAIN * sfxScale());
+/** A line slow to load is still read if it's no later than this. */
+const LATE_MS = 4000;
 
 /** Reads a line aloud; the returned function cuts it short. */
 export function speak(line: LineId, leadMs = LEAD_MS): () => void {
   const src = clips[line];
   if (!src) return () => {};
-  const a = new Audio(src);
-  a.volume = level();
-  let release: (() => void) | null = null;
-  const unfollow = useSoundSettings.subscribe(() => {
-    a.volume = level();
-  });
-  const over = () => {
-    unfollow();
-    release?.();
-    release = null;
-  };
-  a.addEventListener('playing', () => {
-    release ??= duckMusic();
-  });
-  a.addEventListener('ended', over);
-  const lead = window.setTimeout(() => a.play().catch(over), leadMs);
-
+  void loadClip(src).catch(() => {});
+  let voice: Playing | null = null;
+  const lead = window.setTimeout(() => {
+    let release: (() => void) | null = null;
+    voice = playClip(src, { gain: GAIN, rate: 1, voice: true }, LATE_MS, () => (release = duckMusic()));
+    voice.onEnd(() => release?.());
+  }, leadMs);
   return () => {
     window.clearTimeout(lead);
-    unfollow();
-    if (a.paused) return over();
-    const from = a.volume;
-    const t0 = performance.now();
-    const id = window.setInterval(() => {
-      const k = Math.min(1, (performance.now() - t0) / CUT_MS);
-      a.volume = from * (1 - k);
-      if (k < 1) return;
-      window.clearInterval(id);
-      a.pause();
-      over();
-    }, 20);
+    voice?.stop(CUT_MS);
   };
 }

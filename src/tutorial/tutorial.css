@@ -39,6 +39,91 @@
   from { opacity: 0; }
 }
 
+/* Cards held up large (Showcase.tsx). */
+.tut-showcase {
+  position: fixed;
+  z-index: 1902;
+  left: max(24px, 5vw);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 18px 22px;
+  border-radius: 12px;
+  background: linear-gradient(170deg, #1d2029, #101218);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  animation: tut-fade 0.3s ease-out both;
+}
+.tut-show-card {
+  position: relative;
+  flex: none;
+}
+.tut-show-card img {
+  display: block;
+  height: min(56vh, 600px);
+  border-radius: 10px;
+}
+.tut-show-spot {
+  position: absolute;
+  border-radius: 8px;
+  outline: 3px solid #ffe08a;
+  outline-offset: 2px;
+  box-shadow: 0 0 22px 6px rgba(255, 214, 110, 0.7);
+  animation: tut-show-glow 1.5s ease-in-out infinite;
+}
+/* Around words on a pale panel: a ring that shows there, and no glow over the lines beside it. */
+.tut-show-spot.is-on-text {
+  outline-color: #c2410c;
+  outline-offset: 0;
+  box-shadow: none;
+  animation: none;
+}
+@keyframes tut-show-glow {
+  50% { box-shadow: 0 0 30px 10px rgba(255, 224, 138, 0.95); }
+}
+.tut-show-crop {
+  flex: none;
+  width: 104px;
+  height: 56px;
+  border-radius: 8px;
+  background-repeat: no-repeat;
+}
+.tut-show-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  width: 268px;
+}
+.tut-show-legend li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 14px;
+  line-height: 1.3;
+  color: #d8d2c2;
+}
+.tut-show-legend b {
+  display: block;
+  font-family: 'Cinzel', serif;
+  font-size: 16px;
+  color: #f4dc96;
+}
+.tut-show-equals {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: #f4dc96;
+  font-family: 'Cinzel', serif;
+  font-size: 30px;
+  line-height: 1;
+}
+
 /* The gesture. */
 .tut-pointer {
   position: fixed;
@@ -154,6 +239,25 @@ body:has(.board-root.dragging-active) .tut-pointer {
   letter-spacing: 0.04em;
   color: #7a4f12;
 }
+.tut-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+/* Which phase it is. */
+.tut-phase {
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(122, 79, 18, 0.4);
+  background: rgba(122, 79, 18, 0.09);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #7a4f12;
+  white-space: nowrap;
+}
 .tut-words p {
   margin: 4px 0 10px;
   font-size: 15.5px;
@@ -181,30 +285,6 @@ body:has(.board-root.dragging-active) .tut-pointer {
   color: #a8330e;
 }
 
-/* Damage, and bonuses. */
-.tut-pop {
-  position: fixed;
-  z-index: 2560;
-  pointer-events: none;
-  font-family: 'Cinzel', serif;
-  font-weight: 900;
-  font-size: 46px;
-  line-height: 1;
-  white-space: nowrap;
-  -webkit-text-stroke: 1.5px rgba(0, 0, 0, 0.7);
-  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.8);
-  animation: tut-pop 1.45s cubic-bezier(0.2, 0.8, 0.3, 1) both;
-}
-.tut-pop-hurt { color: #ff5436; }
-.tut-pop-boost { color: #ffe08a; font-size: 36px; }
-@keyframes tut-pop {
-  0% { opacity: 0; transform: translate(-50%, -20%) scale(0.4); }
-  18% { opacity: 1; transform: translate(-50%, -60%) scale(1.25); }
-  32% { transform: translate(-50%, -60%) scale(1); }
-  70% { opacity: 1; transform: translate(-50%, -110%) scale(1); }
-  100% { opacity: 0; transform: translate(-50%, -190%) scale(1); }
-}
-
 /* The opening hand is kept here: no sending cards back. */
 .tut-active .mulligan-btn-mull,
 .tut-active .mulligan-tally,
@@ -213,6 +293,16 @@ body:has(.board-root.dragging-active) .tut-pointer {
 }
 .tut-active .mulligan-card {
   pointer-events: none;
+}
+
+/* Nor is anything taken back, waved through for the turn, or done by hand. */
+.tut-active .ability-let-all,
+.tut-active .ability-btn.is-quiet,
+.tut-active .ability-btn.is-undo,
+.tut-active .ability-prompt.is-waiting .ability-buttons,
+.tut-active .ability-prompt.is-choosing:not(.is-attack):not(.is-theirs) .ability-btn:not(.is-main),
+.tut-active .concentrate-back-btn {
+  display: none;
 }
 
 /* Sidebar, in place of the button bar. */
@@ -473,6 +563,7 @@ body:has(.board-root.dragging-active) .tut-pointer {
 }
 
 /* The Leyline step greys out the Life and Focus the first bubble is about. */
-.tut-active .board-root.is-leyline-step .nexus-lord-counters {
+.tut-active .board-root.is-leyline-step .nexus-lord-counters,
+.tut-active .board-root.is-concentrating .counter-health {
   filter: none;
 }

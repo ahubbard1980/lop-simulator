@@ -75,7 +75,7 @@ export function VsScreen({ players, cards, viewer, goldfish, onDone }: Props) {
     // releases it if the clip never plays to its end (blocked, cut off).
     const release = holdMusic();
     const [intro] = playSfx(SFX.matchIntro);
-    intro.addEventListener('ended', release, { once: true });
+    intro.onEnd(release);
     window.setTimeout(release, INTRO_BACKSTOP_MS);
     const out = window.setTimeout(() => setLeaving(true), VS_HOLD_MS);
     const done = window.setTimeout(() => doneRef.current(), VS_HOLD_MS + VS_EXIT_MS);

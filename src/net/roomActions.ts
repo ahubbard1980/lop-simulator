@@ -1,4 +1,5 @@
 import type { Action } from '../engine/actions';
+import { reportError } from '../report';
 import { supabase } from './supabaseClient';
 
 export interface RoomActionRow {
@@ -283,8 +284,14 @@ export function subscribeRoomActions(opts: {
       return r.game_epoch === seenEpoch && !seen.has(r.id);
     });
     if (fresh.length === 0) return;
+    // Seen only once they're taken in: if that fails, the next check brings them again.
+    try {
+      opts.onRows(fresh.sort((a, b) => a.id - b.id));
+    } catch (error) {
+      reportError('moves arriving', error);
+      return;
+    }
     fresh.forEach((r) => seen.add(r.id));
-    opts.onRows(fresh.sort((a, b) => a.id - b.id));
   };
 
   const reconcile = () => {

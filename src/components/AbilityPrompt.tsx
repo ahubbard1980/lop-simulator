@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGameStore } from '../engine/store';
-import { useUIStore, type CardMark } from '../engine/uiStore';
+import { useUIStore, type AimFrom, type CardMark } from '../engine/uiStore';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import { abilityNamed, choicesFor, ctxOf, lordMenu, pendingView, pickRange, type Choice } from '../engine/pending';
 import type { Ctx, Pick } from '../engine/effects';
@@ -10,6 +10,8 @@ import { autoLets } from '../engine/rules/flow';
 import { DividePanel } from './DividePanel';
 import { LearnChooser } from './LearnChooser';
 import { usableNow } from './playCards';
+import { ActionSlot } from './ActionSlot';
+import { aimFromItem, aimKey, onBoardClicks } from './aim';
 import { prefersReducedMotion } from './landFlight';
 import { hoverSoundFor, playSfx, preloadSfx, SFX } from '../audio/sfx';
 
@@ -23,7 +25,9 @@ import { hoverSoundFor, playSfx, preloadSfx, SFX } from '../audio/sfx';
 //
 // Cards on the board are chosen by clicking them: while something is being
 // chosen, every left click on a card belongs to the choice (right-click menus
-// still work). Cards that aren't on the board — in a hand, a deck, a
+// still work), and an arrow runs from the card asking to the pointer
+// (ArrowLayer.tsx). For something being cast or used, a click on the board
+// that isn't a choice means "never mind": it's undone. Cards that aren't on the board — in a hand, a deck, a
 // Dustrealm — are laid out above the bar.
 
 /** A thrown die comes to rest. */
@@ -47,6 +51,10 @@ interface Asking {
   source?: CardInstance;
   /** A creature's damage, shared out (DividePanel.tsx). */
   divide?: boolean;
+  /** What the arrow comes from. */
+  from?: AimFrom;
+  /** It's still being cast or used: takes it back as if it never was. */
+  undo?: () => void;
   /** Its button for turning it down, if it can be. */
   no: { label: string; run: () => void } | null;
 }
@@ -57,6 +65,7 @@ export function AbilityPrompt() {
   const aiming = useUIStore((s) => s.aiming);
   const viewer = useUIStore((s) => s.activeViewer);
   const mySeat = useMultiplayerStore((s) => s.mySeat);
+  const soloSeat = useUIStore((s) => s.soloSeat);
   const view = useMemo(() => (state ? pendingView(state) : null), [state]);
   const [letAll, setLetAll] = useState(false);
   useEffect(() => preloadSfx(SFX.cardLand), []);
@@ -73,8 +82,8 @@ export function AbilityPrompt() {
   }, [stale]);
 
   const item = view?.item;
-  // At one screen, whoever's there answers for both seats.
-  const mine = !!item && (mySeat === null || item.who === viewer);
+  // At one screen, whoever's there answers for both seats (but the tutorial plays Khaz's).
+  const mine = !!item && ((mySeat === null && !soloSeat) || item.who === viewer);
 
   const asking = useMemo((): Asking | null => {
     if (!state) return null;
@@ -90,9 +99,12 @@ export function AbilityPrompt() {
         ctx: ctxOf(state, { id: '', player, who: player, cardId: aiming.cardId, ability: aiming.ability }),
         spare: ability.resonance ?? 0,
         send: (picks) => {
-          useUIStore.getState().stopAiming();
+          // In this order: its place on the stack is still there to take (ChantsZone.tsx).
           dispatch({ type: 'LORD_ABILITY', player, cardId: aiming.cardId, ability: aiming.ability, picks });
+          useUIStore.getState().stopAiming();
         },
+        from: { stack: aimKey(aiming.cardId, aiming.ability), card: aiming.cardId },
+        undo: () => useUIStore.getState().stopAiming(),
         no: { label: 'Cancel', run: () => useUIStore.getState().stopAiming() },
       };
     }
@@ -100,6 +112,7 @@ export function AbilityPrompt() {
       const { item } = view;
       const d = isCardItem(item) ? item.doing : undefined;
       const takeBack = view.canTakeBack;
+      const undo = () => dispatch({ type: 'TAKE_BACK', player: item.player, item: item.id });
       return {
         // One card can ask several things in turn: each starts afresh.
         key: d ? `${item.id}:${d.todo.length}:${d.plan.length}:${d.chose.length}:${d.ask?.kind}:${d.ask?.prompt}` : item.id,
@@ -113,8 +126,10 @@ export function AbilityPrompt() {
         spare: view.spare ?? 0,
         learn: item.step === 'learn',
         send: (picks) => dispatch({ type: 'CHOOSE', player: item.who, item: item.id, picks }),
+        from: aimFromItem(item),
+        ...(takeBack ? { undo } : {}),
         no: takeBack
-          ? { label: 'Take Back', run: () => dispatch({ type: 'TAKE_BACK', player: item.player, item: item.id }) }
+          ? { label: 'Take Back', run: undo }
           : view.may || !d
             ? { label: view.may ? 'Don’t' : 'Skip', run: () => dispatch({ type: 'CHOOSE', player: item.who, item: item.id }) }
             : null,
@@ -208,6 +223,33 @@ export function AbilityPrompt() {
   const usable = item.stage === 'answer' && !item.responding ? usableNow(state, item.who) : null;
   const ready = usable ? usable.cast.size + usable.ability.size : 0;
   const answer = (a: 'ok' | 'respond' | 'countered') => click(() => dispatch({ type: 'ANSWER_ABILITY', player: item.who, item: item.id, answer: a, ...(a === 'ok' && letAll ? { letAll: true } : {}) }));
+  const letThem = (
+    <label className="ability-let-all" title="Let everything the other player does this turn happen without asking you. You still choose your blockers">
+      <input type="checkbox" checked={letAll} onChange={(e) => setLetAll(e.target.checked)} />
+      Don’t ask again this turn
+    </label>
+  );
+  const able = ready > 0 && <i className="ability-ready"> Glowing cards can respond: drag one from your hand, or click one in play.</i>;
+  // Between combat's steps: Continue is beside the Nexus Lord, with everything else that moves the turn along.
+  if (inCombat && item.stage === 'answer' && !item.responding) {
+    return (
+      <>
+        <div className="ability-prompt is-theirs is-strip" role="status">
+          <div className="ability-bar">
+            <span className="ability-text">
+              {ended(view.text)}
+              {able}
+            </span>
+          </div>
+        </div>
+        <ActionSlot more={letThem}>
+          <button type="button" className="pass-action-btn pass-action-btn-active is-main" title="Go on with combat" onPointerOver={hoverSoundFor} onClick={answer('ok')}>
+            Continue
+          </button>
+        </ActionSlot>
+      </>
+    );
+  }
   return (
     <div className={`ability-prompt${item.stage === 'answer' ? ' is-theirs' : ''}${tall ? ' is-tall' : ''}`} role="region" aria-label={view.title}>
       <div className="ability-bar">
@@ -219,24 +261,19 @@ export function AbilityPrompt() {
           </span>
           <span className="ability-text">
             {item.responding ? 'Play your response by hand. It resolves first; then say what happened to this.' : ended((item.stage === 'choose' && view.ask) || view.text)}
-            {ready > 0 && <i className="ability-ready"> Glowing cards can respond: drag one from your hand, or click one in play.</i>}
+            {able}
             {!item.responding && !!view.targets.length && <b> Chosen: {view.targets.map((c) => (c.zone === 'nexusLord' ? name(c.owner) : c.name)).join(', ')}</b>}
           </span>
         </div>
         <div className="ability-buttons">
           {item.stage === 'answer' && !item.responding && (
             <>
-              <label className="ability-let-all" title="Let everything the other player does this turn happen without asking you. You still choose your blockers">
-                <input type="checkbox" checked={letAll} onChange={(e) => setLetAll(e.target.checked)} />
-                Don’t ask again this turn
-              </label>
-              {!inCombat && (
-                <button type="button" className="ability-btn is-quiet" title="Respond with something the game can’t do for you, then say what happened to this" onPointerOver={hoverSoundFor} onClick={answer('respond')}>
-                  By Hand
-                </button>
-              )}
+              {letThem}
+              <button type="button" className="ability-btn is-quiet" title="Respond with something the game can’t do for you, then say what happened to this" onPointerOver={hoverSoundFor} onClick={answer('respond')}>
+                By Hand
+              </button>
               <button type="button" className="ability-btn is-main" onPointerOver={hoverSoundFor} onClick={answer('ok')}>
-                {inCombat ? 'Continue' : 'OK'}
+                OK
               </button>
             </>
           )}
@@ -251,7 +288,7 @@ export function AbilityPrompt() {
             </>
           )}
           {item.stage === 'choose' && view.canTakeBack && (
-            <button type="button" className="ability-btn" onPointerOver={hoverSoundFor} onClick={click(() => dispatch({ type: 'TAKE_BACK', player: item.player, item: item.id }))}>
+            <button type="button" className="ability-btn is-undo" onPointerOver={hoverSoundFor} onClick={click(() => dispatch({ type: 'TAKE_BACK', player: item.player, item: item.id }))}>
               Take Back
             </button>
           )}
@@ -328,10 +365,19 @@ function Chooser({ asking }: { asking: Asking }) {
 
   // The cards on the board that can be chosen glow, and left clicks go to them.
   const onBoard = !!pick && !pick.list;
-  const live = useRef({ choices, add, back });
+  const picked = done.flat();
+  const { undo } = asking;
+  const live = useRef({ choices, add, back, picked, undo });
   useEffect(() => {
-    live.current = { choices, add, back };
+    live.current = { choices, add, back, picked, undo };
   });
+  const from = onBoard ? asking.from : undefined;
+  const { stack: fromStack, card: fromCard } = from ?? {};
+  useEffect(() => {
+    if (!fromStack && !fromCard) return;
+    useUIStore.getState().setAimFrom({ stack: fromStack, card: fromCard });
+    return () => useUIStore.getState().setAimFrom(null);
+  }, [fromStack, fromCard]);
   useEffect(() => {
     if (!onBoard) return;
     const marks: Record<string, CardMark> = {};
@@ -344,23 +390,27 @@ function Chooser({ asking }: { asking: Asking }) {
   }, [onBoard, choices, chosen, done]);
   useEffect(() => () => useUIStore.getState().setMarks(null), []);
   useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      const t = e.target instanceof Element ? e.target : null;
-      if (!onBoard || e.button !== 0 || !t || t.closest('.ability-prompt, .card-arrow-btn, .context-menu, .zone-overlay, .lord-menu')) return;
-      const id = t.closest('[data-card-id]')?.getAttribute('data-card-id');
-      if (!id) return;
+    const stop = onBoardClicks((e, id, aside) => {
+      const { choices, add, picked, undo } = live.current;
+      const choice = onBoard && id ? choices.find((c) => c.card.id === id) : undefined;
+      // Anywhere else on the board: they've changed their mind.
+      const off = !choice && aside && !!undo && !(id && picked.includes(id));
+      if (!off && !(onBoard && id)) return;
       e.stopPropagation();
       e.preventDefault();
-      const choice = live.current.choices.find((c) => c.card.id === id);
-      if (choice) live.current.add(choice);
-    };
+      if (choice) add(choice);
+      else if (off) {
+        playSfx(SFX.click);
+        useUIStore.getState().setHoveredCard(null);
+        undo();
+      }
+    });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && asking.key.startsWith('aim:')) live.current.back();
+      if (e.key === 'Escape') live.current.undo?.();
     };
-    window.addEventListener('click', onClick, true);
     window.addEventListener('keydown', onKey);
     return () => {
-      window.removeEventListener('click', onClick, true);
+      stop();
       window.removeEventListener('keydown', onKey);
     };
   }, [onBoard, asking.key]);

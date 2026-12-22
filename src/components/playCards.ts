@@ -6,12 +6,12 @@ import type { CardInstance, GameState, PlayerId } from '../engine/types';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 import { useMultiplayerStore } from '../net/multiplayerStore';
+import { playCue } from '../audio/cardCues';
 import { playSfx, SFX } from '../audio/sfx';
 import { parseCardTargetId, parseZoneDropId } from './dnd';
 
 // Playing cards with the rules engine (engine/rules): what a drop or a click
-// on a card means, and which cards can be used right now. Everything here is
-// off in the tutorial, which is played by hand.
+// on a card means, and which cards can be used right now.
 //
 // Nothing is ever locked: whatever the rules refuse can still be done by hand
 // from the note that says why, or from the right-click menu.
@@ -19,7 +19,7 @@ import { parseCardTargetId, parseZoneDropId } from './dnd';
 type Dispatch = (action: ActionInput) => void;
 
 /** Does whoever sits at this screen play this seat? (Both, when there's no one else.) */
-export const playsFor = (viewer: PlayerId, player: PlayerId): boolean => viewer === player || (useMultiplayerStore.getState().mySeat === null && useGameStore.getState().state?.mode !== 'goldfish');
+export const playsFor = (viewer: PlayerId, player: PlayerId): boolean => viewer === player || (useMultiplayerStore.getState().mySeat === null && !useUIStore.getState().soloSeat && useGameStore.getState().state?.mode !== 'goldfish');
 
 const IN_PLAY = new Set<string>(['field', 'leylineRow', 'nexusLord', 'chants']);
 
@@ -70,11 +70,13 @@ export const inList = (list: string, id: string): boolean => list.includes(`,${i
 /** Begin choosing attackers, with these already in. */
 export function startAttack(state: GameState, player: PlayerId, ...first: string[]) {
   if (!canDeclare(state, player)) return;
-  playSfx(SFX.attackSwing);
+  playSfx(SFX.attackReady);
   // Nothing attacks until it's picked: only a creature the player started
   // from (its Attack, or dragged at the enemy) is in from the start.
   const into = first;
   const now = into.find((id) => preyFor(state, state.cards[id]).length > 0);
+  // Picked as it begins: its own sound, once the Attack sound has struck.
+  if (into[0]) window.setTimeout(() => playCue(state.cards[into[0]].name), 450);
   useUIStore.getState().setCombatPlan({ kind: 'attack', picks: Object.fromEntries(into.map((id) => [id, null])), ...(now ? { now } : {}) });
 }
 

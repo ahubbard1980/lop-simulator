@@ -4,6 +4,9 @@ import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 import type { LinkState, OutboxStatus } from './roomActions';
 
+/** The room to come back to after signing in again part-way through a match, when that means leaving the page. */
+export const REJOIN_KEY = 'lop.rejoin';
+
 interface MultiplayerState {
   roomId: string | null;
   code: string | null;
@@ -28,8 +31,10 @@ interface MultiplayerState {
   outbox: OutboxStatus;
   /** Whether the opponent's client is connected right now; null = can't tell (side channel unavailable). */
   opponentOnline: boolean | null;
-  /** Opponent's engine protocol, when it differs from mine — they're on another version of the app. */
+  /** The opponent, or the game itself, is on another version of the app. */
   versionMismatch: boolean;
+  /** What's being done about that: reloading to get the update, or carrying the match over to it. */
+  updating: 'reload' | 'carry' | null;
   /** This client has caught up with the whole current game (false right after attaching or a restart). */
   synced: boolean;
   /** The boards disagreed: 'repairing' while rebuilding from the server, 'persistent' if they still disagree afterwards. */
@@ -60,6 +65,7 @@ const INITIAL: Data = {
   outbox: { queued: 0, failing: false, lastError: null },
   opponentOnline: null,
   versionMismatch: false,
+  updating: null,
   synced: false,
   desync: 'none',
   rejectedMove: null,
@@ -72,6 +78,7 @@ const INITIAL: Data = {
 // signed-in participant would be silently pulled right back into the same
 // room on every leave attempt — "won't let me exit the game".
 function clearRoomFromUrl() {
+  sessionStorage.removeItem(REJOIN_KEY);
   const url = new URL(window.location.href);
   if (!url.searchParams.has('room')) return;
   url.searchParams.delete('room');

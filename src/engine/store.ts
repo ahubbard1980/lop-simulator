@@ -5,6 +5,7 @@ import type { Action, ActionInput } from './actions';
 import { reduceLog } from './reducer';
 import { buildInitialState } from './initialState';
 import { startMatch } from './match';
+import { safely } from '../report';
 import type { Affinity } from '../data/affinities';
 import type { GameState } from './types';
 
@@ -25,6 +26,19 @@ let gate: DispatchGate | null = null;
 export function setDispatchGate(next: DispatchGate | null) {
   gate = next;
 }
+
+/**
+ * Did the board just get where it is by a move being made, for the effects that
+ * show one happen (combat, the stack)? Not by an undo, a new game, or a client
+ * catching up on what it missed.
+ */
+export function movedForward(st: StoreState, prev: StoreState): boolean {
+  if (st.netMode) return prev.netMode && st.baseState === prev.baseState && !st.jumped;
+  return st.pointer > prev.pointer;
+}
+
+/** Follows the game, for effects that only show or play something: one that fails is reported, and the game goes on. */
+export const watchGame = (where: string, f: (st: StoreState, prev: StoreState) => void): (() => void) => useGameStore.subscribe(safely(where, f));
 
 interface StoreState {
   baseState: GameState | null;
@@ -49,6 +63,8 @@ interface StoreState {
   /** My own actions, applied optimistically ahead of confirmation so drag/drop doesn't wait on a round trip. */
   pendingActions: Action[];
   remoteSink: ((action: Action) => void) | null;
+  /** Online: the board last changed by catching up, not by a move being made (movedForward). */
+  jumped: boolean;
   /** Online, and this client can't play on: the other player, or the game, is on another version. */
   netBlocked: boolean;
   setNetBlocked: (blocked: boolean) => void;
@@ -75,6 +91,9 @@ interface StoreState {
 function recompute(base: GameState, log: Action[], pointer: number): GameState {
   return reduceLog(base, log.slice(0, pointer));
 }
+
+/** More of the other player's moves than this at once is catching up, not play: it isn't shown happening. */
+const LIVE_ROWS = 10;
 
 /**
  * The server's log after taking in `incoming`: one row per action (a retried
@@ -105,6 +124,7 @@ const NET_RESET = {
   confirmedState: null as GameState | null,
   pendingActions: [] as Action[],
   remoteSink: null,
+  jumped: true, // a new board isn't a move
   netBlocked: false,
 };
 
@@ -140,8 +160,11 @@ export const useGameStore = create<StoreState>((set, get) => ({
       // clicks feel instant; the row's own INSERT event reconciles it into
       // confirmedLog via applyConfirmedRows once it round-trips.
       const next = reduceLog(state, [action]);
-      set({ pendingActions: [...pendingActions, action], state: next });
+      // One that did nothing here (a second press) isn't worth sending.
+      if (next === state) return;
+      // Sent first: showing it can go wrong, and it must reach the other player anyway.
       remoteSink(action);
+      set({ pendingActions: [...pendingActions, action], state: next, jumped: false });
       // A card's automatic "when this is summoned" effects — sent as their
       // own actions by this client only, so they happen once for both.
       etbFollowUps(state, next, action).forEach((a) => get().dispatch(a));
@@ -167,16 +190,23 @@ export const useGameStore = create<StoreState>((set, get) => ({
     // lands earlier in the order (late delivery, a catch-up filling a gap)
     // means replaying from the start so both clients end up identical.
     const appended = confirmedLog.every((r, i) => merged[i] === r);
+    const added = appended ? merged.slice(confirmedLog.length) : [];
     const nextConfirmed = appended
-      ? reduceLog(confirmedState, merged.slice(confirmedLog.length).map((r) => r.action))
+      ? reduceLog(confirmedState, added.map((r) => r.action))
       : reduceLog(baseState, merged.map((r) => r.action));
     const confirmedIds = new Set(merged.map((r) => r.action.id));
     const nextPending = pendingActions.filter((a) => !confirmedIds.has(a.id));
+    // Just my own moves coming back, in the order I made them: the board
+    // already shows them, so it stays exactly as it is, and nothing redraws.
+    const onlyMine = appended && added.every((r, i) => pendingActions[i]?.id === r.action.id);
+    const mine = new Set(pendingActions.map((a) => a.id));
+    const known = new Set(confirmedLog.map((r) => r.action.id));
     set({
+      jumped: merged.filter((r) => !known.has(r.action.id) && !mine.has(r.action.id)).length > LIVE_ROWS,
       confirmedLog: merged,
       confirmedState: nextConfirmed,
       pendingActions: nextPending,
-      state: reduceLog(nextConfirmed, nextPending),
+      state: onlyMine ? get().state : reduceLog(nextConfirmed, nextPending),
     });
   },
 
@@ -186,7 +216,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const confirmed = reduceLog(base, merged.map((r) => r.action));
     const confirmedIds = new Set(merged.map((r) => r.action.id));
     const pending = get().pendingActions.filter((a) => !confirmedIds.has(a.id));
-    set({ baseState: base, confirmedLog: merged, confirmedState: confirmed, pendingActions: pending, state: reduceLog(confirmed, pending) });
+    set({ baseState: base, confirmedLog: merged, confirmedState: confirmed, pendingActions: pending, state: reduceLog(confirmed, pending), jumped: true });
   },
 
   dropPending: (actionIds) => {
@@ -195,7 +225,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const drop = new Set(actionIds);
     const pending = pendingActions.filter((a) => !drop.has(a.id));
     if (pending.length === pendingActions.length) return;
-    set({ pendingActions: pending, state: reduceLog(confirmedState, pending) });
+    set({ pendingActions: pending, state: reduceLog(confirmedState, pending), jumped: true });
   },
 
   undo: () => {

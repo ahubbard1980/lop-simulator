@@ -9,7 +9,7 @@ import { prefersReducedMotion } from './landFlight';
 import { useNetCatchingUp } from './revealState';
 import { ASCEND_COLORS, ascendKind } from './ascendPalette';
 import { SFX, playSfx, preloadSfx } from '../audio/sfx';
-import { ASCEND_VOICES, ascendAmbienceFor, lordVoice } from '../audio/voices';
+import { ASCEND_VOICES, ascendAmbienceFor, lordVoice, speak } from '../audio/voices';
 
 // Turning a Nexus Lord over (Ascend, or back). The card lifts up out of its
 // slot (the slot is left empty underneath), turns over in 3D to its other
@@ -122,7 +122,7 @@ export function LordFlip({ card, onPhase }: { card: CardInstance; onPhase: (phas
     // Ascending (not turning back) has its sound, with or without the flight.
     if (card.isFlipped) {
       playSfx(SFX.lordAscend);
-      if (ascendVoice) playSfx(ascendVoice);
+      if (ascendVoice) speak(ascendVoice);
       if (ascendAmbience) playSfx(ascendAmbience);
     }
     if (prefersReducedMotion()) return;
@@ -234,7 +234,7 @@ export function LordFlip({ card, onPhase }: { card: CardInstance; onPhase: (phas
       // lands with a thud.
       window.setTimeout(() => {
         onPhase('landing');
-        if (run.to) playSfx(SFX.lordSlam);
+        if (run.to) playSfx(SFX.lordSlam, lordCardEl(card.id));
       }, T.impact),
       window.setTimeout(() => setCopyGone(true), T.settled),
       window.setTimeout(() => {

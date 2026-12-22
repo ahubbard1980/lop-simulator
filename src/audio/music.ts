@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { theDesk } from './mixer';
 import { GAME_VOLUME } from './volume';
 import { musicScale, useSoundSettings } from './settings';
 
 // Background music. Tracks live in public/audio/music/. One <audio> element
 // per track, kept for the life of the page, so remounting a screen picks the
-// track up where it is instead of stacking a second copy on top.
+// track up where it is instead of stacking a second copy on top. Each plays
+// into the mixing desk's music channel (mixer.ts), where big moments dip it.
 //
 // Browsers refuse to start sound before the player has interacted with the
 // page, so if the first play() is blocked we wait for the first click or key
@@ -117,20 +119,37 @@ function player(src: string): HTMLAudioElement {
     a = new Audio(src);
     a.loop = true;
     a.preload = 'auto';
-    a.volume = 0;
+    // Its level is set on the desk, not the element: a phone ignores an element's volume.
+    const { ctx, music } = theDesk();
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    // (Not possible on the silent desk mixer.ts falls back to: then it's just quiet.)
+    if ('createMediaElementSource' in ctx) ctx.createMediaElementSource(a).connect(gain).connect(music);
+    else (a as HTMLAudioElement).muted = true;
+    levels.set(a, { gain, now: 0 });
     players.set(src, a);
   }
   return a;
 }
 
+/** Each track's level, and the control that sets it. */
+const levels = new Map<HTMLAudioElement, { gain: GainNode; now: number }>();
+const levelOf = (a: HTMLAudioElement) => levels.get(a)?.now ?? 0;
+function setLevel(a: HTMLAudioElement, v: number) {
+  const l = levels.get(a);
+  if (!l) return;
+  l.now = Math.max(0, Math.min(1, v));
+  l.gain.gain.setTargetAtTime(l.now, l.gain.context.currentTime, 0.015);
+}
+
 function fadeTo(a: HTMLAudioElement, target: number, then?: () => void, ms = FADE_MS) {
   const prev = fades.get(a);
   if (prev) window.clearInterval(prev);
-  const start = a.volume;
+  const start = levelOf(a);
   const t0 = performance.now();
   const id = window.setInterval(() => {
     const k = Math.min(1, (performance.now() - t0) / ms);
-    a.volume = Math.max(0, Math.min(1, start + (target - start) * k));
+    setLevel(a, start + (target - start) * k);
     if (k >= 1) {
       window.clearInterval(id);
       fades.delete(a);
@@ -166,7 +185,8 @@ export function useMusic(src: string, volume = GAME_VOLUME, opts: MusicOptions =
     const a = player(src);
     let live = true;
     const held = () => !solo && holds > 0;
-    const gestures = ['pointerdown', 'keydown'] as const;
+    // A tap only counts once the finger lifts.
+    const gestures = ['pointerdown', 'pointerup', 'keydown'] as const;
     const target = () => volume * musicScale() * (ducksToo && ducks > 0 ? DUCK_LEVEL : 1);
     a.loop = loop;
     if (fromStart) a.currentTime = 0;
@@ -205,7 +225,7 @@ export function useMusic(src: string, volume = GAME_VOLUME, opts: MusicOptions =
       const prev = fades.get(a);
       if (prev) window.clearInterval(prev);
       fades.delete(a);
-      a.volume = Math.min(1, target());
+      setLevel(a, target());
     });
 
     return () => {

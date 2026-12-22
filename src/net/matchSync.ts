@@ -1,10 +1,10 @@
-import type { PlayerId } from '../engine/types';
-import { ENGINE_PROTOCOL } from '../engine/protocol';
+import type { OnlineRules, PlayerId } from '../engine/types';
+import { myRules } from '../engine/cardData';
 import { supabase } from './supabaseClient';
 
 // The match's side channel — a Realtime channel with no table behind it:
 //
-//  - Presence: each seated client announces itself (seat, engine protocol),
+//  - Presence: each seated client announces itself (seat, rules),
 //    so each side knows whether the opponent is connected right now and
 //    whether they're running the same rules.
 //  - Checkpoints: each client regularly broadcasts a fingerprint of its
@@ -20,9 +20,8 @@ import { supabase } from './supabaseClient';
 // connect at all, the match still plays — the opponent's status just shows
 // as unknown.
 
-export interface Checkpoint {
+export interface Checkpoint extends OnlineRules {
   seat: PlayerId;
-  protocol: number;
   epoch: number;
   /** Server id of the last confirmed action, 0 for none. */
   seq: number;
@@ -34,9 +33,10 @@ export interface Checkpoint {
 }
 
 export interface PresenceInfo {
-  opponentOnline: boolean;
-  /** The opponent's ENGINE_PROTOCOL, once they've announced it. */
-  opponentProtocol: number | null;
+  /** Null: this side's own connection is down, so there's no telling. */
+  opponentOnline: boolean | null;
+  /** The rules the opponent's copy of the app plays by, once they've announced them. */
+  opponentRules: OnlineRules | null;
 }
 
 export interface MatchSync {
@@ -51,7 +51,7 @@ const NUDGE_DEBOUNCE_MS = 1200;
 export function startMatchSync(opts: {
   roomId: string;
   seat: PlayerId;
-  getCheckpoint: () => Omit<Checkpoint, 'seat' | 'protocol'> | null;
+  getCheckpoint: () => Omit<Checkpoint, 'seat' | keyof OnlineRules> | null;
   onPresence: (info: PresenceInfo) => void;
   onCheckpoint: (cp: Checkpoint) => void;
   /** The opponent (re)appeared — a good moment for both sides to catch up. */
@@ -72,15 +72,15 @@ export function startMatchSync(opts: {
     if (!channel || !live) return;
     const cp = opts.getCheckpoint();
     if (!cp) return;
-    const payload: Checkpoint = { ...cp, seat: opts.seat, protocol: ENGINE_PROTOCOL };
+    const payload: Checkpoint = { ...cp, seat: opts.seat, ...myRules() };
     void channel.send({ type: 'broadcast', event: 'checkpoint', payload });
   };
 
   const readPresence = (ch: NonNullable<typeof channel>) => {
-    const state = ch.presenceState<{ seat: PlayerId; protocol: number }>();
+    const state = ch.presenceState<{ seat: PlayerId } & OnlineRules>();
     const theirs = state[other]?.[0];
     const online = Boolean(theirs);
-    opts.onPresence({ opponentOnline: online, opponentProtocol: theirs?.protocol ?? null });
+    opts.onPresence({ opponentOnline: online, opponentRules: theirs ? { protocol: theirs.protocol, cards: theirs.cards } : null });
     if (online && !wasOnline) {
       opts.onOpponentJoined();
       announce();
@@ -100,7 +100,7 @@ export function startMatchSync(opts: {
         if (status === 'SUBSCRIBED') {
           live = true;
           tries = 0;
-          void ch.track({ seat: opts.seat, protocol: ENGINE_PROTOCOL });
+          void ch.track({ seat: opts.seat, ...myRules() });
           announce();
           return;
         }
@@ -108,7 +108,7 @@ export function startMatchSync(opts: {
           live = false;
           channel = null;
           wasOnline = false;
-          opts.onPresence({ opponentOnline: false, opponentProtocol: null });
+          opts.onPresence({ opponentOnline: null, opponentRules: null });
           void db.removeChannel(ch);
           if (reconnectTimer || stopped) return;
           const delay = Math.min(1000 * 2 ** tries, 15_000);

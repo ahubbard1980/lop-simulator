@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useRef, useState } from 'react';
+import { ErrorBoundary } from './ErrorBoundary';
 import type { CSSProperties } from 'react';
 import type { CardInstance } from '../engine/types';
 import { AFFINITY_COLORS } from '../data/affinities';
@@ -106,9 +107,6 @@ interface CardViewProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'onCl
   flipped180?: boolean;
   /** Ignores flipped180/exhausted rotation — used by the preview pane, which should always render upright. */
   forceUpright?: boolean;
-  /** Shows the bottom-center targeting-arrow handle — omit for previews/overlays where dragging out an arrow doesn't make sense. */
-  arrowButton?: boolean;
-  onArrowPointerDown?: (e: React.PointerEvent) => void;
   /** Being chosen for an ability: how many times, or what it adds to the cost. */
   mark?: CardMark;
   /** Attacking or blocking (or being chosen to): tagged as such. */
@@ -150,10 +148,10 @@ function useRetryingSrc(url: string | undefined): { src: string | undefined; onE
 }
 
 /** Change the number with the picture: browsers keep the old one for a while otherwise (vercel.json). */
-export const CARD_BACK = '/cards/card-back.webp?v=5';
+export const CARD_BACK = '/cards/card-back.webp?v=6';
 
 export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardView(
-  { card, size = 'md', scale = 1, faceDown, style, className, onClick, onContextMenu, showCounters = true, dimmed, flipped180, forceUpright, arrowButton, onArrowPointerDown, mark, fight, ...rest },
+  { card, size = 'md', scale = 1, faceDown, style, className, onClick, onContextMenu, showCounters = true, dimmed, flipped180, forceUpright, mark, fight, ...rest },
   ref,
 ) {
   const base = SIZES[size];
@@ -231,7 +229,11 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
           {!isNexusLord && <img className="card-credit-overlay" src={art.src} alt="" aria-hidden="true" draggable={false} loading="lazy" onError={art.onError} />}
           {/* …and the set symbol on top of that, untouched. */}
           {!isNexusLord && <img className="card-symbol-overlay" src={art.src} alt="" aria-hidden="true" draggable={false} loading="lazy" onError={art.onError} />}
-          {livingArt && <LivingArt spec={livingArt} src={art.src} />}
+          {livingArt && (
+            <ErrorBoundary name="living art">
+              <LivingArt spec={livingArt} src={art.src} />
+            </ErrorBoundary>
+          )}
         </div>
       ) : (
         <div
@@ -282,28 +284,6 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
             <span key={k} className="card-counter-badge">{formatCounter(k, v)}</span>
           ))}
         </div>
-      )}
-      {arrowButton && (
-        // Grabbing this and dragging to another card/Nexus Lord draws a
-        // targeting/blocking arrow between them (see ArrowLayer.tsx) —
-        // stopPropagation keeps it from also being read as a normal card
-        // drag (dnd-kit's listeners sit on this same element, one level up
-        // in the DOM) or a plain card click (tap/untap, draw, etc.).
-        <button
-          type="button"
-          className="card-arrow-btn"
-          title="Drag to a card or Nexus Lord to point an arrow at it"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onArrowPointerDown?.(e);
-          }}
-          onClick={(e) => e.stopPropagation()}
-          onContextMenu={(e) => e.stopPropagation()}
-        >
-          <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 3 v14 M12 17 l-5 -5 M12 17 l5 -5" />
-          </svg>
-        </button>
       )}
     </div>
   );

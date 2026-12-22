@@ -22,6 +22,8 @@ import { canDeclare } from '../engine/rules/combat';
 import { startAttack } from './playCards';
 import { useShownHealth } from './shown';
 
+const { setActionSlot } = useUIStore.getState();
+
 interface NexusLordPanelProps {
   player: PlayerId;
   card: CardInstance | undefined;
@@ -46,7 +48,6 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
   // They've taken their Action, and can still declare combat before it goes over.
   const acted = useGameStore((s) => !!s.state?.acted) && hasAction;
   const canAttack = useGameStore((s) => !!s.state && player === viewer && canDeclare(s.state, player));
-  const choosingAttack = useUIStore((s) => s.combatPlan?.kind === 'attack');
   const fighting = useGameStore((s) => !!s.state?.combat);
   // Who passed without acting, if nothing has been done since: the other
   // player passing without acting too begins Concentrate.
@@ -123,7 +124,6 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
             size="lg"
             scale={s}
             dropTarget
-            arrowButton
             onClick={(e) => {
               e.preventDefault();
               // Its abilities (LordMenu.tsx). In the tutorial the Edict is done
@@ -159,6 +159,8 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
           <Counter label="Health" value={health ?? playerState.health} onIncrement={() => adjust('health', 1)} onDecrement={() => adjust('health', -1)} onSetExact={(v) => setExact('health', v)} />
           <Counter label="Focus" kind="focus" value={playerState.focus} onIncrement={() => adjust('focus', 1)} onDecrement={() => adjust('focus', -1)} onSetExact={(v) => setExact('focus', v)} />
         </div>
+        {/* Combat's own buttons, in place of the ones below while it needs them (ActionSlot.tsx). */}
+        {player === viewer && <div ref={setActionSlot} className="action-slot" />}
         {inLeylineStep ? (
           <button
             className={`pass-action-btn decline-leyline-btn${choosingLeyline && player === viewer ? ' pass-action-btn-active' : ''}${choosingLeyline ? '' : ' is-passed'}`}
@@ -184,14 +186,13 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
         {canAttack && (
           <button
             type="button"
-            className={`pass-action-btn attack-btn${choosingAttack ? ' is-pressed' : ''}`}
+            className="pass-action-btn attack-btn"
             title="Declare combat: choose which creatures attack"
             onPointerOver={hoverSoundFor}
             onClick={() => {
               playSfx(SFX.click);
               const { state } = useGameStore.getState();
-              if (choosingAttack) useUIStore.getState().setCombatPlan(null);
-              else if (state) startAttack(state, player);
+              if (state) startAttack(state, player);
             }}
           >
             <SwordsIcon />
@@ -252,7 +253,8 @@ export function NexusLordPanel({ player, card, viewer }: NexusLordPanelProps) {
                   : canAttack && !passedOut && !passEnds
                     ? 'Pass'
                     : hasAction && (passedOut || passEnds)
-                  ? 'Pass · Concentrate'
+                  ? // Half as wide beside Attack.
+                    canAttack ? 'Concentrate' : 'Pass · Concentrate'
                   : nothingLeft
                     ? 'No Actions · Pass'
                     : 'Pass Action'}

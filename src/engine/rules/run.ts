@@ -289,6 +289,12 @@ function cancel(draft: GameState, item: CardItem, why?: string) {
   if (d.kind === 'spell' && card?.zone === 'chants' && !d.copy) {
     card.zone = d.from ?? 'hand';
     card.owner = player;
+    if (d.fromIndex !== undefined) card.zoneIndex = d.fromIndex;
+  }
+  // Never used after all: it can still be, once this turn.
+  if (d.key) {
+    const use = tallyOf(draft, player);
+    use.once = use.once?.filter((k) => k !== d.key);
   }
   if (why) pushLog(draft, player, `${d.source?.name} can’t be used: ${why}`);
 }
@@ -1169,7 +1175,6 @@ export function takeBack(draft: GameState, item: CardItem): boolean {
       delete draft.acted;
     }
     if (d.edict) use.edicts = Math.max(0, (use.edicts ?? 0) - 1);
-    if (d.key) use.once = use.once?.filter((k) => k !== d.key);
     pushLog(draft, player, `${playerName(draft, player)} takes back ${d.source?.name}`);
   }
   return true;

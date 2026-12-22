@@ -2,10 +2,12 @@ import { useEffect, useRef } from 'react';
 import type { GameState, PlayerId } from '../engine/types';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import { useTutorialStore } from '../tutorial/tutorialStore';
+import type { Playing } from './mixer';
 import { type Sfx, playSfx, preloadSfx } from './sfx';
 
 // Nexus Lord voice lines. Clips live in public/audio/voice/. All but
-// Vekk's and Xalith's are made by scripts/makeLordVoices.mjs.
+// Vekk's, and Xalith's match-start and Ascend lines, are made by
+// scripts/makeLordVoices.mjs.
 
 /**
  * What each Nexus Lord says as a match begins: on game 1 only (not the
@@ -66,6 +68,34 @@ export const ASCEND_VOICES: Record<string, Sfx> = {
   Vekk: { src: '/audio/voice/vekk-ascend.mp3', start: 0.6, gain: 9, single: true },
 };
 
+const abilityLine = (id: string, gain: number): Sfx => ({ src: `/audio/voice/${id}.mp3`, gain, single: true });
+
+/**
+ * What each Nexus Lord says as it uses one of its own abilities, over the
+ * affinity's ability sound (ChantsZone.tsx LORD_SOUND): one of the three, at
+ * random but never the one it said last. 2.3-6.6s each, with any long
+ * silences in the recordings cut to ~0.45s. All set to one loudness, a
+ * little over the ability sound: speech loudness × gain ≈ 0.63. Vekk's are creature noises, a growl that
+ * breaks into a rattle, a long bellow and a roar, set louder still like his others.
+ */
+export const ABILITY_VOICES: Record<string, readonly Sfx[]> = {
+  Seris: [abilityLine('seris-ability-1', 5.2), abilityLine('seris-ability-2', 3.7), abilityLine('seris-ability-3', 7.1)],
+  Curasais: [abilityLine('curasais-ability-1', 3.4), abilityLine('curasais-ability-2', 2.7), abilityLine('curasais-ability-3', 3.3)],
+  Maerion: [abilityLine('maerion-ability-1', 4.7), abilityLine('maerion-ability-2', 3.6), abilityLine('maerion-ability-3', 4.1)],
+  Valthorian: [abilityLine('valthorian-ability-1', 4.6), abilityLine('valthorian-ability-2', 3.7), abilityLine('valthorian-ability-3', 4)],
+  Mirexa: [abilityLine('mirexa-ability-1', 4), abilityLine('mirexa-ability-2', 3.7), abilityLine('mirexa-ability-3', 4.1)],
+  Khaz: [abilityLine('khaz-ability-1', 5.3), abilityLine('khaz-ability-2', 4), abilityLine('khaz-ability-3', 5.2)],
+  Lorian: [abilityLine('lorian-ability-1', 5.5), abilityLine('lorian-ability-2', 8.4), abilityLine('lorian-ability-3', 11)],
+  Aelorian: [abilityLine('aelorian-ability-1', 3.3), abilityLine('aelorian-ability-2', 2.2), abilityLine('aelorian-ability-3', 3.7)],
+  Seralyth: [abilityLine('seralyth-ability-1', 2.4), abilityLine('seralyth-ability-2', 2.5), abilityLine('seralyth-ability-3', 2.9)],
+  Elowen: [abilityLine('elowen-ability-1', 2.5), abilityLine('elowen-ability-2', 2.25), abilityLine('elowen-ability-3', 2.3)],
+  Fraela: [abilityLine('fraela-ability-1', 3.9), abilityLine('fraela-ability-2', 4), abilityLine('fraela-ability-3', 4.1)],
+  Ragnar: [abilityLine('ragnar-ability-1', 2.8), abilityLine('ragnar-ability-2', 2.9), abilityLine('ragnar-ability-3', 3.8)],
+  Vekk: [abilityLine('vekk-ability-1', 3), abilityLine('vekk-ability-2', 2.1), abilityLine('vekk-ability-3', 1.4)],
+  Xalith: [abilityLine('xalith-ability-1', 3.3), abilityLine('xalith-ability-2', 4.1), abilityLine('xalith-ability-3', 3.4)],
+  Drazhul: [abilityLine('drazhul-ability-1', 6.4), abilityLine('drazhul-ability-2', 7.4), abilityLine('drazhul-ability-3', 7.8)],
+};
+
 /**
  * A sound under every Ascend of an affinity's Lords, alongside the
  * choir (and the Lord's own line, if it has one), keyed by affinity.
@@ -99,13 +129,72 @@ export function ascendAmbienceFor(affinity: string | undefined): Sfx | undefined
 /** After the mulligan window closes and the hand's cards have landed. */
 const AFTER_MULLIGAN_MS = 700;
 
-/** A Lord's line from `voices`, matched on the start of its name. */
-export function lordVoice(voices: Record<string, Sfx>, name: string | undefined): Sfx | undefined {
+/** A Lord's line (or lines) from `voices`, matched on the start of its name. */
+export function lordVoice<T>(voices: Record<string, T>, name: string | undefined): T | undefined {
   if (!name) return undefined;
   const key = Object.keys(voices).find((k) => name.startsWith(k));
   return key ? voices[key] : undefined;
 }
 const voiceFor = (name: string | undefined) => lordVoice(MATCH_START_VOICES, name);
+
+/** Whoever is speaking, or spoke last: the voice first, then any sounds that go with it. */
+let speaker: { clips: Playing[]; rank: number } | null = null;
+const speaking = () => !!speaker?.clips[0]?.playing;
+
+/** Plays a line: the music drops a little under it. */
+const say = (voice: Sfx) => playSfx({ ...voice, dip: 4 }, null, true);
+
+/** How long until whoever is speaking has finished, in ms (0: no one is). */
+export function quietIn(): number {
+  return speaker?.clips[0]?.left ?? 0;
+}
+
+/**
+ * Says a line. One Lord speaks at a time: a new line cuts off the last, except
+ * that an ability's doesn't talk over a match-start or Ascend line. Any of a
+ * Lord's lines cuts off a card's.
+ */
+export function speak(voice: Sfx, ability = false) {
+  const rank = ability ? 1 : 2;
+  if (speaker && speaking()) {
+    if (rank < speaker.rank) return;
+    speaker.clips.forEach((p) => p.stop(80));
+  }
+  speaker = { clips: say(voice), rank };
+}
+
+/**
+ * A card's cue (cardCues.ts): [voice, sounds], or a wordless card's one clip.
+ * While anyone is speaking, its voice is left out.
+ */
+export function speakCard(clips: readonly Sfx[]) {
+  if (clips.length < 2) return void playSfx(clips);
+  if (speaking()) return void playSfx(clips.slice(1));
+  const [line, ...sounds] = clips;
+  speaker = { clips: [...say(line), ...playSfx(sounds)], rank: 0 };
+}
+
+/** Which of its ability lines each Lord said last. */
+const lastLine = new Map<readonly Sfx[], number>();
+
+/**
+ * One of a Lord's ability lines, never the same twice running. Picked by the ability's own id rather than a
+ * roll, so both players of an online game hear the same one.
+ */
+export function speakAbility(name: string, id: string) {
+  const lines = lordVoice(ABILITY_VOICES, name);
+  if (!lines) return;
+  let h = 7;
+  for (const ch of id) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+  const last = lastLine.get(lines);
+  const fresh = lines.map((_, i) => i).filter((i) => i !== last);
+  const pick = fresh[(h >>> 4) % fresh.length];
+  lastLine.set(lines, pick);
+  speak(lines[pick], true);
+}
+
+/** Loads the ability lines of the Lords in play ahead of their first use. */
+export const preloadAbilityVoices = (name: string) => lordVoice(ABILITY_VOICES, name)?.forEach(preloadSfx);
 
 /**
  * Plays the viewer's Nexus Lord's match-start line when their opening-hand
@@ -132,7 +221,7 @@ export function useLordMatchVoice(state: GameState | null, viewer: PlayerId) {
     if (net.mySeat !== null && !net.synced) return;
     const voice = voiceFor(lordName);
     if (!voice) return;
-    const t = window.setTimeout(() => playSfx(voice), AFTER_MULLIGAN_MS);
+    const t = window.setTimeout(() => speak(voice), AFTER_MULLIGAN_MS);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mulligan]);

@@ -1,6 +1,6 @@
 import { customAlphabet } from 'nanoid';
 import type { Deck } from '../deck/types';
-import { ENGINE_PROTOCOL } from '../engine/protocol';
+import { myRules } from '../engine/cardData';
 import type { GameState } from '../engine/types';
 import { supabase } from './supabaseClient';
 
@@ -56,6 +56,12 @@ export async function joinRoom(
   guestDeck: Deck,
 ): Promise<{ roomId: string } | { full: true } | { notFound: true }> {
   const db = requireSupabase();
+  // Seated by the database itself (supabase/match-reliability.sql): a room is
+  // only for the two in it to read or change, and a guest isn't in it yet.
+  const seated = await db.rpc('join_room', { p_code: code, p_name: guestName, p_deck: guestDeck });
+  if (!seated.error) return seated.data as { roomId: string } | { full: true } | { notFound: true };
+  if (seated.error.code !== 'PGRST202') throw new Error(seated.error.message);
+  // That hasn't been set up yet: do it from here, as before.
   const { data: room, error: lookupError } = await db.from('rooms').select('id, p2_user_id').eq('code', code.toUpperCase()).maybeSingle();
   if (lookupError) throw new Error(lookupError.message);
   if (!room) return { notFound: true };
@@ -74,8 +80,8 @@ export async function joinRoom(
   return { roomId: room.id as string };
 }
 
-/** The board an online game starts from, marked with the version it began on. */
-const stamped = (state: GameState): GameState => ({ ...state, online: { protocol: ENGINE_PROTOCOL } });
+/** The board an online game starts from, marked with the rules it's played by. */
+const stamped = (state: GameState): GameState => ({ ...state, online: myRules() });
 
 export async function publishInitialState(roomId: string, state: GameState): Promise<void> {
   const db = requireSupabase();

@@ -13,6 +13,8 @@ npm install
 npm run dev
 ```
 
+`npm test` plays random online matches between two simulated players and checks that both boards agree after every one, along with how matches cope with broken moves, refreshes and leavers. Run it before pushing a change to `src/engine/` or `src/net/`.
+
 Opens the setup screen at `http://localhost:5173`. Choose Goldfish (solo, testing a deck against an empty opponent side) or Online (room-code match against another signed-in player). Sign-in and cloud deck sync need a Supabase project — see [`SUPABASE_SETUP.md`](./SUPABASE_SETUP.md); without it the app runs fine in guest mode (local-only decks, no Online mode).
 
 ## Tech stack

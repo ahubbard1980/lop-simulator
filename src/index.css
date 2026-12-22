@@ -975,17 +975,6 @@ button {
     box-shadow: 0 0 0 3px #ffe9a8, 0 0 14px 5px rgba(255, 214, 110, 0.7);
   }
 }
-/* Click-to-place arrow mode: whichever card is currently under the cursor
-   while an arrow is "following" it (see DraggableCard's isArrowFollowTarget)
-   — a pulse rather than a static ring so it reads as a live preview of
-   where the next click will land, not a persisted selection. */
-.card-view.arrow-follow-target {
-  animation: arrow-follow-pulse 1s ease-in-out infinite;
-}
-@keyframes arrow-follow-pulse {
-  0%, 100% { box-shadow: 0 0 0 3px var(--gold-bright), 0 0 10px 2px rgba(232, 201, 119, 0.5); }
-  50% { box-shadow: 0 0 0 3px var(--gold-bright), 0 0 18px 6px rgba(232, 201, 119, 0.85); }
-}
 /* Rubber-band selection box, drawn while click-dragging across empty board
    space (see Board.tsx). Fixed-positioned in viewport coordinates to match
    the pointer events driving it, and never intercepts input itself. */
@@ -996,39 +985,6 @@ button {
   background: rgba(232, 201, 119, 0.12);
   border: 1px solid var(--gold-bright);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
-}
-
-/* Targeting/blocking-arrow handle — sits half-overlapping the card's own
-   bottom edge (like a grab handle) rather than inside its border, so it
-   never covers art/text. Faint until hovered so it doesn't visually compete
-   with the card itself at a glance. */
-.card-arrow-btn {
-  position: absolute;
-  bottom: -10px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border-radius: 50%;
-  background: linear-gradient(165deg, var(--sidebar-bg-2), var(--sidebar-bg));
-  border: 1.5px solid var(--gold-bright);
-  color: var(--gold-bright);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: grab;
-  z-index: 7;
-  opacity: 0.5;
-  transition: opacity 0.15s ease, transform 0.15s ease;
-  touch-action: none;
-}
-.card-arrow-btn:hover {
-  opacity: 1;
-  transform: translateX(-50%) scale(1.15);
-}
-.card-arrow-btn:active {
-  cursor: grabbing;
 }
 
 /* Full-viewport overlay for targeting/blocking arrows (see ArrowLayer.tsx)
@@ -1136,9 +1092,14 @@ button {
 .arrow-line-group:hover .arrow-glow {
   stroke: rgba(255, 236, 180, 0.35);
 }
-/* Still being drawn: a little lighter, the motes running faster. */
-.arrow-draft {
-  opacity: 0.85;
+/* Being aimed: it draws in rather than popping up. */
+.arrow-layer.is-aim {
+  animation: arrow-aim-in 0.16s ease-out;
+}
+@keyframes arrow-aim-in {
+  from {
+    opacity: 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .arrow-flow,
@@ -1673,6 +1634,34 @@ button {
     calc(2px * var(--bs, 1)) calc(3px * var(--bs, 1)) 0 1px rgba(201, 169, 78, 0.22),
     calc(4px * var(--bs, 1)) calc(6px * var(--bs, 1)) 0 #17181c,
     calc(4px * var(--bs, 1)) calc(6px * var(--bs, 1)) 0 1px rgba(201, 169, 78, 0.14);
+}
+/* A card on its way to the Dustrealm or Banished (usePileFlights.tsx). */
+.pile-flight {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 5000;
+  pointer-events: none;
+  will-change: transform;
+}
+/* Waiting its turn where it was: over the board's cards, under the stack and its prompts. */
+.pile-flight.is-waiting {
+  z-index: 4;
+}
+.pile-flight-turn {
+  position: relative;
+  transform-style: preserve-3d;
+}
+.pile-flight-turn > * {
+  backface-visibility: hidden;
+}
+.pile-flight-back {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 5px;
+  transform: rotateY(180deg);
 }
 /* pileFx.ts: what a card does as it lands in the Dustrealm (crumbling to
    dust) or Banished (a rift spinning shut over it). Each effect is a
@@ -3657,6 +3646,146 @@ button {
 }
 
 /* ---------- Chat / Log (ChatLog.tsx) ---------- */
+/* The turn track (TurnTrack.tsx), above the chat log: the phases, this
+   phase's steps, and who the game is waiting on. */
+.turn-track {
+  --seat-p1: #e6c271;
+  --seat-p2: #8fbaf0;
+  flex: 0 0 auto;
+  border: 1px solid var(--sidebar-border);
+  border-radius: 12px;
+  padding: 9px 10px 10px;
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(209, 163, 82, 0.08), transparent 60%),
+    linear-gradient(180deg, #222328, #1c1d21);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 14px rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.turn-track-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.turn-track-title {
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  color: #e6c271;
+}
+.turn-track-init {
+  font-size: 11px;
+  color: #9a9aa3;
+}
+.turn-track-phases,
+.turn-track-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 4px;
+}
+.turn-track-phase {
+  flex: 1 1 auto;
+  text-align: center;
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  padding: 5px 4px;
+  border-radius: 6px;
+  color: #7d7d86;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  cursor: help;
+  transition: color 0.25s, background 0.25s, border-color 0.25s, box-shadow 0.25s;
+}
+.turn-track-phase.is-past {
+  color: #5d5d66;
+}
+.turn-track-phase.is-now {
+  color: #1c1d21;
+  background: linear-gradient(180deg, #f0d28a, #c99a45);
+  border-color: #f3dc9f;
+  box-shadow: 0 0 10px rgba(230, 194, 113, 0.35);
+}
+.turn-track-steps {
+  flex-wrap: wrap;
+}
+.turn-track-step {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #7d7d86;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  transition: color 0.25s, background 0.25s, border-color 0.25s;
+}
+.turn-track-step.is-done {
+  color: #b59a62;
+  border-color: rgba(230, 194, 113, 0.25);
+}
+.turn-track-step.is-done::before {
+  content: '✓ ';
+}
+.turn-track-step.is-now {
+  color: #f3dc9f;
+  background: rgba(230, 194, 113, 0.16);
+  border-color: rgba(230, 194, 113, 0.6);
+}
+.turn-track-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  font-size: 12.5px;
+  color: #d8d8de;
+}
+.turn-track-who {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+.turn-track-who.seat-p1 {
+  color: var(--seat-p1);
+  background: rgba(230, 194, 113, 0.1);
+}
+.turn-track-who.seat-p2 {
+  color: var(--seat-p2);
+  background: rgba(143, 186, 240, 0.1);
+}
+.turn-track-who.seat-both {
+  color: #d8d8de;
+  background: rgba(255, 255, 255, 0.06);
+}
+.turn-track-rule {
+  margin: 0;
+  padding-top: 7px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 12px;
+  line-height: 1.4;
+  color: #a9a9b2;
+}
+.turn-track-line.is-response .turn-track-who {
+  animation: turn-track-pulse 1.2s ease-in-out infinite;
+}
+@keyframes turn-track-pulse {
+  50% {
+    box-shadow: 0 0 0 4px rgba(230, 194, 113, 0.18);
+    opacity: 0.75;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-track-line.is-response .turn-track-who {
+    animation: none;
+  }
+}
+
 .chat-log {
   --seat-p1: #e6c271;
   --seat-p2: #8fbaf0;
@@ -4055,6 +4184,21 @@ button {
 .net-banner .net-dot {
   width: calc(8px * var(--bs, 1));
   height: calc(8px * var(--bs, 1));
+}
+.net-banner-button {
+  flex: none;
+  margin: calc(-2px * var(--bs, 1)) calc(-8px * var(--bs, 1)) calc(-2px * var(--bs, 1)) calc(4px * var(--bs, 1));
+  padding: calc(5px * var(--bs, 1)) calc(14px * var(--bs, 1));
+  font: inherit;
+  color: #1c140c;
+  background: linear-gradient(180deg, #f5dc9a, #d6a84c);
+  border: 1px solid #f8e7b8;
+  border-radius: 999px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.net-banner-button:hover {
+  filter: brightness(1.1);
 }
 @keyframes net-banner-in {
   from { opacity: 0; transform: translate(-50%, -8px); }
@@ -9908,26 +10052,20 @@ button {
 .turn-trigger:active:not(:disabled) {
   transform: scale(0.97);
 }
-/* Clicked off: it flares and dissolves. */
+/* Clicked off: it flares, then resolves where it is, or goes on the stack (ChantsZone.tsx). */
 .turn-trigger.is-resolving {
   pointer-events: none;
-  animation: turn-trigger-resolve 0.38s ease-in forwards;
+  animation: turn-trigger-resolve 0.2s ease-out forwards;
 }
 @keyframes turn-trigger-resolve {
   0% {
-    transform: scale(1);
     filter: brightness(1);
-    opacity: 1;
   }
-  35% {
-    transform: scale(1.08);
-    filter: brightness(2.2);
-    opacity: 1;
+  60% {
+    filter: brightness(1.9);
   }
   100% {
-    transform: scale(1.18);
-    filter: brightness(2.5);
-    opacity: 0;
+    filter: brightness(1.25);
   }
 }
 /* Watching the other player resolve theirs (online). */
@@ -10507,11 +10645,6 @@ button {
   border-color: #ff9177;
   box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.6), 0 0 26px rgba(255, 110, 80, 0.42), 0 10px 26px rgba(0, 0, 0, 0.8);
 }
-.ability-btn.is-attack {
-  color: #2a0d05;
-  background: linear-gradient(180deg, #ffb59c, #d9572f);
-  border-color: #ffd3c4;
-}
 .ability-btn.is-quiet {
   color: #c9b9a6;
   background: none;
@@ -10567,6 +10700,15 @@ button {
 .ability-prompt.is-tall .ability-btn:not(.is-main) {
   order: 2;
   align-self: flex-start;
+}
+
+/* Only words: its buttons are beside the Nexus Lord. The cards under it can still be clicked. */
+.ability-prompt.is-strip {
+  pointer-events: none;
+}
+.ability-prompt.is-strip .ability-bar {
+  min-height: 0;
+  padding: calc(6px * var(--bs, 1)) calc(18px * var(--bs, 1));
 }
 
 /* The card asking, beside its words. */
@@ -10694,10 +10836,14 @@ button {
 .action-row .attack-btn + .pass-action-btn .btn-icon {
   display: none;
 }
+/* Each as wide as its label needs. */
 .action-row .attack-btn:first-child,
 .action-row .attack-btn + .pass-action-btn {
-  padding-inline: 8px;
-  letter-spacing: 0.05em;
+  flex: 1 1 auto;
+  padding-inline: 4px;
+  gap: 4px;
+  font-size: calc(12.5px * var(--bs, 1));
+  letter-spacing: 0.02em;
 }
 .pass-action-btn.attack-btn {
   color: #2a0d05;
@@ -10710,8 +10856,43 @@ button {
   color: #1d0803;
   border-color: #ffe6dc;
 }
-.pass-action-btn.attack-btn.is-pressed {
-  filter: brightness(1.25);
+/* Choosing attackers: two of a size, in two lines where the words need them. */
+.action-slot .action-row .attack-btn {
+  flex: 1 1 0;
+  min-height: 38px;
+  padding: 4px;
+  font-size: 11.5px;
+  line-height: 1.12;
+  letter-spacing: 0.03em;
+  white-space: normal;
+  text-align: center;
+}
+/* Combat's buttons stand in for the usual ones, in the same two rows (ActionSlot.tsx). */
+.action-slot {
+  display: contents;
+}
+.action-slot:not(:empty) ~ .action-row,
+.action-slot:not(:empty) ~ .pass-action-btn,
+.action-slot:has(.is-second) ~ .new-turn-btn {
+  display: none;
+}
+.action-row .pass-action-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.action-row.is-second {
+  align-items: center;
+  justify-content: center;
+}
+.action-row.is-second .pass-action-btn {
+  margin: 8px 0 6px;
+  padding: 11px 6px;
+  color: #e6dcc4;
+}
+.action-row.is-second .ability-let-all {
+  max-width: none;
+  min-height: 40px;
+  margin: 8px 0 6px;
 }
 
 .arrow-fight .arrow-glow {
@@ -10733,22 +10914,6 @@ button {
   stroke: rgba(255, 170, 145, 0.85);
   filter: none;
 }
-.arrow-fight.is-block .arrow-glow {
-  stroke: rgba(90, 160, 255, 0.28);
-}
-.arrow-fight.is-block .arrow-body {
-  filter: drop-shadow(0 0 2px rgba(90, 160, 255, 0.7));
-}
-.arrow-fight.is-block .arrow-head {
-  fill: #8cc4ff;
-  stroke: #e6f3ff;
-  filter: drop-shadow(0 0 4px rgba(90, 160, 255, 0.85));
-}
-.arrow-fight.is-block .arrow-reticle-ring,
-.arrow-fight.is-block .arrow-reticle-pulse {
-  stroke: rgba(160, 208, 255, 0.85);
-}
-
 /* The copies of cards that fight, and the damage they do. */
 .combat-ghosts {
   position: fixed;
@@ -11385,7 +11550,7 @@ button {
   white-space: nowrap;
   font-family: 'Cinzel', serif;
   font-weight: 800;
-  font-size: calc(9.5px * var(--bs, 1));
+  font-size: calc(10.5px * var(--bs, 1));
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: #fff6e0;
@@ -11436,6 +11601,20 @@ button {
 .stack-line-row > .stack-slot:not(:last-child) .stack-slot-ribbon {
   padding: calc(3px * var(--bs, 1)) calc(5px * var(--bs, 1));
 }
+/* Choosing a target: its words (the prompt has them too) are put away, and a
+   click goes through to a card beneath, unless what's on the stack is the target. */
+.stack-line.is-aiming .stack-line-plate {
+  visibility: hidden;
+}
+/* Lying over some of the choices, it's seen through. */
+.stack-line.is-over-choices .stack-slot:not(:has(.is-mark-legal)) {
+  opacity: 0.4;
+}
+.stack-line.is-aiming .stack-line-row,
+.stack-line.is-aiming .stack-slot:not(:has(.is-mark-legal)),
+.stack-line.is-aiming .stack-slot:not(:has(.is-mark-legal)) * {
+  pointer-events: none;
+}
 /* Prompts step to the stack's right while it's there. */
 .stack-line ~ .ability-prompt {
   left: calc(var(--stack-right, 0px) + 18px * var(--bs, 1));
@@ -11447,4 +11626,42 @@ button {
   .stack-slot.is-next .stack-slot-sweep::before {
     animation: none;
   }
+}
+
+/* ---------- The page failed (ErrorBoundary.tsx) ---------- */
+.page-failed {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+  color: #f3e6cc;
+  background: radial-gradient(circle at 50% 40%, #241a2e, #0c0a10 70%);
+}
+.page-failed h1 {
+  margin: 0;
+  font-family: 'Cinzel', serif;
+  font-size: 30px;
+}
+.page-failed p {
+  margin: 0;
+  max-width: 440px;
+  line-height: 1.5;
+}
+.page-failed-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 10px;
+}
+.page-failed-leave {
+  padding: 8px 18px;
+  color: inherit;
+  background: none;
+  border: 1px solid rgba(243, 230, 204, 0.35);
+  border-radius: 6px;
+  cursor: pointer;
 }

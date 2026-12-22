@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useGameStore } from '../engine/store';
+import { watchGame } from '../engine/store';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import { prefersReducedMotion } from './landFlight';
 
@@ -75,7 +75,7 @@ function flyFocus(from: DOMRect, to: DOMRect, color: string) {
 export function ConcentrateOrbs() {
   useEffect(
     () =>
-      useGameStore.subscribe((s, prev) => {
+      watchGame('concentrate', (s, prev) => {
         const now = s.state?.concentrate?.tapped;
         const before = prev.state?.concentrate?.tapped ?? [];
         if (!now || now === before) return;

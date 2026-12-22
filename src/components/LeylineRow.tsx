@@ -131,7 +131,6 @@ export function LeylineRow({ player, cards, viewer, isOpponent, pendingPaymentLe
                   // 1" mana sources, never a legal target for anything — only
                   // non-basic ones (which print a real ability) can sensibly
                   // be pointed at.
-                  arrowButton={!!card.rarity}
                 />
               ))}
             </div>

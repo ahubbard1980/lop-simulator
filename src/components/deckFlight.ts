@@ -68,10 +68,10 @@ export function flyToDeck(from: HTMLImageElement | HTMLElement, half: 'top' | 'b
       ],
       { duration: TUCK_MS, delay: FLY_MS, easing: 'cubic-bezier(0.45, 0, 0.35, 1)', fill: 'forwards' },
     );
-    window.setTimeout(() => playSfx(SFX.cardHover), FLY_MS);
+    window.setTimeout(() => playSfx(SFX.cardHover, pile), FLY_MS);
   } else {
     window.setTimeout(() => {
-      playSfx(SFX.cardLand);
+      playSfx(SFX.cardLand, pile);
       pile.animate([{ scale: '0.97' }, { scale: '1.012' }, { scale: '1' }], { duration: 300, easing: 'ease-out' });
     }, FLY_MS);
   }

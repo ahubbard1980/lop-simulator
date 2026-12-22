@@ -23,7 +23,7 @@ export function useCardHoverSound(cardSelector: string) {
       const now = performance.now();
       if (card && e.pointerType === 'mouse' && e.buttons === 0 && now - lastSound >= CARD_HOVER_GAP_MS) {
         lastSound = now;
-        playSfx(SFX.cardHover);
+        playSfx(SFX.cardHover, e.clientX);
       }
     };
     window.addEventListener('pointermove', onMove);

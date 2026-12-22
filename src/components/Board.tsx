@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ErrorBoundary } from './ErrorBoundary';
 import { DndContext, DragOverlay, PointerSensor, getClientRect, useSensor, useSensors } from '@dnd-kit/core';
 import type { MeasuringConfiguration, DragEndEvent, DragStartEvent, Modifier } from '@dnd-kit/core';
 import { useGameStore } from '../engine/store';
@@ -256,7 +257,7 @@ export function Board() {
         const now = performance.now();
         if (id && e.pointerType === 'mouse' && e.buttons === 0 && now - lastSound >= CARD_HOVER_GAP_MS) {
           lastSound = now;
-          playSfx(SFX.cardHover);
+          playSfx(SFX.cardHover, e.clientX);
         }
       }
     };
@@ -341,111 +342,6 @@ export function Board() {
       window.removeEventListener('pointerup', onPointerUp);
     };
   }, []);
-
-  // Targeting/blocking arrows: the drag itself starts from a card's own
-  // arrow-button handle (see CardView/DraggableCard), which calls
-  // startArrowDraft — from there on it's tracked globally here, same as the
-  // marquee box above, since the pointer can travel anywhere on the board
-  // before landing on (or missing) a target card.
-  //
-  // Two ways to place one, both handled by this same pointerup:
-  //  1. Click-and-drag: hold the handle down, move, release over a target.
-  //  2. Click-to-place: click the handle and let go without moving — instead
-  //     of resolving anything, the arrow switches to "following" the cursor
-  //     with the button up. The *next* click anywhere then resolves it: a
-  //     different card places the arrow there, the source card again cancels
-  //     it, and a miss (empty space) leaves it following so an accidental
-  //     click elsewhere can't lose the in-progress arrow. Escape also cancels.
-  useEffect(() => {
-    // A click that lands on a card to *resolve* the arrow (place it, cancel
-    // it, or toggle an existing one off) is, physically, still a real
-    // mousedown+mouseup on that card's element — the browser fires its own
-    // native "click" event for it right after pointerup, same as any other
-    // click, which would otherwise also trigger that card's own onClick
-    // (tap/untap on Field/Leyline cards). Since a card is either being
-    // clicked to interact with the arrow or clicked to tap it, never both,
-    // this flag marks "the click that's about to happen was already fully
-    // handled here" so the capture-phase listener below can swallow it
-    // before it ever reaches the card's own click handler.
-    let suppressNextClick = false;
-    const onPointerMove = (e: PointerEvent) => {
-      if (!useUIStore.getState().arrowDraft) return;
-      useUIStore.getState().updateArrowDraft(e.clientX, e.clientY);
-    };
-    const onPointerUp = (e: PointerEvent) => {
-      const draft = useUIStore.getState().arrowDraft;
-      if (!draft) return;
-      const el = document.elementFromPoint(e.clientX, e.clientY);
-      const cardEl = el instanceof Element ? el.closest('[data-card-id]') : null;
-      const toCardId = cardEl?.getAttribute('data-card-id');
-
-      if (draft.following) {
-        // Second click of the click-to-place flow: a miss keeps following,
-        // only a valid different card (place) or the source card again
-        // (cancel) ends it.
-        if (!toCardId) return;
-        suppressNextClick = true;
-        useUIStore.getState().cancelArrowDraft();
-        if (toCardId !== draft.fromCardId) {
-          dispatch({ type: 'CREATE_ARROW', player: activeViewer, fromCardId: draft.fromCardId, toCardId });
-        }
-        return;
-      }
-
-      if (toCardId && toCardId !== draft.fromCardId) {
-        // Dragged straight onto a different card — place immediately. (Real
-        // press-and-drag gestures like this land pointerdown/pointerup on
-        // two different elements, which browsers never synthesize a click
-        // for, so there's nothing to suppress here.)
-        useUIStore.getState().cancelArrowDraft();
-        dispatch({ type: 'CREATE_ARROW', player: activeViewer, fromCardId: draft.fromCardId, toCardId });
-        return;
-      }
-
-      if (toCardId) suppressNextClick = true;
-      // Released back on the source card (or missed) without ever dragging
-      // elsewhere — a plain click on the handle. If it already has an
-      // arrow, toggle it off (so the handle always works even when the line
-      // itself isn't currently rendered — see the buried-in-a-pile case
-      // cardMenu.ts's "Remove arrow" handles the same way). Otherwise, enter
-      // click-to-place mode instead of doing nothing.
-      const arrows = useGameStore.getState().state?.arrows ?? {};
-      const relatedArrowIds = Object.values(arrows)
-        .filter((a) => a.fromCardId === draft.fromCardId || a.toCardId === draft.fromCardId)
-        .map((a) => a.id);
-      if (relatedArrowIds.length > 0) {
-        useUIStore.getState().cancelArrowDraft();
-        relatedArrowIds.forEach((arrowId) => dispatch({ type: 'REMOVE_ARROW', player: activeViewer, arrowId }));
-        return;
-      }
-      useUIStore.getState().setArrowFollowing(true);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && useUIStore.getState().arrowDraft?.following) {
-        useUIStore.getState().cancelArrowDraft();
-      }
-    };
-    // Capture phase so this runs before the click ever reaches a card's own
-    // onClick (React's delegated listeners fire on the bubble phase) —
-    // stopping it here is what actually keeps a card from tapping/untapping
-    // itself as a side effect of being clicked to resolve an arrow.
-    const onClickCapture = (e: MouseEvent) => {
-      if (!suppressNextClick) return;
-      suppressNextClick = false;
-      e.stopPropagation();
-      e.preventDefault();
-    };
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('click', onClickCapture, true);
-    return () => {
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('click', onClickCapture, true);
-    };
-  }, [dispatch, activeViewer]);
 
   // dnd-kit tears down and re-attaches its sensor whenever the onDragEnd
   // reference changes, which breaks an in-progress drag if the callback is
@@ -551,7 +447,7 @@ export function Board() {
       <div className={`board-root${activeDrag ? ' dragging-active' : ''}${concentrating ? ' is-concentrating' : ''}${state?.leylineStep ? ' is-leyline-step' : ''}`} style={boardLayoutCssVars(layout) as React.CSSProperties}>
         <div ref={surfaceRef} className="board-play-surface" onContextMenu={onBoardContextMenu}>
           <div className="board-half board-half-top">
-            <AscendedField player={topPlayer} half="top" />
+            <ErrorBoundary name="ascended field"><AscendedField player={topPlayer} half="top" /></ErrorBoundary>
             <PlayerArea player={topPlayer} isOpponent pendingPaymentLeylineIds={pendingPaymentLeylineIds} />
           </div>
           <div className="board-divider">
@@ -564,15 +460,15 @@ export function Board() {
             <CombatBar />
           </div>
           <div className="board-half board-half-bottom">
-            <AscendedField player={bottomPlayer} half="bottom" />
+            <ErrorBoundary name="ascended field"><AscendedField player={bottomPlayer} half="bottom" /></ErrorBoundary>
             <PlayerArea player={bottomPlayer} isOpponent={false} pendingPaymentLeylineIds={pendingPaymentLeylineIds} />
           </div>
-          <TurnFx />
-          <ConcentrateOrbs />
-          <ConcentrateAmbience />
-          <DiceFx />
-          <CombatFx />
-          <LastBreath />
+          <ErrorBoundary name="turn effects"><TurnFx /></ErrorBoundary>
+          <ErrorBoundary name="concentrate orbs"><ConcentrateOrbs /></ErrorBoundary>
+          <ErrorBoundary name="concentrate ambience"><ConcentrateAmbience /></ErrorBoundary>
+          <ErrorBoundary name="dice"><DiceFx /></ErrorBoundary>
+          <ErrorBoundary name="combat"><CombatFx /></ErrorBoundary>
+          <ErrorBoundary name="last breath"><LastBreath /></ErrorBoundary>
           <Notice />
           <MulliganWindow />
           <MulliganStatus />
@@ -607,7 +503,7 @@ export function Board() {
           style={{ left: marqueeBox.x, top: marqueeBox.y, width: marqueeBox.w, height: marqueeBox.h }}
         />
       )}
-      <ArrowLayer />
+      <ErrorBoundary name="arrows"><ArrowLayer /></ErrorBoundary>
       {expandedZone && (
         <ZoneOverlay
           player={expandedZone.player}
@@ -622,7 +518,7 @@ export function Board() {
       <ContextMenu />
       <PeekOverlay />
       <TokenPickerOverlay />
-      <PreviewPane />
+      <ErrorBoundary name="preview"><PreviewPane /></ErrorBoundary>
       <SettingsModal />
     </DndContext>
   );

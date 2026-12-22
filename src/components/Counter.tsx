@@ -32,6 +32,7 @@ export function Counter({ label, value, kind = 'health', onIncrement, onDecremen
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(String(value));
 
+  const rowRef = useRef<HTMLDivElement>(null);
   const prevRef = useRef(value);
   const comboRef = useRef<{ total: number; at: number } | null>(null);
   const [fx, setFx] = useState<{ id: number; from: number; dir: 'up' | 'down'; total: number } | null>(null);
@@ -56,7 +57,7 @@ export function Counter({ label, value, kind = 'health', onIncrement, onDecremen
     // A sound with every change (not while catching up on the log): Focus
     // swells up or down, Health ticks.
     const net = useMultiplayerStore.getState();
-    if (net.mySeat === null || net.synced) playSfx(kind === 'focus' ? (delta > 0 ? SFX.focusGain : SFX.focusLoss) : SFX.focusTick);
+    if (net.mySeat === null || net.synced) playSfx(kind === 'focus' ? (delta > 0 ? SFX.focusGain : SFX.focusLoss) : SFX.focusTick, rowRef.current);
     fxSeq += 1;
     setFx({ id: fxSeq, from: prev, dir: delta > 0 ? 'up' : 'down', total });
     // (kind never changes for a counter; a re-run with the same value is a no-op.)
@@ -95,7 +96,7 @@ export function Counter({ label, value, kind = 'health', onIncrement, onDecremen
 
   const fxClass = fx ? ` counter-fx-${fx.dir}` : '';
   return (
-    <div className={`counter-row counter-${kind}`}>
+    <div ref={rowRef} className={`counter-row counter-${kind}`}>
       <span className="counter-label">{label}</span>
       <span
         className={`counter-value${fxClass}`}

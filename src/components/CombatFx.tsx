@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
-import { useGameStore } from '../engine/store';
+import { movedForward, watchGame } from '../engine/store';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import type { Blow, GameState, PlayerId, Resolved } from '../engine/types';
 import { freshBlows } from '../engine/rules/steps';
+import { safely } from '../report';
 import { useUIStore } from '../engine/uiStore';
 import { playSfx, preloadSfx, SFX, type Sfx } from '../audio/sfx';
-import { holdFx, holdPileArrivals, prefersReducedMotion } from './landFlight';
+import { holdFx, holdPileArrivals, prefersReducedMotion, startPileFlight } from './landFlight';
 import { boardEl, centreOf, embers, impact, pulse, stageDelay, stageUntil } from './stackFx';
 import { showResolved } from './ChantsZone';
 import { numbersOf, statTones, useShown, type Numbers } from './shown';
@@ -81,14 +82,14 @@ interface Pose {
 }
 
 /**
- * The sound of one blow landing: the two hits take turns, carrying on from
+ * The sound of one blow landing: the three hits take turns, carrying on from
  * one fight to the next, each at a slightly different pitch, so a run of attacks
  * never sounds like one clip on repeat.
  */
-let lastHit = Math.random() < 0.5 ? 0 : 1;
+let lastHit = Math.floor(Math.random() * 3);
 function hitSound() {
-  const hits: Sfx[] = [SFX.attackHit, SFX.attackHit2];
-  lastHit = 1 - lastHit;
+  const hits: Sfx[] = [SFX.attackHit, SFX.attackHit2, SFX.attackHit3];
+  lastHit = (lastHit + 1) % hits.length;
   const hit = hits[lastHit];
   return { ...hit, rate: (hit.rate ?? 1) * (0.93 + Math.random() * 0.14) };
 }
@@ -266,7 +267,11 @@ function play(steps: ReturnType<typeof freshBlows>, before: GameState | null, af
 
   // The cards themselves step aside for their copies.
   const hidden: HTMLElement[] = [];
+  // Once they're back, they stay back: in a tab sent to the background the
+  // frame that hides them can come after the timer that shows them again.
+  let over = false;
   const hide = () =>
+    !over &&
     fighters.forEach((f) => {
       const el = f.falls ? undefined : cardEl(f.id);
       if (!el) return;
@@ -593,7 +598,8 @@ function play(steps: ReturnType<typeof freshBlows>, before: GameState | null, af
         shade.animate(shake, { duration: 320, delay: impactAt, easing: 'ease-out' });
       }
       // The blow landing, creature or Lord.
-      window.setTimeout(() => playSfx(hitSound()), impactAt);
+      const struck = ex.hits.find((h) => leaders.includes(h.from)) ?? ex.hits[0];
+      window.setTimeout(() => playSfx(hitSound(), struck && where(struck.to)), impactAt);
     }),
   );
 
@@ -602,8 +608,10 @@ function play(steps: ReturnType<typeof freshBlows>, before: GameState | null, af
   fighters.forEach((f) => {
     if (!f.falls) return;
     const when = (lastAt.get(f.id) ?? total) + 260;
+    // Burned away, it goes to its pile from there (usePileFlights.tsx).
+    startPileFlight(f.id, when + 760, { place: () => f.ghost.getBoundingClientRect() });
     window.setTimeout(() => {
-      if (burning++ < 2) playSfx(SFX.creatureDies);
+      if (burning++ < 2) playSfx(SFX.creatureDies, f.ghost);
       embers(f.ghost.getBoundingClientRect(), 120);
       f.ghost.querySelector('.combat-aura')?.animate([{ opacity: 0.9 }, { opacity: 0 }], { duration: 420, fill: 'forwards' });
       f.ghost.lastElementChild?.animate(
@@ -631,6 +639,7 @@ function play(steps: ReturnType<typeof freshBlows>, before: GameState | null, af
   });
 
   window.setTimeout(() => {
+    over = true;
     hidden.forEach((el) => (el.style.visibility = ''));
     fighters.forEach((f) => !f.falls && f.ghost.remove());
   }, total - 90);
@@ -702,32 +711,35 @@ function declared(state: GameState, prev: GameState | null) {
   }
   const blockedBefore = new Set(was?.attacks.flatMap((a) => a.blockers) ?? []);
   let n = 0;
+  let guard: HTMLElement | null = null;
   now.attacks.forEach((a) =>
     a.blockers.forEach((b) => {
       if (blockedBefore.has(b)) return;
       const el = cardEl(b);
       if (!el) return;
+      guard ??= el;
       lunge(el, target(el, cardEl(a.cardId)), 16, n * 90);
       pulse(el, GUARD, n++ * 90);
     }),
   );
-  if (n) playSfx(SFX.blockBrace);
+  if (n) playSfx(SFX.blockBrace, guard);
 }
 
 export function CombatFx() {
   useEffect(() => {
-    [SFX.attackHit, SFX.attackHit2, SFX.attackSwing, SFX.marchStep, SFX.attackDeclare, SFX.blockBrace, SFX.creatureDies].forEach(preloadSfx);
-    const declarations = useGameStore.subscribe((st, prev) => {
-      if (!st.state?.combat || st.state.combat === prev.state?.combat || st.pointer <= prev.pointer) return;
+    [SFX.attackHit, SFX.attackHit2, SFX.attackHit3, SFX.attackReady, SFX.marchStep, SFX.attackDeclare, SFX.blockBrace, SFX.creatureDies].forEach(preloadSfx);
+    const declarations = watchGame('combat declared', (st, prev) => {
+      if (!st.state?.combat || st.state.combat === prev.state?.combat || !movedForward(st, prev) || document.hidden) return;
       const net = useMultiplayerStore.getState();
       if ((net.mySeat !== null && !net.synced) || prefersReducedMotion()) return;
       // After the board has drawn the declaration (an attacker turns as it exhausts).
       const s = st.state;
       const p = prev.state;
-      window.requestAnimationFrame(() => declared(s, p));
+      window.requestAnimationFrame(safely('combat declared', () => declared(s, p)));
     });
-    const blows = useGameStore.subscribe((st, prev) => {
-      if (!st.state || st.pointer <= prev.pointer) return;
+    const blows = watchGame('combat blows', (st, prev) => {
+      // In a tab in the background nothing is drawn, and nobody is watching.
+      if (!st.state || !movedForward(st, prev) || document.hidden) return;
       const fresh = freshBlows(prev.state, st.state);
       if (!fresh.length) return;
       // A client catching up on the log after a refresh replays it unseen.

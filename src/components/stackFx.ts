@@ -143,6 +143,8 @@ export function dissolve(el: HTMLElement, delay: number) {
     { duration: 680, delay, easing: 'ease-in', fill: 'both' },
   );
   a.onfinish = () => el.remove();
+  // In a tab in the background it never finishes.
+  window.setTimeout(() => el.remove(), delay + 900);
 }
 
 let beamLayer: SVGSVGElement | null = null;

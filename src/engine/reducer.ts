@@ -1,4 +1,6 @@
 import { produce } from 'immer';
+import { reportError } from '../report';
+import { validAction } from './valid';
 import type { Action } from './actions';
 import type { CardInstance, GameState, HandReveal, TurnUse, PlayerId } from './types';
 import { TAPPABLE_ZONES, banishedTokens, cardsInZone, drawCards, nextSharedZoneIndex, nextZoneIndex, payFor, playerName, pushLog, sendToDustrealm, setApplying, topZoneIndex, tallyOf } from './boardOps';
@@ -422,11 +424,11 @@ function produceFor(state: GameState, action: Action): GameState {
       case 'MILL': {
         const deck = cardsInZone(draft, action.targetPlayer, 'deck');
         const toMill = deck.slice(0, action.count);
-        const dustIndexStart = nextZoneIndex(draft, action.targetPlayer, 'dustrealm');
-        toMill.forEach((c, i) => {
+        toMill.forEach((c) => {
           const card = draft.cards[c.id];
+          // On top, the last one milled uppermost.
+          card.zoneIndex = topZoneIndex(draft, action.targetPlayer, 'dustrealm');
           card.zone = 'dustrealm';
-          card.zoneIndex = dustIndexStart + i;
           card.faceDown = false;
           card.exhausted = false;
         });
@@ -773,6 +775,17 @@ function produceFor(state: GameState, action: Action): GameState {
         if (champion) pushLog(draft, null, `${playerName(draft, champion)} wins the match ${score}`);
         break;
       }
+      case 'CLAIM_WIN': {
+        const m = draft.match;
+        // Only online, where someone can be gone; and not once the match is won.
+        if (!m || !draft.online || matchWinner(m)) return;
+        const gone = otherPlayer(action.player);
+        // The game under way goes to whoever stayed.
+        if (!gameDecided(m)) m.winners.push(action.player);
+        m.left = gone;
+        pushLog(draft, action.player, `${playerName(draft, gone)} left — ${playerName(draft, action.player)} wins the match`);
+        break;
+      }
       case 'SUBMIT_DECK': {
         const m = draft.match;
         if (!m || !sideboarding(m) || hasSubmitted(m, action.player)) return;
@@ -830,6 +843,31 @@ function zoneLabel(zone: string): string {
   }
 }
 
+/** Moves already reported as skipped, so a replay doesn't report them again. */
+const skipped = new Set<string>();
+
+/**
+ * One move, whatever it is. A move that isn't one (valid.ts), or that the
+ * rules trip over, is skipped, leaving the board as it was: it's in the game's
+ * record for good, so one that threw would break the match for both players
+ * and go on breaking it after every refresh. Every client skips the same ones.
+ */
+function applied(state: GameState, action: Action): GameState {
+  let why: unknown;
+  try {
+    if (validAction(action)) return reduce(state, action);
+    why = new Error('Not a move');
+  } catch (error) {
+    why = error;
+  }
+  const what = `${String(action?.type)} ${String(action?.id)}`;
+  if (!skipped.has(what)) {
+    skipped.add(what);
+    reportError(`move skipped: ${what.slice(0, 80)}`, why);
+  }
+  return state;
+}
+
 export function reduceLog(initialState: GameState, actions: Action[]): GameState {
-  return actions.reduce((state, action) => reduce(state, action), initialState);
+  return actions.reduce(applied, initialState);
 }

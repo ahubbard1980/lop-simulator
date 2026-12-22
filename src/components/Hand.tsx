@@ -375,7 +375,7 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
       // but not turn 1's draw, held until after them (`loud`).
       if (!isOpponent && (loud || performance.now() >= drawSounds.quietUntil)) {
         const gap = showsFace && stage ? SHOWCASE_STAGGER_MS : DRAW_STAGGER_MS;
-        group.forEach((_, n) => window.setTimeout(() => playSfx(cardDrawSound(n, group.length)), n * gap));
+        group.forEach((_, n) => window.setTimeout(() => playSfx(cardDrawSound(n, group.length), fanRef.current), n * gap));
       }
     };
     if (now.length) launch(now, false);

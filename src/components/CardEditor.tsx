@@ -6,7 +6,7 @@ import { AFFINITIES } from '../data/affinities';
 import { SETS } from '../data/sets';
 import { getSpellPool, getLeylinePool, getTokenPool } from '../data/cardPools';
 import { NEXUS_LORD_CARDS, type NexusLordOption } from '../data/nexusLordCards';
-import { applyDraftsToNexusLords } from '../data/draftCards';
+import { applyDraftsToNexusLords, originalLordName } from '../data/draftCards';
 import { cardKey, fuzzyMatch } from '../deck/cardPool';
 import { listCardDrafts, saveCardDraft, deleteCardDraft, getCardDraft, updateDraftStatus, cardClassOf, type CardDraft, type PrimaryCardType } from '../net/cardDrafts';
 import { listSecondaryTypes, ensureSecondaryTypes } from '../net/secondaryTypes';
@@ -110,8 +110,10 @@ type NlSide = 'front' | 'back';
 // Drafts for a lord's face link back to the live NexusLordOption via this
 // key — same "<affinity>::<name>" convention as cardKey(), with a
 // "::front"/"::back" suffix so the two faces are separate drafts of one lord.
+// A renamed lord keeps its first name in the key (Aelorian, Silverdawn
+// Marshall became Marshal): the key is its drafts' identity, so it never changes.
 function nexusLordDraftKey(lord: NexusLordOption, side: NlSide): string {
-  return `${lord.affinity}::${lord.name}::${side}`;
+  return `${lord.affinity}::${originalLordName(lord.name)}::${side}`;
 }
 
 function draftFromNexusLord(lord: NexusLordOption, key: string, side: NlSide): CardDraft {
@@ -737,6 +739,9 @@ export function CardEditor() {
     const ungrouped: CardIcon[] = [];
     cardIcons.forEach((icon) => {
       const cat = icon.category?.trim();
+      // The affinity-colored Ultimate scrolls aren't typed themselves:
+      // {ultimate:N} picks the card's own (compositor.ts withAffinityIcons).
+      if (cat?.toLowerCase() === 'ultimate') return;
       if (cat) {
         if (!categories.has(cat)) categories.set(cat, []);
         categories.get(cat)!.push(icon);

@@ -33,4 +33,13 @@
 // 17: cards play themselves (engine/rules): casting, the stack, activated and
 // triggered abilities, state-based checks and combat; Channeled Resonance
 // lasts the turn; a hand is discarded down to 6 as the turn ends.
-export const ENGINE_PROTOCOL = 17;
+// 18: a Nexus Lord's ability no one is asked about is kept in the record of
+// what has resolved (GameState.resolved), like one that was answered.
+// 19: a move that isn't one, or that the rules trip over, is skipped by both
+// clients (valid.ts, reducer.ts reduceLog); CLAIM_WIN; a player's Lord ability
+// changes since 18. The published cards count as rules too (cardData.ts).
+//
+// A match carries on across an update (net/matchHandshake.ts carryOver): the
+// board as the last version left it becomes the start of a new epoch. So a
+// change to the shape of GameState has to cope with a board without it.
+export const ENGINE_PROTOCOL = 19;

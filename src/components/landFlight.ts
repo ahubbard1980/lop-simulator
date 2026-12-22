@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { useGameStore } from '../engine/store';
+import { watchGame } from '../engine/store';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import type { CardInstance } from '../engine/types';
 import { SFX, playSfx, preloadSfx } from '../audio/sfx';
+import { cardLanded } from './cardCueEvents';
 
 // Playing a card onto the field (or the Leyline row): instead of popping
 // into its slot, the card is picked up where it was let go (or where it sat
@@ -16,8 +17,8 @@ import { SFX, playSfx, preloadSfx } from '../audio/sfx';
 // and the zone that then renders the card flies it in from there.
 //
 // The Chants stack (ChantsZone.tsx) uses the same flight — flyCardIn — with
-// its own violet landing, and the Dustrealm and Banished piles (PileZone.tsx,
-// usePileArrivals) with theirs (pileFx.ts).
+// its own violet landing. The Dustrealm and Banished piles have flights of
+// their own (usePileFlights.tsx), from the sources noted here.
 
 /**
  * The zones whose arrivals fly in, each with where it renders its cards
@@ -39,14 +40,55 @@ export interface Source {
   y: number;
   width: number;
   tilt: number;
+  /** It was face down. */
+  back?: boolean;
+  /** It was in a pile (the deck, the Dustrealm), under or on top of others. */
+  piled?: boolean;
 }
 const sources = new Map<string, Source>();
 
-/** Cards on their way to a pile wait this long first: combat is still showing the blow that felled them (CombatFx.tsx). */
+/** Cards on their way to a pile wait this long first: combat is still showing its blows (CombatFx.tsx). */
 export function holdPileArrivals(ms: number) {
   heldUntil = performance.now() + ms;
 }
 let heldUntil = 0;
+
+/** When a card on its way to a pile sets off (a performance.now() time), and whether something else is showing it until then. */
+interface Start {
+  at: number;
+  unseen: boolean;
+  /** Where it is by then, if it moved meanwhile. */
+  place?: () => DOMRect;
+}
+const starts = new Map<string, Start>();
+/** Whatever a spell or ability does to cards, it does as it reaches them (ChantsZone.tsx showResolved). */
+let effectAt = 0;
+
+/** This card sets off in `ms`: it's felled in combat, or a spell or ability reaches it then. The first to say so counts. */
+export function startPileFlight(cardId: string, ms: number, felled?: { place: () => DOMRect }) {
+  const at = performance.now() + ms;
+  const said = starts.get(cardId);
+  // Kept only for the move being made now.
+  if (said && said.at > performance.now() && !felled) return;
+  starts.set(cardId, { at, unseen: !!felled, place: felled?.place });
+}
+/** …as does any other card moved by what's resolving. */
+export function startPileFlights(ms: number) {
+  if (effectAt < performance.now()) effectAt = performance.now() + ms;
+}
+
+export function arrivalStart(cardId: string): Start {
+  const own = starts.get(cardId);
+  starts.delete(cardId);
+  return own && own.at > performance.now() ? own : { at: Math.max(heldUntil, effectAt), unseen: false };
+}
+
+/** Where a card that has just moved was, if it was on screen. Used up once asked for. */
+export function takeSource(cardId: string): Source | undefined {
+  const src = sources.get(cardId);
+  sources.delete(cardId);
+  return src;
+}
 let subscribed = false;
 
 /** Effects still playing out (blows, the fallen burning away, the stack resolving) for this long. */
@@ -54,6 +96,11 @@ export function holdFx(ms: number) {
   fxUntil = Math.max(fxUntil, performance.now() + ms);
 }
 let fxUntil = 0;
+
+/** How much longer combat's blows are still being shown, in ms (0: none). */
+export function fxLeft(): number {
+  return Math.max(0, fxUntil - performance.now());
+}
 
 /**
  * A value that turns on only once combat has finished showing its blows:
@@ -110,13 +157,21 @@ export function currentSource(cardId: string, arriving: string): Source | null {
   const tilt = screenTilt(el);
   const rad = (tilt * Math.PI) / 180;
   const a = r.width / (w * Math.abs(Math.cos(rad)) + h * Math.abs(Math.sin(rad))) || 1;
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2, width: a * w, tilt };
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, width: a * w, tilt, back: !!el.querySelector('.card-back') };
 }
 
-function ensureSubscribed() {
+/** A pile shows only its top card: any other in it is under that one. */
+function inPile(was: CardInstance): Source | null {
+  const card = document.querySelector<HTMLElement>(`.player-area[data-player="${was.owner}"] .pile-zone-${was.zone} .pile-stack > *`);
+  const r = card?.getBoundingClientRect();
+  if (!card || !r?.width) return null;
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, width: card.offsetWidth, tilt: screenTilt(card), back: was.zone === 'deck' };
+}
+
+export function ensureSubscribed() {
   if (subscribed) return;
   subscribed = true;
-  useGameStore.subscribe((st, prev) => {
+  watchGame('card landing', (st, prev) => {
     const cur = st.state?.cards;
     const old = prev.state?.cards;
     if (!cur || !old || cur === old) return;
@@ -128,8 +183,8 @@ function ensureSubscribed() {
       const was = old[c.id];
       const arriving = ZONES[c.zone];
       if (!arriving || !was || ZONES[was.zone] === arriving) return;
-      const src = currentSource(c.id, arriving);
-      if (src) sources.set(c.id, src);
+      const src = currentSource(c.id, arriving) ?? (c.zone === 'dustrealm' || c.zone === 'banished' ? inPile(was) : null);
+      if (src) sources.set(c.id, { ...src, piled: was.zone === 'deck' || was.zone === 'dustrealm' || was.zone === 'banished' });
     });
   });
 }
@@ -157,8 +212,8 @@ export function flyCardIn(
     /** The zone's own landing, in place of the gold ring. */
     onLand?: (target: HTMLElement) => void;
     thump?: boolean;
-    /** Out of sight until its delay is up. */
-    unseen?: boolean;
+    /** Called as it touches down. */
+    landed?: () => void;
   } = {},
 ) {
   const w = target.offsetWidth;
@@ -198,10 +253,6 @@ export function flyCardIn(
   Object.assign(face.style, { position: 'absolute', left: '0', top: '0', width: `${w}px`, height: `${h}px`, margin: '0', transform: 'none', transition: 'none' });
   ghost.appendChild(face);
   document.body.appendChild(ghost);
-  if (opts.unseen && delay > 0) {
-    ghost.style.visibility = 'hidden';
-    window.setTimeout(() => (ghost.style.visibility = ''), delay);
-  }
   // The real card waits, hidden. This flight replaces its own CSS drop-in
   // (.card-land and its ripple), so those are run to their end now, while
   // it's out of sight. Finished, they stay finished — the class is still
@@ -233,7 +284,8 @@ export function flyCardIn(
     ghost.remove();
     target.style.visibility = '';
     if (!target.isConnected) return;
-    if (opts.thump) playSfx(SFX.cardLand);
+    if (opts.thump) playSfx(SFX.cardLand, target);
+    opts.landed?.();
     // Settles with a touch of weight, then a soft gold ring (unless the zone
     // has its own — handed the card before the squash, so it measures the
     // card at its real size).
@@ -301,7 +353,7 @@ export function useLandFlights(
     let n = 0;
     cards.forEach((c) => {
       if (before.has(c.id) || sources.has(c.id) || !c.id.startsWith('token_') || n >= 4) return;
-      window.setTimeout(() => playSfx(SFX.cardLand), TOKEN_TOUCHDOWN_MS + n++ * 90);
+      window.setTimeout(() => playSfx(SFX.cardLand, document.querySelector(`[data-card-id="${c.id}"]`)), TOKEN_TOUCHDOWN_MS + n++ * 90);
     });
   }, [cards]);
   useLayoutEffect(() => {
@@ -314,37 +366,8 @@ export function useLandFlights(
       sources.delete(c.id);
       if (prefersReducedMotion()) return;
       const el = root.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(c.id)}"]`);
-      if (el) flyCardIn(el, from, n++ * 90, { onLand: landingFor?.(c), thump: true });
+      if (el) flyCardIn(el, from, n++ * 90, { onLand: landingFor?.(c), thump: true, landed: () => cardLanded(c) });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cards, containerRef]);
-}
-
-/**
- * A pile (Dustrealm, Banished) only shows its top card: every card that just
- * arrived has its source used up here, and only the one now on top flies in.
- */
-export function usePileArrivals(
-  containerRef: RefObject<HTMLElement | null>,
-  cards: CardInstance[],
-  topId: string | undefined,
-  opts: Parameters<typeof flyCardIn>[3],
-) {
-  ensureSubscribed();
-  useLayoutEffect(() => {
-    const root = containerRef.current;
-    if (!root || sources.size === 0) return;
-    let from: Source | undefined;
-    cards.forEach((c) => {
-      const src = sources.get(c.id);
-      if (!src) return;
-      sources.delete(c.id);
-      if (c.id === topId) from = src;
-    });
-    if (!from || !topId || !opts || prefersReducedMotion()) return;
-    const el = root.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(topId)}"]`);
-    const wait = Math.max(0, heldUntil - performance.now());
-    if (el) flyCardIn(el, from, wait, { ...opts, unseen: wait > 0 });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cards, topId, containerRef]);
 }

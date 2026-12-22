@@ -115,6 +115,9 @@ export type Action = BaseAction &
     | { type: 'CHOOSE_INITIATIVE'; first: PlayerId }
     // Concede the current game: the other player wins it.
     | { type: 'CONCEDE' }
+    // Online: the other player has been gone long enough (components/NetStatus.tsx
+    // says when); the match is this player's.
+    | { type: 'CLAIM_WIN' }
     // Between games: the deck (main deck and sideboard) this player takes
     // into the next game.
     | { type: 'SUBMIT_DECK'; deck: Deck }

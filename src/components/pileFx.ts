@@ -1,9 +1,6 @@
-import type { flyCardIn } from './landFlight';
-
 // What a card does as it reaches the Dustrealm or the Banished pile. Both
-// fly in like any card moved on the board (flyCardIn: lifted, drifting a
-// little right, then gliding down onto the pile) but take on their realm's
-// look on the way and land with their own effect:
+// fly in (usePileFlights.tsx), take on their realm's look on the way and land
+// with their own effect (a smaller one, for all but the last of several):
 //
 //  - Dustrealm: the card drains to sepia-grey as it goes and crumbles on
 //    landing — motes of dust lift off it and scatter, and a low cloud puffs
@@ -14,7 +11,13 @@ import type { flyCardIn } from './landFlight';
 // The effects are loose elements on <body> (the pile column clips), removed
 // on a timer — animation events wait for a rendered frame, timers don't.
 
-type FlyOpts = Parameters<typeof flyCardIn>[3];
+interface PileFx {
+  /** A coloured glow on its shadow while it flies. */
+  tint: string;
+  /** The look it takes on: the same filters at no effect, and at full. */
+  tone: [string, string];
+  onLand: (target: HTMLElement, full: boolean) => void;
+}
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -35,7 +38,7 @@ function mote(fx: HTMLElement, v: Record<string, string>) {
   fx.appendChild(m);
 }
 
-function crumble(target: HTMLElement) {
+function crumble(target: HTMLElement, full: boolean) {
   const r = target.getBoundingClientRect();
   // The colour seeps back as the dust clears.
   target.animate(
@@ -53,7 +56,7 @@ function crumble(target: HTMLElement) {
       cloud.className = 'pile-fx-cloud';
       cloud.style.setProperty('--w', `${r.width * 1.5}px`);
       fx.appendChild(cloud);
-      for (let i = 0; i < 26; i++) {
+      for (let i = 0; i < (full ? 26 : 9); i++) {
         // From anywhere on the card (more of them low down), drifting up and outward.
         const x0 = rand(-0.45, 0.45) * r.width;
         const y0 = Math.pow(Math.random(), 0.7) * r.height * 0.95 - r.height * 0.45;
@@ -72,7 +75,7 @@ function crumble(target: HTMLElement) {
   );
 }
 
-function banish(target: HTMLElement) {
+function banish(target: HTMLElement, full: boolean) {
   const r = target.getBoundingClientRect();
   // A flicker back into being, cold and bright at first.
   target.animate(
@@ -94,7 +97,7 @@ function banish(target: HTMLElement) {
         el.className = c;
         fx.appendChild(el);
       });
-      for (let i = 0; i < 18; i++) {
+      for (let i = 0; i < (full ? 18 : 6); i++) {
         // From a ring around the pile, pulled in to its centre.
         const a = rand(0, Math.PI * 2);
         const d = rand(0.6, 0.95) * Math.max(r.width, r.height);
@@ -114,7 +117,7 @@ function banish(target: HTMLElement) {
 }
 
 /** The flight and landing for a card arriving on a pile, or none (the deck). */
-export function pileArrivalFx(zone: 'deck' | 'dustrealm' | 'banished'): FlyOpts | undefined {
+export function pileArrivalFx(zone: 'deck' | 'dustrealm' | 'banished'): PileFx | undefined {
   if (zone === 'dustrealm') {
     return {
       tint: 'drop-shadow(0 0 10px rgba(205, 185, 150, 0.35))',

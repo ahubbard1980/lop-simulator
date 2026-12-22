@@ -270,12 +270,13 @@ function InitiativeFlow({ held }: { held: boolean }) {
 function GameBanner({ match, viewer, players }: { match: MatchState; viewer: PlayerId; players: Players }) {
   const winner = match.winners[match.winners.length - 1];
   const conceded = match.conceded ?? otherPlayer(winner);
+  const how = match.left ? 'left' : 'conceded';
   return (
     <div className={`game-banner${winner === viewer ? ' is-won' : ' is-lost'}`} role="status" aria-live="polite">
       <div className="game-banner-band">
         <span className="game-banner-kicker">Game {match.game}</span>
         <h2 className="game-banner-title">{winner === viewer ? 'You win' : `${players[winner].name} wins`}</h2>
-        <span className="game-banner-sub">{conceded === viewer ? 'You conceded' : `${players[conceded].name} conceded`}</span>
+        <span className="game-banner-sub">{conceded === viewer ? `You ${how}` : `${players[conceded].name} ${how}`}</span>
         <span className="game-banner-score">{scoreLine(match, viewer, players)}</span>
       </div>
     </div>
@@ -373,7 +374,13 @@ function MatchOutro({ match, viewer, players, onDismiss }: { match: MatchState; 
         <ZoneCorners className="zone-corners-flush" />
         <span className="match-outro-kicker">Match complete</span>
         <h1 className="match-outro-title">{won ? 'Victory' : 'Defeat'}</h1>
-        <p className="match-outro-sub">{won ? 'You win the match' : `${players[champion].name} wins the match`}</p>
+        <p className="match-outro-sub">{match.left
+            ? won
+              ? `${players[opp].name} left, so the match is yours`
+              : `You were away too long, so ${players[champion].name} claimed the match`
+            : won
+              ? 'You win the match'
+              : `${players[champion].name} wins the match`}</p>
         <div className="match-outro-score">
           <span className={`match-outro-side${champion === viewer ? ' is-champ' : ''}`}>
             <b>{winsOf(match, viewer)}</b>

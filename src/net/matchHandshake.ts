@@ -1,16 +1,21 @@
-import type { GameState, PlayerId } from '../engine/types';
+import type { GameState, OnlineRules, PlayerId } from '../engine/types';
 import { getUniversalCardIndex } from '../deck/cardPool';
 import { expandDeckToTemplates } from '../deck/instantiate';
 import { buildInitialStateFromCardLists } from '../engine/initialState';
 import { startMatch } from '../engine/match';
+import { reduceLog } from '../engine/reducer';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 import { stateChecksum } from '../engine/checksum';
-import { ENGINE_PROTOCOL } from '../engine/protocol';
+import { sameRules } from '../engine/cardData';
+import { reportError } from '../report';
+import { onLatestBuild } from './appVersion';
+import { savedMatch, saveMatch } from './matchSave';
 import { useMultiplayerStore } from './multiplayerStore';
 import { subscribeRoom, publishInitialState, restartRoom, fetchRoom, fetchRoomByCode, fetchRoomEpoch, type RoomRow } from './rooms';
 import { subscribeRoomActions, createOutbox, fetchEpochRows, type Inbox, type Outbox, type RoomActionRow } from './roomActions';
 import { startMatchSync, type Checkpoint, type MatchSync } from './matchSync';
+import { needSignIn } from './supabaseClient';
 
 // Shared by tryBuild (first-ever build) and restartNetGame (an in-place
 // restart later) — both need "fresh card instances from this room's saved
@@ -35,7 +40,16 @@ function buildFreshState(room: RoomRow, index: ReturnType<typeof getUniversalCar
 
 const toConfirmed = (rows: RoomActionRow[]) => rows.map((r) => ({ seq: r.id, action: r.action }));
 
+/** How long after a move the match is saved in this browser (matchSave.ts). */
+const SAVE_MS = 1500;
+/** How often to look again at a match between two versions. */
+const SETTLE_EVERY_MS = 5000;
+/** An update is fetched by reloading at most this often, in case it doesn't help. */
+const RELOAD_GAP_MS = 60_000;
+const RELOADED_KEY = 'lop.reloadedAt';
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const EPOCH_POLL_MS = 15_000;
+const WAIT_POLL_MS = 6000;
 const RESYNC_MIN_GAP_MS = 15_000;
 const PERSISTENT_WINDOW_MS = 60_000;
 
@@ -64,6 +78,7 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
   // 0 = "haven't attached yet" — lower than any real game_epoch (they start
   // at 1), so nothing counts as a restart before the first attach.
   let currentEpoch = 0;
+  needSignIn(true);
   const index = getUniversalCardIndex();
   const mp = () => useMultiplayerStore.getState();
   const game = () => useGameStore.getState();
@@ -83,7 +98,7 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
 
   const keyOf = (cp: { epoch: number; count: number; sum: number }) => `${cp.epoch}:${cp.count}:${cp.sum}`;
 
-  const checkpoint = (): Omit<Checkpoint, 'seat' | 'protocol'> | null => {
+  const checkpoint = (): Omit<Checkpoint, 'seat' | keyof OnlineRules> | null => {
     const g = game();
     if (!attached || !g.confirmedState) return null;
     const log = g.confirmedLog;
@@ -103,14 +118,113 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
     return { ...point, hash };
   };
 
-  /** Either side on another version: say so, and send nothing until it's fixed. */
+  // Nothing is sent, or done on this board, while either side is on another
+  // version, or before this client has the whole game so far (a move made on
+  // a board still catching up would be made on the wrong one).
+  const hold = () => game().setNetBlocked(reasons.size > 0 || !mp().synced);
+
+  /** Either side on another version: say so, and see to it (settleVersions). */
   const reasons = new Set<string>();
   const mismatch = (why: 'opponent' | 'game', on: boolean) => {
     if (on) reasons.add(why);
     else reasons.delete(why);
-    mp().setSession({ versionMismatch: reasons.size > 0 });
-    game().setNetBlocked(reasons.size > 0);
+    mp().setSession({ versionMismatch: reasons.size > 0, ...(reasons.size ? {} : { updating: null }) });
+    hold();
+    if (reasons.size) void settleVersions();
   };
+
+  // --- Updates during a match ------------------------------------------------
+  // The site was updated since the match began, and one of the two players has
+  // refreshed into the new version. Whoever is behind reloads to get it too;
+  // then the match itself, which began under the old rules, is carried over.
+
+  /** The match as it stands, kept in this browser (matchSave.ts). */
+  const save = () => {
+    const g = game();
+    // Not one replayed by rules it wasn't played by, or not all here yet.
+    if (!attached || stopped || reasons.has('game') || !mp().synced || !g.confirmedState) return;
+    saveMatch({ roomId, epoch: currentEpoch, actions: g.confirmedLog.map((r) => r.action.id), state: g.confirmedState });
+  };
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  const saveSoon = () => {
+    saveTimer ??= setTimeout(() => {
+      saveTimer = null;
+      save();
+    }, SAVE_MS);
+  };
+
+  /**
+   * Carries a match begun under other rules on under these: the board as it
+   * last stood under the old ones, with any moves made since, becomes the
+   * start of a new epoch. The other player gets it like any restart. If both
+   * do this at once, only one counts (rooms.ts's restartRoom).
+   */
+  const carryOver = async () => {
+    const epoch = currentEpoch;
+    const saved = savedMatch(roomId, epoch);
+    if (!saved) return; // The other player's browser may have it.
+    mp().setSession({ updating: 'carry' });
+    // Moves they'd already made may still be on their way in.
+    let rows = await fetchEpochRows(roomId, epoch);
+    for (let i = 0; i < 5; i++) {
+      await wait(1500);
+      const now = await fetchEpochRows(roomId, epoch);
+      const settled = now.length === rows.length;
+      rows = now;
+      if (settled) break;
+    }
+    if (stopped || currentEpoch !== epoch || !reasons.has('game')) return;
+    const had = new Set(saved.actions);
+    const since = rows.map((r) => r.action).filter((a) => !had.has(a.id) && had.add(a.id));
+    const state = reduceLog(saved.state, since);
+    const line = {
+      id: `log_carried_${epoch + 1}`,
+      timestamp: Date.now(),
+      player: null,
+      message: 'The game was updated. The match carries on from here.',
+      kind: 'action' as const,
+    };
+    await restartRoom(roomId, { ...state, log: [...state.log, line] }, epoch);
+    await refreshRoom();
+  };
+
+  let settling = false;
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
+  const settleVersions = async () => {
+    if (settling || stopped) return;
+    settling = true;
+    try {
+      const latest = await onLatestBuild();
+      if (stopped || !reasons.size) return;
+      if (latest === false) {
+        const last = Number(sessionStorage.getItem(RELOADED_KEY) ?? 0);
+        // Moves still going out go first.
+        if (Date.now() - last < RELOAD_GAP_MS || (outbox?.queued() ?? 0) > 0) return;
+        mp().setSession({ updating: 'reload' });
+        await wait(2500);
+        if (stopped || !reasons.size) return;
+        save();
+        sessionStorage.setItem(RELOADED_KEY, String(Date.now()));
+        window.location.reload();
+      } else if (latest && reasons.has('game')) {
+        await carryOver();
+      }
+    } catch (error) {
+      reportError('carrying the match over', error);
+    } finally {
+      settling = false;
+      if (!stopped && reasons.size && !settleTimer) {
+        settleTimer = setTimeout(() => {
+          settleTimer = null;
+          if (reasons.size) void settleVersions();
+        }, SETTLE_EVERY_MS);
+      }
+    }
+  };
+  cleanups.push(() => {
+    if (saveTimer) clearTimeout(saveTimer);
+    if (settleTimer) clearTimeout(settleTimer);
+  });
 
   /** Rebuild the game from the server: the room's initial state and every confirmed row. */
   const hardResync = async () => {
@@ -142,9 +256,9 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
   };
 
   const onCheckpoint = (cp: Checkpoint) => {
-    mismatch('opponent', cp.protocol !== ENGINE_PROTOCOL);
+    mismatch('opponent', !sameRules(cp));
     // Different rules give different boards: nothing to compare, and nothing a resync would fix.
-    if (!attached || cp.protocol !== ENGINE_PROTOCOL) return;
+    if (!attached || reasons.size) return;
     if (cp.epoch > currentEpoch) {
       // They're on a newer game: this client missed a restart.
       void refreshRoom();
@@ -184,7 +298,7 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
     game().startGameFromState(room.initial_state!, true);
     game().setRemoteSink((action) => outbox?.send(action));
     // A game begun on another version replays differently here (after the reset, which clears it).
-    mismatch('game', room.initial_state?.online?.protocol !== ENGINE_PROTOCOL);
+    mismatch('game', !sameRules(room.initial_state?.online));
     useUIStore.getState().setActiveViewer(mySeat);
     mp().setSession({ connectionStatus: 'active', opponentName });
     inbox?.reconcile(); // a new game: fetch whatever's already been played in it
@@ -214,10 +328,19 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
       onRows: (rows) => {
         game().applyConfirmedRows(toConfirmed(rows));
         sync?.nudge();
+        saveSoon();
       },
       onLink: (link) => mp().setSession({ link }),
       onCaughtUp: (epoch) => {
-        if (epoch === currentEpoch && !mp().synced) mp().setSession({ synced: true });
+        if (epoch !== currentEpoch || mp().synced) return;
+        // A moment later, not in the same breath as the moves it caught up
+        // on: what's drawn for those must still see it as catching up.
+        setTimeout(() => {
+          if (stopped || epoch !== currentEpoch) return;
+          mp().setSession({ synced: true });
+          hold();
+          saveSoon();
+        });
       },
     });
     cleanups.push(() => inbox?.stop());
@@ -226,9 +349,9 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
       roomId,
       seat: mySeat,
       getCheckpoint: checkpoint,
-      onPresence: ({ opponentOnline, opponentProtocol }) => {
+      onPresence: ({ opponentOnline, opponentRules }) => {
         mp().setSession({ opponentOnline });
-        mismatch('opponent', opponentProtocol !== null && opponentProtocol !== ENGINE_PROTOCOL);
+        mismatch('opponent', opponentRules !== null && !sameRules(opponentRules));
       },
       onCheckpoint,
       onOpponentJoined: () => inbox?.reconcile(),
@@ -249,6 +372,7 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
       if ((outbox?.queued() ?? 0) > 0) e.preventDefault();
     };
     window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('pagehide', save);
     // Fallback for a missed restart if the room channel and the side channel
     // were both quiet: one tiny query.
     const epochPoll = setInterval(() => {
@@ -263,6 +387,7 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('pagehide', save);
       clearInterval(epochPoll);
     });
 
@@ -322,10 +447,18 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
   };
 
   cleanups.push(subscribeRoom(roomId, onRoom));
+  // Until the match starts, look now and then too: one message lost would
+  // otherwise leave both players waiting for good.
+  const waitPoll = setInterval(() => {
+    if (attached) clearInterval(waitPoll);
+    else if (document.visibilityState === 'visible') void refreshRoom();
+  }, WAIT_POLL_MS);
+  cleanups.push(() => clearInterval(waitPoll));
 
   const teardown = () => {
     if (stopped) return;
     stopped = true;
+    needSignIn(false);
     cleanups.splice(0).forEach((fn) => fn());
   };
   useMultiplayerStore.getState().addUnsubscriber(teardown);

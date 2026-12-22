@@ -26,9 +26,31 @@ export const authLinkArrival: { type: string | null; error: string | null; error
   };
 })();
 
+/**
+ * While in a match, nothing is asked of the database as a signed-out visitor.
+ *
+ * A sign-in lasts an hour and is then renewed. If that can't be done at once
+ * (a dropped connection, the sign-in service having a bad moment), the
+ * Supabase client goes ahead with the request as nobody in particular. The
+ * database then refuses the player's move as not theirs, or answers that the
+ * match has no moves. Failing here instead leaves the move in the queue, to
+ * go out once they're signed in again (roomActions.ts's outbox).
+ */
+let inMatch = false;
+export const needSignIn = (on: boolean) => {
+  inMatch = on;
+};
+const asPlayer: typeof fetch = (input, init) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (inMatch && url.includes('/rest/v1/') && new Headers(init?.headers).get('authorization') === `Bearer ${anonKey}`) {
+    return Promise.reject(new Error('Not signed in just now'));
+  }
+  return fetch(input, init);
+};
+
 // realtime.worker: the Realtime socket's heartbeat runs in a Web Worker.
 // Browsers throttle a background tab's timers (to once a minute or worse),
 // which starves the heartbeat — the server then drops the socket, and an
 // online match quietly stops hearing the opponent while the player is in
 // another tab. Worker timers aren't throttled that way.
-export const supabase = isSupabaseConfigured ? createClient(url!, anonKey!, { realtime: { worker: true } }) : null;
+export const supabase = isSupabaseConfigured ? createClient(url!, anonKey!, { realtime: { worker: true }, global: { fetch: asPlayer } }) : null;

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useGameStore } from '../engine/store';
+import { PHASES, turnStep } from '../engine/turnStep';
 import { useUIStore } from '../engine/uiStore';
 import { SettingsIcon } from '../components/icons';
 import { ZoneCorners } from '../components/ZoneCorners';
@@ -9,18 +10,19 @@ import { preloadLeylineBackdrop } from '../components/leylineVideo';
 import { VictoryMusic } from '../components/MatchFlow';
 import { SFX, hoverSoundFor, playSfx } from '../audio/sfx';
 import { C } from './decks';
-import type { Bubble, Pop } from './director';
+import type { Bubble, Hint } from './director';
 import { LINES } from './lines';
+import { Showcase } from './Showcase';
 import { preloadTutorialSounds } from './sounds';
 import { useTutorialStore } from './tutorialStore';
 import { speak } from './voice';
 import './tutorial.css';
 
 // What the tutorial draws over the board: the rest of the board dimmed
-// around whatever the step is about, Curasais's speech bubble beside it, a
-// pointer showing the gesture, and damage numbers. None of it takes the
-// pointer except the bubble's button — the board underneath stays live, and
-// the director (director.ts) decides which moves count.
+// around whatever the step is about, Curasais's speech bubble beside it, and a
+// pointer showing the gesture. None of it takes the pointer except the
+// bubble's button — the board underneath stays live, and the director
+// (director.ts) decides which moves count.
 
 interface Box {
   x: number;
@@ -33,7 +35,7 @@ const PAD = 6;
 /** How far the bubble keeps from what it points at, and from the window's edges. */
 const GAP = 22;
 const EDGE = 12;
-const TURNS = 5;
+const TURNS = 6;
 
 function boxOf(selector: string): Box | null {
   const el = document.querySelector(selector);
@@ -79,6 +81,9 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(Math.
 type Side = 'left' | 'right' | 'top' | 'bottom' | 'none';
 
 /** Beside what it's about, on whichever side covers the least of what's lit. */
+/** As wide as an enlarged card beside the cursor. */
+const CARD_ROOM = 380;
+
 function placeBubble(w: number, h: number, anchor: Box | null, lit: Box[]): { x: number; y: number; side: Side } {
   const W = window.innerWidth;
   const H = window.innerHeight;
@@ -131,6 +136,16 @@ function Words({ text }: { text: string }) {
   );
 }
 
+/** Which phase we're in, on every bubble. */
+function PhaseTag() {
+  const name = useGameStore((s) => {
+    const at = s.state && turnStep(s.state, 'p1');
+    return at ? PHASES.find((p) => p.id === at.phase)!.name : null;
+  });
+  const turn = useGameStore((s) => s.state?.turn);
+  return name && <span className="tut-phase">{`Turn ${turn} · ${name}`}</span>;
+}
+
 function SpeechBubble({ bubble, anchor, lit }: { bubble: Bubble; anchor: Box | null; lit: Box[] }) {
   const next = useTutorialStore((s) => s.next);
   const nudges = useTutorialStore((s) => s.nudges);
@@ -160,7 +175,14 @@ function SpeechBubble({ bubble, anchor, lit }: { bubble: Bubble; anchor: Box | n
     return () => window.removeEventListener('keydown', onKey);
   }, [bubble.next, next]);
 
-  const spot = placeBubble(size.w, size.h, anchor, lit);
+  const spot =
+    bubble.aside && anchor
+      ? {
+          x: clamp(anchor.x + anchor.w + CARD_ROOM, EDGE, window.innerWidth - size.w - EDGE),
+          y: clamp(anchor.y + anchor.h / 2 - size.h / 2, EDGE, window.innerHeight - size.h - EDGE),
+          side: 'none' as const,
+        }
+      : placeBubble(size.w, size.h, anchor, lit);
   // The tail sits where the bubble faces what it points at.
   const tail: CSSProperties =
     anchor && (spot.side === 'top' || spot.side === 'bottom')
@@ -176,7 +198,10 @@ function SpeechBubble({ bubble, anchor, lit }: { bubble: Bubble; anchor: Box | n
         {spot.side !== 'none' && <i className={`tut-tail tut-tail-${spot.side}`} style={tail} aria-hidden="true" />}
         <div className="tut-face" style={{ backgroundImage: face ? `url("${face}")` : undefined }} aria-hidden="true" />
         <div className="tut-words">
-          <span className="tut-title">{bubble.title ?? 'Curasais'}</span>
+          <span className="tut-head">
+            <span className="tut-title">{bubble.title ?? 'Curasais'}</span>
+            <PhaseTag />
+          </span>
           <p>
             <Words text={bubble.text} />
           </p>
@@ -202,11 +227,14 @@ function SpeechBubble({ bubble, anchor, lit }: { bubble: Bubble; anchor: Box | n
 }
 
 /** A hand showing the move: dragging from one place to another, or tapping. */
-function Pointer({ hint }: { hint: NonNullable<Bubble['hint']> }) {
-  const [from, to] = useBoxes(hint.kind === 'drag' ? [hint.from, hint.to] : [hint.at]);
-  if (!from || (hint.kind === 'drag' && !to)) return null;
+function Pointer({ hint }: { hint: Hint }) {
+  const from = useBoxes(hint.at).find((b) => !!b);
+  const [to] = useBoxes(hint.to ? [hint.to] : []);
+  if (!from || (hint.to && !to)) return null;
   const x = from.x + from.w / 2;
-  const y = hint.kind === 'drag' ? from.y + from.h / 2 : from.y + from.h * 0.62;
+  // On the part of it that shows: the hand's cards run off the bottom of the window.
+  const shows = Math.min(from.h, window.innerHeight - from.y);
+  const y = from.y + shows * (hint.kind === 'drag' ? 0.5 : 0.62);
   const move = to ? { '--tut-dx': `${to.x + to.w / 2 - x}px`, '--tut-dy': `${to.y + to.h / 2 - y}px` } : {};
   return (
     <div className={`tut-pointer tut-pointer-${hint.kind}`} style={{ left: x, top: y, ...move } as CSSProperties} aria-hidden="true">
@@ -242,38 +270,24 @@ function Spotlight({ bubble }: { bubble: Bubble }) {
           aria-hidden="true"
         />
       ))}
+      {bubble.showcase && <Showcase id={bubble.showcase} />}
       {bubble.hint && <Pointer hint={bubble.hint} />}
-      <SpeechBubble key={bubble.id} bubble={bubble} anchor={boxes[0] ?? lit[0] ?? null} lit={lit} />
+      {bubble.line && <SpeechBubble key={bubble.id} bubble={bubble} anchor={boxes[0] ?? lit[0] ?? null} lit={lit} />}
     </>
   );
 }
 
-function PopNumber({ pop }: { pop: Pop }) {
-  const endPop = useTutorialStore((s) => s.endPop);
-  // Where it was struck: a creature that dies leaves its number behind.
-  const [at] = useState(() => boxOf(pop.at));
-  useEffect(() => {
-    const t = window.setTimeout(() => endPop(pop.id), 1500);
-    return () => window.clearTimeout(t);
-  }, [pop.id, endPop]);
-  if (!at) return null;
-  return (
-    <span className={`tut-pop tut-pop-${pop.tone}`} style={{ left: at.x + at.w / 2, top: at.y + at.h / 2 }} aria-hidden="true">
-      {pop.text}
-    </span>
-  );
-}
-
 const LEARNED: [string, string][] = [
-  ['Leylines', 'Channel them to pay for cards, or save them to Concentrate for Focus.'],
-  ['Edicts and Ascension', 'Spend Focus on your Nexus Lord, and meet its goal to transform it.'],
-  ['Attacking and blocking', 'Both exhaust a creature, so choose who stays ready.'],
-  ['Bound, Prepared and Rush', 'New creatures wait a turn, can block, or can attack right away.'],
-  ['Rituals and Intervene', 'Saved Leylines let you answer your opponent.'],
+  ['The phases', 'Beginning, Action, Combat, Concentrate. The turn track shows where you are.'],
+  ['Attacking', 'Once a turn: as your Action, or right after one. Attacking and blocking exhaust a creature.'],
+  ['Concentrate', 'Only ready Leylines with Concentrate on them, and not on a turn you use an Edict.'],
+  ['Your Nexus Lord', 'Click it for its Edict, and meet its goal to Ascend. Your cards read its Intelligence and Leadership.'],
+  ['Responding', 'With Intervene and a few ready Leylines, you can answer your opponent.'],
+  ['Reading cards', 'Point at any card you can see, even one still being cast.'],
 ];
 
 /** Curasais speaks up once "Victory" has landed and their bubble is in. */
-const CONGRATS = 't5-16-congratulations';
+const CONGRATS = 't6-10-congratulations';
 const CONGRATS_AFTER_MS = 1300;
 
 function Ending() {
@@ -309,10 +323,10 @@ function Ending() {
           ))}
         </ul>
         <div className="tut-byhand">
-          <b>In a real game, you keep score</b>
+          <b>Real games work the same way</b>
           <p>
-            The tutorial handled damage, counters and Edicts for you. In a real game you do it by hand: click <b>Health</b> and <b>Focus</b> to change them, and
-            right-click a card for counters, tokens and moves.
+            Damage, counters and triggers are handled for you. If you ever need to fix something by hand, click <b>Health</b> or <b>Focus</b> to change it, or
+            right-click a card.
           </p>
         </div>
         <div className="match-outro-actions">
@@ -330,7 +344,6 @@ function Ending() {
 
 export function TutorialLayer() {
   const bubble = useTutorialStore((s) => s.bubble);
-  const pops = useTutorialStore((s) => s.pops);
   const won = useTutorialStore((s) => s.won);
   const turn = useGameStore((s) => s.state?.turn ?? 1);
 
@@ -344,8 +357,10 @@ export function TutorialLayer() {
 
   // The enlarged card only goes away when the mouse moves, so a card that
   // moved or died under a still mouse would leave it sitting on the bubble.
+  // One that's still being pointed at stays up.
   useEffect(() => {
-    useUIStore.getState().setHoveredCard(null);
+    const { hoveredCardId, setHoveredCard } = useUIStore.getState();
+    if (hoveredCardId && (won || !document.querySelector(`[data-card-id="${CSS.escape(hoveredCardId)}"]:hover`))) setHoveredCard(null);
   }, [bubble?.id, won]);
 
   // Right-click menus are for doing things by hand: not here.
@@ -365,9 +380,6 @@ export function TutorialLayer() {
   return createPortal(
     <>
       {bubble && !won && <Spotlight bubble={bubble} />}
-      {pops.map((p) => (
-        <PopNumber key={p.id} pop={p} />
-      ))}
       {won && <Ending />}
     </>,
     document.body,

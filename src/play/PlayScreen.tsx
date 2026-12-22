@@ -12,7 +12,7 @@ import { useGameStore } from '../engine/store';
 import { isAdmin } from '../net/adminGate';
 import { useAuthStore } from '../net/authStore';
 import { resolveRejoin, watchRoomHandshake } from '../net/matchHandshake';
-import { useMultiplayerStore } from '../net/multiplayerStore';
+import { REJOIN_KEY, useMultiplayerStore } from '../net/multiplayerStore';
 import { isSupabaseConfigured } from '../net/supabaseClient';
 import { tutorialFinishedBefore, useTutorialStore } from '../tutorial/tutorialStore';
 import { AccountDialog } from './AccountDialog';
@@ -96,11 +96,15 @@ export function PlayScreen({ onOpenDeckBuilder, onOpenCardEditor }: PlayScreenPr
   const rejoinAttempted = useRef(false);
   useEffect(() => {
     if (!authInitialized || !user || rejoinAttempted.current) return;
-    const code = new URLSearchParams(window.location.search).get('room');
+    const code = new URLSearchParams(window.location.search).get('room') ?? sessionStorage.getItem(REJOIN_KEY);
     if (!code) return;
     rejoinAttempted.current = true;
-    resolveRejoin(code, user.id)
+    let timer = 0;
+    let tries = 0;
+    const rejoin = () => resolveRejoin(code, user.id)
       .then((seat) => {
+        sessionStorage.removeItem(REJOIN_KEY);
+        // Not a room of theirs (a stale or invalid link): the setup screen as usual.
         if (!seat) return;
         // Online first: useOnlineRoom cancels a room that's waiting while in Practice.
         setMode('online');
@@ -114,9 +118,14 @@ export function PlayScreen({ onOpenDeckBuilder, onOpenCardEditor }: PlayScreenPr
         watchRoomHandshake(seat.roomId, seat.mySeat, seat.isHost);
       })
       .catch(() => {
-        /* stale/invalid room in the URL — fall through to the normal setup screen */
+        // Couldn't ask just now: a match isn't given up for that.
+        if (tries++ < 8) timer = window.setTimeout(rejoin, Math.min(1000 * 2 ** (tries - 1), 8000));
       });
-  }, [authInitialized, user, setMode]);
+    void rejoin();
+    return () => window.clearTimeout(timer);
+    // The account, not each renewal of its sign-in.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authInitialized, user?.id, setMode]);
 
   // ---- Starting ----
   const startPractice = () => {

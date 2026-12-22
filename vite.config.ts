@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -35,9 +35,50 @@ function outroSave(): Plugin {
   }
 }
 
+/**
+ * Dev only: lets the card sound audition page (scripts/cue-try/index.html) put
+ * the take you choose into the game. `POST /__cue/pick?id=c160&take=1` copies
+ * that take into public/audio/cards/ and notes the choice in its cards.json.
+ */
+function cuePick(): Plugin {
+  return {
+    name: 'cue-pick',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/__cue/pick', (req, res) => {
+        const q = new URL(req.url ?? '', 'http://x').searchParams
+        const list = fileURLToPath(new URL('./scripts/cue-try/cards.json', import.meta.url))
+        const cards = JSON.parse(readFileSync(list, 'utf8')) as { aff: string; id: string; kind: 'v' | 'e'; n: number; pick: number; chosen?: boolean }[]
+        const card = cards.find((c) => c.id === q.get('id'))
+        const take = Number(q.get('take'))
+        if (req.method !== 'POST' || !card || !Number.isInteger(take) || take < 1 || take > card.n) {
+          res.statusCode = 400
+          res.end('bad request')
+          return
+        }
+        try {
+          // A card that speaks has two clips: the voice, and the sounds around it.
+          for (const part of card.kind === 'v' ? ['-voice', '-fx'] : [''])
+            copyFileSync(
+              fileURLToPath(new URL(`./scripts/cue-try/${card.aff}/${card.id}-${card.kind}${take}${part}.aac`, import.meta.url)),
+              fileURLToPath(new URL(`./public/audio/cards/${card.aff}/${card.id}${part}.aac`, import.meta.url)),
+            )
+          card.pick = take
+          card.chosen = true
+          writeFileSync(list, JSON.stringify(cards, null, 1))
+          res.end(JSON.stringify({ id: card.id, take }))
+        } catch (e) {
+          res.statusCode = 500
+          res.end(String(e))
+        }
+      })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), outroSave()],
+  plugins: [react(), outroSave(), cuePick()],
   server: {
     watch: {
       // "Web Design Elements" is a scratch folder of raw source assets

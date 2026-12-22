@@ -96,6 +96,11 @@ export interface TextFieldLayout {
    * box is often taller than its text and top-anchored text reads as
    * "sitting too high" against the banner art. Default 'top'. */
   vAlign?: 'top' | 'middle';
+  /** For a one-line nameplate: the capitals sit exactly halfway up the box
+   * at whatever size the name shrank to (tails like y and g hang below), and
+   * the first letter's own edge, not its blank side margin, meets the box's
+   * left edge. */
+  centerOnCapitals?: boolean;
 }
 
 // Real spec, calibrated against a reference card export (non-Nexus Lord,
@@ -244,7 +249,7 @@ export const CARD_LAYOUT = {
     x: 159, y: 114, w: 438, h: 50,
     font: '"Obra Letra", Cinzel, serif', weight: 700, color: '#1c1a16',
     maxFontPx: Math.round(9.5 * PT_TO_PX), minFontPx: Math.round(9.5 * PT_TO_PX * 0.6), align: 'left',
-    singleLine: true,
+    singleLine: true, centerOnCapitals: true,
   } satisfies TextFieldLayout,
   // The three stat values, drawn centered in the value circles stacked at
   // the frame's bottom-left (top to bottom: Intelligence, Leadership,
@@ -316,7 +321,7 @@ export const CARD_LAYOUT = {
     x: 159, y: 114, w: 438, h: 50,
     font: '"Obra Letra", Cinzel, serif', weight: 700, color: NL_BACK_TEXT_COLOR,
     maxFontPx: Math.round(9.5 * PT_TO_PX), minFontPx: Math.round(9.5 * PT_TO_PX * 0.6), align: 'left',
-    singleLine: true,
+    singleLine: true, centerOnCapitals: true,
   } satisfies TextFieldLayout,
   nlbAttack: {
     x: 148, y: 733, w: 43, h: 43,
@@ -1062,6 +1067,127 @@ export function drawNlRulesBoxBanners(ctx: CanvasRenderingContext2D, img: HTMLIm
   });
 }
 
+// Every Edict and Ultimate scroll that opens a floating box sits this far
+// below the box's ornamental bar, whatever the affinity's bar looks like —
+// about 5px at the size the editor and the game show a card.
+const EDICT_BAR_GAP = 9;
+const EDICT_ICON_KEYS = new Set(['focus', 'whitefocus', 'ultimate']);
+/** The least room such a box leaves between its last line and its bottom bar; it grows upward to keep it. */
+const NL_RULES_BOX_MIN_CLEAR = 5;
+
+interface NlRulesBoxBars {
+  /** Where the top bar ends, for each column, in card pixels from the box's top. */
+  top: number[];
+  /** Where the bottom bar begins, for each column, in card pixels from the box's top. */
+  bottom: number[];
+}
+
+// Where the two ornamental bars end and the plain fill begins — read off the
+// banner itself, since each affinity's bar is its own thickness and shape
+// (Corruption's roots, Primal's vine). The edge is the innermost sharp change
+// down a column; the soft shadow some bars cast on the fill is too gradual to
+// count.
+const barsCache = new WeakMap<HTMLImageElement, Map<string, NlRulesBoxBars>>();
+const BAR_EDGE_CHANGE = 45;
+function nlRulesBoxBars(img: HTMLImageElement, box: NlRulesBox): NlRulesBoxBars | null {
+  const w = Math.ceil(box.w);
+  const h = Math.ceil(box.h);
+  const key = `${w}x${h}`;
+  const cached = barsCache.get(img)?.get(key);
+  if (cached) return cached;
+  const bars: NlRulesBoxBars = { top: [], bottom: [] };
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    drawNlRulesBoxBanners(ctx, img, [{ ...box, x: 0, y: 0 }]);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    const changesAt = (x: number, y: number) => {
+      const p = (y * w + x) * 4;
+      const q = p + w * 4;
+      return [0, 1, 2, 3].reduce((sum, c) => sum + Math.abs(data[p + c] - data[q + c]), 0) > BAR_EDGE_CHANGE;
+    };
+    const reach = Math.floor(h * 0.4);
+    for (let x = 0; x < w; x += 1) {
+      let top = reach;
+      while (top > 0 && !changesAt(x, top - 1)) top -= 1;
+      let bottom = h - reach;
+      while (bottom < h - 1 && !changesAt(x, bottom)) bottom += 1;
+      bars.top.push(top);
+      bars.bottom.push(bottom + 1);
+    }
+  } catch {
+    return null; // Tainted canvas: the text keeps its usual top padding.
+  }
+  const sizes = barsCache.get(img) ?? new Map<string, NlRulesBoxBars>();
+  sizes.set(key, bars);
+  barsCache.set(img, sizes);
+  return bars;
+}
+
+const middleOf = (values: number[]) => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0;
+
+/** Where the top of a scroll spanning `left`–`right` belongs in this box, or null if its bar can't be read. */
+function edictTopIn(box: NlRulesBox, img: HTMLImageElement | null | undefined, left: number, right: number): number | null {
+  const bars = img ? nlRulesBoxBars(img, box) : null;
+  if (!bars) return null;
+  // The bar's own line, not a gem hanging off it (Arcane's covers part of the scroll's width).
+  const depth = middleOf(bars.top.slice(Math.max(0, Math.floor(left - box.x)), Math.ceil(right - box.x)));
+  return depth > 0 ? box.y + depth + EDICT_BAR_GAP : null;
+}
+
+const opensWithEdict = (text: string) => {
+  const first = tokenizeRulesText(text).find((t) => t.kind !== 'break');
+  return first?.kind === 'icon' && EDICT_ICON_KEYS.has(first.key);
+};
+
+/**
+ * The boxes as they're drawn: one whose text the scroll's spacing would push
+ * into its bottom bar grows upward to fit, and the boxes above it move up as
+ * much, so the stack keeps its gaps.
+ */
+function fitNlRulesBoxes(
+  boxes: NlRulesBox[],
+  img: HTMLImageElement,
+  back: boolean,
+  affinity: Affinity | undefined,
+  iconImages: IconImages,
+): NlRulesBox[] {
+  const scratch = document.createElement('canvas').getContext('2d');
+  if (!scratch) return boxes;
+  let raised = 0;
+  return boxes.map((stored) => {
+    let box = { ...stored, y: stored.y - raised };
+    if (!box.text || !opensWithEdict(box.text)) return box;
+    // Growing can let the text back up a size, so check again until it fits.
+    for (let tries = 0; tries < 4; tries += 1) {
+      const bars = nlRulesBoxBars(img, box);
+      const end = drawNlRulesBoxText(scratch, box, img, back, affinity, iconImages);
+      if (!bars || end === null) break;
+      const short = Math.ceil(NL_RULES_BOX_MIN_CLEAR - (box.y + middleOf(bars.bottom) - end));
+      if (short <= 0) break;
+      box = { ...box, y: box.y - short, h: box.h + short };
+      raised += short;
+    }
+    return box;
+  });
+}
+
+function drawNlRulesBoxText(
+  ctx: CanvasRenderingContext2D,
+  box: NlRulesBox,
+  img: HTMLImageElement | null | undefined,
+  back: boolean,
+  affinity: Affinity | undefined,
+  iconImages: IconImages,
+): number | null {
+  return wrapAndFitText(ctx, box.text, nlRulesBoxTextLayout(box, back, affinity), iconImages, (left, right) =>
+    edictTopIn(box, img, left, right),
+  );
+}
+
 // Interior padding for a floating box's text — clears the ornamental bars
 // vertically and the rounded ends horizontally. The text is anchored to
 // the TOP of the banner's pale interior (top pad is larger than bottom to
@@ -1390,19 +1516,22 @@ function tokenWidth(
 // Greedy word/icon-wrap via measureText, shrinking font size a pixel at a
 // time from maxFontPx until the wrapped block fits the box (or minFontPx is
 // reached, at which point it renders anyway rather than silently vanishing).
+// Returns where the last line ends, letter tails included (null: no text).
 export function wrapAndFitText(
   ctx: CanvasRenderingContext2D,
   text: string,
   layout: TextFieldLayout,
   iconImages: IconImages = {},
-): void {
+  /** Where a scroll opening the text should have its top, given the span it covers. */
+  edictTop?: (left: number, right: number) => number | null,
+): number | null {
   const lineHeightRatio = layout.lineHeightRatio ?? DEFAULT_LINE_HEIGHT_RATIO;
   // A nameplate (or any other singleLine field) never wraps at all, so a
   // manual line break in its source text wouldn't mean anything sensible —
   // drop those tokens rather than special-casing them in the row-width loop
   // below.
   const tokens = layout.singleLine ? tokenizeRulesText(text).filter((t) => t.kind !== 'break') : tokenizeRulesText(text);
-  if (tokens.length === 0) return;
+  if (tokens.length === 0) return null;
 
   // Set before any measuring happens (not just before the final draw pass,
   // as before) so iconGlyphMetrics' offsets are measured against the same
@@ -1476,6 +1605,25 @@ export function wrapAndFitText(
   // that was measured is exactly the block being centered.
   const blockHeight = lines.reduce((sum, l) => sum + (l.length > 0 ? 1 : BLANK_LINE_HEIGHT_RATIO), 0) * fontPx * lineHeightRatio;
   let nextLineY = layout.y + (layout.vAlign === 'middle' ? Math.max(0, (layout.h - blockHeight) / 2) : 0);
+  // A box opening with an Edict or Ultimate scroll: the whole block moves so
+  // that scroll lands where `edictTop` puts it (EDICT_BAR_GAP below the bar).
+  const opener = edictTop ? tokens.find((t) => t.kind !== 'break') : undefined;
+  if (edictTop && opener?.kind === 'icon' && EDICT_ICON_KEYS.has(opener.key) && iconImages[opener.key]) {
+    const asset = iconImages[opener.key];
+    const size = iconRenderedSize(asset, iconMetrics.size);
+    const left = layout.x + iconGap;
+    const top = edictTop(left, left + iconDrawWidth(asset, size));
+    const blankAbove = tokens.indexOf(opener) * fontPx * lineHeightRatio * BLANK_LINE_HEIGHT_RATIO;
+    if (top !== null) nextLineY = top - (iconMetrics.yOffset + iconMetrics.size / 2 - size / 2 + asset.yNudge) - blankAbove;
+  }
+  let inkInset = 0;
+  if (layout.centerOnCapitals) {
+    // Baseline is 'top' here, so ascent is negative: the gap above the letter.
+    const capital = ctx.measureText('H');
+    nextLineY = layout.y + layout.h / 2 - (capital.actualBoundingBoxDescent - capital.actualBoundingBoxAscent) / 2;
+    const first = tokens[0];
+    if (layout.align === 'left' && first.kind === 'word') inkInset = ctx.measureText(first.text).actualBoundingBoxLeft;
+  }
   const lineYPositions = lines.map((lineTokens) => {
     const y = nextLineY;
     nextLineY += fontPx * lineHeightRatio * (lineTokens.length > 0 ? 1 : BLANK_LINE_HEIGHT_RATIO);
@@ -1491,7 +1639,7 @@ export function wrapAndFitText(
         ? layout.x + (layout.w - lineWidth) / 2
         : layout.align === 'right'
           ? layout.x + layout.w - lineWidth
-          : layout.x;
+          : layout.x + inkInset;
     const y = lineYPositions[i];
     let cursorX = startX;
     // Every draw call below is manually positioned via cursorX, so text
@@ -1555,6 +1703,9 @@ export function wrapAndFitText(
       cursorX += width + spaceWidth;
     });
   });
+
+  ctx.font = tokenFont(layout, fontPx, false);
+  return lineYPositions[lineYPositions.length - 1] + ctx.measureText('g').actualBoundingBoxDescent;
 }
 
 export interface CardTextFields {
@@ -1600,8 +1751,25 @@ export interface CardTextFields {
   affinity?: Affinity;
 }
 
-export function drawCardText(ctx: CanvasRenderingContext2D, fields: CardTextFields, iconImages: IconImages = {}): void {
+/**
+ * {ultimate:7} draws the scroll in the card's own affinity colors, from the
+ * icon uploaded as "ultimate" + the affinity ("ultimatearcane"). The tag
+ * itself stays {ultimate:N}, which is what the game's rules reader knows. An
+ * affinity with no scroll of its own keeps the plain "ultimate" icon.
+ */
+function withAffinityIcons(iconImages: IconImages, affinity?: string): IconImages {
+  const own = affinity ? iconImages[`ultimate${affinity.toLowerCase()}`] : undefined;
+  return own ? { ...iconImages, ultimate: own } : iconImages;
+}
+
+export function drawCardText(
+  ctx: CanvasRenderingContext2D,
+  fields: CardTextFields,
+  allIcons: IconImages = {},
+  nlRulesBoxImage?: HTMLImageElement | null,
+): void {
   const { affinity } = fields;
+  const iconImages = withAffinityIcons(allIcons, affinity);
   if (fields.template === 'nexusLord' || fields.template === 'nexusLordBack') {
     // A different card shape entirely, not a variation on the regular
     // layout — full-bleed art, name plate, stat circles with their uploaded
@@ -1623,7 +1791,7 @@ export function drawCardText(ctx: CanvasRenderingContext2D, fields: CardTextFiel
       wrapAndFitText(ctx, String(fields.health), getTextFieldLayout(back ? 'nlbHealth' : 'nlHealth', affinity), iconImages);
     if (fields.rulesText) wrapAndFitText(ctx, fields.rulesText, getTextFieldLayout(back ? 'nlbRulesText' : 'nlRulesText', affinity), iconImages);
     fields.nlRulesBoxes?.forEach((box) => {
-      if (box.text) wrapAndFitText(ctx, box.text, nlRulesBoxTextLayout(box, back, affinity), iconImages);
+      if (box.text) drawNlRulesBoxText(ctx, box, nlRulesBoxImage, back, affinity, iconImages);
     });
     return;
   }
@@ -1778,8 +1946,12 @@ export async function renderCard(canvas: HTMLCanvasElement, input: RenderCardInp
     // Above the art, under the frame — the frame's border overlaps a box
     // that runs to the card edge, per the reference design.
     const nlTemplate = input.fields.template === 'nexusLord' || input.fields.template === 'nexusLordBack' ? input.fields.template : null;
-    if (input.nlRulesBoxImage && nlTemplate && input.fields.nlRulesBoxes?.length) {
-      drawNlRulesBoxBanners(ctx, input.nlRulesBoxImage, input.fields.nlRulesBoxes);
+    let { fields } = input;
+    if (input.nlRulesBoxImage && nlTemplate && fields.nlRulesBoxes?.length) {
+      const icons = withAffinityIcons(input.iconImages ?? {}, fields.affinity);
+      const boxes = fitNlRulesBoxes(fields.nlRulesBoxes, input.nlRulesBoxImage, nlTemplate === 'nexusLordBack', fields.affinity, icons);
+      fields = { ...fields, nlRulesBoxes: boxes };
+      drawNlRulesBoxBanners(ctx, input.nlRulesBoxImage, boxes);
     }
     // Full-card PSD exports (every variant-template frame, and newer regular
     // frames — see isFullCardFrameExport) carry the whole card's footprint:
@@ -1808,7 +1980,7 @@ export async function renderCard(canvas: HTMLCanvasElement, input: RenderCardInp
     if (input.nlStatIcons && nlTemplate) {
       drawNexusLordStatIcons(ctx, input.nlStatIcons, nlTemplate, input.fields.affinity);
     }
-    drawCardText(ctx, input.fields, input.iconImages ?? {});
+    drawCardText(ctx, fields, input.iconImages ?? {}, input.nlRulesBoxImage);
   } finally {
     ctx.restore();
   }

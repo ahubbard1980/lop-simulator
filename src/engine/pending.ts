@@ -365,7 +365,11 @@ export function lordAlternatives(state: GameState, item: Pending, id: string): C
 function offer(draft: GameState, item: Pending) {
   const asks = isSeated(draft, other(item.player)) && !draft.turnUse?.[other(item.player)]?.letAll;
   if (asks) (draft.pending ??= []).push({ ...item, stage: 'answer', who: other(item.player) });
-  else carryOut(draft, item, { behind: true });
+  else {
+    // Noted all the same, so the screen shows it on the stack and resolving (ChantsZone.tsx).
+    noteResolved(draft, item, (item.picks ?? []).flat());
+    carryOut(draft, item, { behind: true });
+  }
 }
 
 /** A trigger goes on the stack the way card triggers do (§5.1): it waits with them for what's resolving to finish, then goes on top, the Initiative player's above the other's. */
@@ -612,11 +616,20 @@ function refund(draft: GameState, item: Pending) {
 /** A Lord's start-of-turn trigger has been clicked off the stack: carry it out. */
 export function startOfTurn(draft: GameState, card: CardInstance | undefined, id: string) {
   if (!card || draft.scripted) return;
-  if (card.zone !== 'nexusLord') return startOfCard(draft, card, id);
-  const def = lordDef(card);
-  const face = faceOf(card);
-  const ability = def?.[face].startOfTurn;
-  if (ability) fire(draft, id, card.owner, card, `${face}.${ability.id}`, ability);
+  // It may go straight on the stack or wait its turn there (stack()).
+  const queued = () => [...(draft.pending ?? []), ...(draft.waiting ?? [])];
+  const before = new Set(queued().map((p) => p.id));
+  if (card.zone !== 'nexusLord') startOfCard(draft, card, id);
+  else {
+    const def = lordDef(card);
+    const face = faceOf(card);
+    const ability = def?.[face].startOfTurn;
+    if (ability) fire(draft, id, card.owner, card, `${face}.${ability.id}`, ability);
+  }
+  // What it asks (which Knight, say) is the tray card's own question, not a second trigger.
+  queued().forEach((p) => {
+    if (!before.has(p.id)) p.fromTray = true;
+  });
 }
 
 /** Any other card's. One the game can't read is the player's to carry out; they've just said it's done. */

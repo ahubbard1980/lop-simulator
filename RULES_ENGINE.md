@@ -127,11 +127,14 @@ Engine, in `src/engine/rules/`:
 entries (`lordAbilities.ts`) on the same stack.
 
 Screen, in `src/components/`: `playCards.ts` (what a drag or click means),
-`CombatBar` (attackers, blockers, the steps), `CombatFx` (the blows, from
+`CombatBar` (attackers, blockers, the steps; its buttons are beside the Nexus
+Lord, `ActionSlot`), `aim` (choosing on the board with an arrow, and clicking
+away to undo), `CombatFx` (the blows, from
 `state.blows`), `DividePanel` (sharing out damage), `AbilityMenu`,
 `AbilityPrompt`, `Notice` (why not, and "Put it there anyway").
 
-The tutorial is scripted and uses none of this. In Practice no one sits across
+The tutorial (`src/tutorial`) is a real game on this engine: its script asks for
+the player's moves and makes Khaz's. In Practice no one sits across
 the table, so the Action is always the player's.
 
 ## Decided

@@ -1,6 +1,7 @@
 import { useGameStore } from '../engine/store';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import { ChatLog } from './ChatLog';
+import { TurnTrack } from './TurnTrack';
 import { MatchInfo } from './MatchInfo';
 import { ButtonBar } from './ButtonBar';
 import { TutorialPanel } from '../tutorial/TutorialLayer';
@@ -17,6 +18,7 @@ export function Sidebar() {
 
   return (
     <div className="sidebar">
+      <TurnTrack />
       <ChatLog />
       <MatchInfo />
       {inTutorial ? <TutorialPanel /> : <ButtonBar onLeave={handleLeave} netMode={!!mySeat} />}

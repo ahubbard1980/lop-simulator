@@ -20,7 +20,7 @@ export const TUTORIAL_PLAYER_DECK: Deck = {
     { key: 'Divinity::Dawnsong Acolyte', count: 3 },
     { key: 'Divinity::Faithbound Sister', count: 3 },
     { key: 'Divinity::Knight of the Final Light', count: 3 },
-    { key: 'Divinity::Aethered Witness', count: 3 },
+    { key: 'Divinity::Echoing Prayer', count: 3 },
     { key: 'Divinity::Vindicator of Seris', count: 3 },
     { key: 'Prismatic::Shardling Skitterer', count: 3 },
     { key: "Divinity::Light's Protectorate", count: 3 },
@@ -59,12 +59,13 @@ export const C = {
   holyFire: 'tut-p1-holy-fire',
   forLumoria: 'tut-p1-for-lumoria',
   knight2: 'tut-p1-knight-2',
+  prayer: 'tut-p1-prayer',
   khaz: 'tut-p2-lord',
   watcher: 'tut-p2-watcher',
   shade: 'tut-p2-shade',
+  wraith: 'tut-p2-wraith',
   skirmisher: 'tut-p2-skirmisher',
   skirmisher2: 'tut-p2-skirmisher-2',
-  favor: 'tut-p2-favor',
   fragment: 'tut-p2-fragment',
 } as const;
 
@@ -85,9 +86,10 @@ const PLAYER_TOP: Stacked[] = [
   ['Shardling Skitterer', C.skitterer],
   ['Holy Fire', C.holyFire],
   [L1],
-  ['For Lumoria!', C.forLumoria],
   ['Knight of the Final Light', C.knight2],
+  ['For Lumoria!', C.forLumoria],
   [L1],
+  ['Echoing Prayer', C.prayer],
 ];
 const OPPONENT_TOP: Stacked[] = [
   [L2],
@@ -96,14 +98,15 @@ const OPPONENT_TOP: Stacked[] = [
   ['Bonefield Watcher', C.watcher],
   ['Hollow Shade', C.shade],
   ['Oathbound Skirmisher', C.skirmisher],
-  ['Flesh for Favor', C.favor],
+  [L2],
   [L2],
   // Bonefield Watcher mills these two on turn 2.
   ['Duskfall Rats'],
   ['Crimson Hierophant'],
   ['Tempting Fragment', C.fragment],
-  [L2],
   ['Oathbound Skirmisher', C.skirmisher2],
+  [L2],
+  ['Thornspire Wraith', C.wraith],
 ];
 
 function stackDeck(owner: PlayerId, deck: Deck, top: Stacked[], lordId: string, index: Map<string, CardTemplate>, seed: number): CardInstance[] {
@@ -146,7 +149,6 @@ export function buildTutorialState(): GameState {
     log: [{ id: 'log_start', timestamp: Date.now(), player: null, message: 'The tutorial begins.', kind: 'action' }],
     // Two seats, with the other hand face down, as online (the script plays p2).
     mode: 'hotseat',
-    scripted: true,
     rngState: seed,
   };
 }

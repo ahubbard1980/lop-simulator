@@ -1,19 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { useGameStore } from '../engine/store';
-import { useUIStore } from '../engine/uiStore';
+import { useUIStore, type AimFrom } from '../engine/uiStore';
+import { aimElement, pointer } from './aim';
 
-// Where an arrow visually starts/ends on a card: bottom-center (right where
-// the arrow-button handle sits) for the source, dead-center for the target
-// — reads as "pointing into" the target rather than just grazing its edge.
-function sourcePoint(rect: DOMRect) {
-  return { x: rect.left + rect.width / 2, y: rect.bottom - 6 };
-}
-/** In combat an arrow leaves the edge of the card that faces what it's going for. */
-function facingPoint(rect: DOMRect, to: DOMRect) {
-  const up = to.top + to.height / 2 < rect.top + rect.height / 2;
-  return { x: rect.left + rect.width / 2, y: up ? rect.top + 8 : rect.bottom - 8 };
-}
-function targetPoint(rect: DOMRect) {
+// An arrow runs from the middle of one card to the middle of the other.
+function middleOf(rect: DOMRect) {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
 
@@ -32,7 +23,7 @@ const CURVE_MAX = 90;
 const HEAD_LEN = 17;
 const HEAD_HALF_W = 8.5;
 /** The body's half-width at its tail and where it meets the head, px. */
-const TAIL_HALF_W = 0.6;
+const TAIL_HALF_W = 1.3;
 const NECK_HALF_W = 2.6;
 
 type Pt = { x: number; y: number };
@@ -117,18 +108,21 @@ function arrowGeometry(from: Pt, to: Pt): ArrowGeometry {
 }
 
 /** One arrow's drawing: glow, tapered body, travelling light, head, source anchor and (if placed) a target reticle. */
-/** Gold by hand; red for an attack, blue for a block. */
+/** Gold for a card or ability's choice; red in combat. */
 type Tone = 'attack' | 'block';
-const TONES: Record<Tone | 'gold', [string, string]> = { gold: ['#e8c977', '#fff1c4'], attack: ['#ff6a4a', '#ffd0bf'], block: ['#6fb4ff', '#dcefff'] };
+const GOLD = ['#e8c977', '#fff1c4'];
+const RED = ['#ff6a4a', '#ffd0bf'];
+/** The pointer has to be this far from the middle of a card for an arrow out of it, px. */
+const SHORTEST = 34;
 
 function ArrowShape({ g, gradId, draft = false, tone }: { g: ArrowGeometry; gradId: string; draft?: boolean; tone?: Tone }) {
-  const [body, tip] = TONES[tone ?? 'gold'];
+  const [body, tip] = tone ? RED : GOLD;
   return (
     <>
         <defs>
           <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1={g.from.x} y1={g.from.y} x2={g.to.x} y2={g.to.y}>
-            <stop offset="0" stopColor={body} stopOpacity="0.35" />
-            <stop offset="0.6" stopColor={body} stopOpacity="0.9" />
+            <stop offset="0" stopColor={body} stopOpacity="0.8" />
+            <stop offset="0.6" stopColor={body} stopOpacity="0.92" />
             <stop offset="1" stopColor={tip} />
           </linearGradient>
         </defs>
@@ -136,7 +130,7 @@ function ArrowShape({ g, gradId, draft = false, tone }: { g: ArrowGeometry; grad
         <path d={g.body} className="arrow-body" fill={`url(#${gradId})`} />
         <path d={g.spine} className={`arrow-flow${draft ? ' arrow-flow-draft' : ''}`} />
         <path d={g.head} className="arrow-head" />
-        <circle cx={g.from.x} cy={g.from.y} r={3.2} className="arrow-anchor" />
+        <circle cx={g.from.x} cy={g.from.y} r={4.2} className="arrow-anchor" />
         {!draft && (
           <g className="arrow-reticle" transform={`translate(${g.to.x.toFixed(1)} ${g.to.y.toFixed(1)})`}>
             <circle r={15} className="arrow-reticle-ring" />
@@ -147,34 +141,56 @@ function ArrowShape({ g, gradId, draft = false, tone }: { g: ArrowGeometry; grad
     );
   }
 
+/**
+ * An arrow being aimed: from a card in play or something on the stack to the
+ * pointer, for as long as something is being chosen for it. Its reticle shows
+ * over a card that can be chosen. Not until what it comes from has landed on
+ * the stack (aim.ts); followed frame by frame, since cards there shuffle along.
+ */
+function AimArrow({ from, tone }: { from: AimFrom; tone?: Tone }) {
+  const [shown, setShown] = useState<{ g: ArrowGeometry; onLegal: boolean } | null>(null);
+  const { stack, card } = from;
+  useLayoutEffect(() => {
+    let frame = 0;
+    let last = '';
+    const follow = () => {
+      frame = requestAnimationFrame(follow);
+      const el = aimElement({ stack, card });
+      const r = el?.getBoundingClientRect();
+      const { x, y, onLegal } = pointer;
+      const away = !!r?.width && pointer.seen && Math.hypot(x - middleOf(r).x, y - middleOf(r).y) > SHORTEST;
+      const now = away ? [r!.left, r!.top, r!.width, x, y, onLegal].join() : '';
+      if (now === last) return;
+      last = now;
+      setShown(away ? { g: arrowGeometry(middleOf(r!), { x, y }), onLegal } : null);
+    };
+    frame = requestAnimationFrame(follow);
+    return () => cancelAnimationFrame(frame);
+  }, [stack, card]);
+  if (!shown) return null;
+  return (
+    <svg className="arrow-layer is-aim">
+      <g className={tone ? `arrow-fight is-${tone}` : undefined}>
+        <ArrowShape g={shown.g} gradId="arrow-grad-aim" draft={!shown.onLegal} tone={tone} />
+      </g>
+    </svg>
+  );
+}
+
   // Renders every persisted targeting/blocking arrow (see reducer.ts's
-  // CREATE_ARROW/REMOVE_ARROW) plus the live in-progress one while a player is
-  // mid-drag from a card's arrow handle (see DraggableCard/CardView's
-  // arrowButton + Board.tsx's pointermove/pointerup wiring below). A fixed,
+  // CREATE_ARROW/REMOVE_ARROW: nothing makes them any more, but an older game
+  // may hold some), combat's, and the one being aimed. A fixed,
   // full-viewport SVG overlay rather than per-zone elements, since an arrow
   // routinely spans across the two players' halves.
   export function ArrowLayer() {
     const state = useGameStore((s) => s.state);
     const dispatch = useGameStore((s) => s.dispatch);
     const activeViewer = useUIStore((s) => s.activeViewer);
-    const arrowDraft = useUIStore((s) => s.arrowDraft);
     const plan = useUIStore((s) => s.combatPlan);
-    // A hunter being aimed (CombatBar): its red arrow follows the pointer.
-    const aim = plan?.kind === 'attack' && plan.now && plan.now in plan.picks ? plan.now : null;
-    const pointer = useRef<{ x: number; y: number } | null>(null);
-    const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
-    useEffect(() => {
-      const seen = (e: PointerEvent) => (pointer.current = { x: e.clientX, y: e.clientY });
-      window.addEventListener('pointermove', seen, true);
-      return () => window.removeEventListener('pointermove', seen, true);
-    }, []);
-    useEffect(() => {
-      setCursor(aim ? pointer.current : null);
-      if (!aim) return;
-      const follow = (e: PointerEvent) => setCursor({ x: e.clientX, y: e.clientY });
-      window.addEventListener('pointermove', follow, true);
-      return () => window.removeEventListener('pointermove', follow, true);
-    }, [aim]);
+    // A hunter being aimed (CombatBar): its red arrow follows the pointer. A blocker looking for its attacker: one too.
+    const aim = plan?.now && (plan.kind === 'block' || plan.now in plan.picks) ? plan.now : null;
+    // Something being chosen for a card or ability (AbilityPrompt): a gold one, from its place on the stack.
+    const aimFrom = useUIStore((s) => s.aimFrom);
     // The combat under way, and what's being chosen for it.
     const fights = useMemo(() => {
       const out: { id: string; from: string; to: string; tone: Tone }[] = [];
@@ -201,11 +217,9 @@ function ArrowShape({ g, gradId, draft = false, tone }: { g: ArrowGeometry; grad
         ids.add(a.fromCardId);
         ids.add(a.toCardId);
       });
-      if (arrowDraft) ids.add(arrowDraft.fromCardId);
-      if (aim) ids.add(aim);
       fights.forEach((f) => ids.add(f.from).add(f.to));
       return ids;
-    }, [arrows, arrowDraft, fights, aim]);
+    }, [arrows, fights]);
 
     // Card positions live in the DOM, not in React state, so they have to be
     // re-measured after each relevant commit rather than computed inline
@@ -242,17 +256,9 @@ function ArrowShape({ g, gradId, draft = false, tone }: { g: ArrowGeometry; grad
         const from = rects[arrow.fromCardId];
         const to = rects[arrow.toCardId];
         if (!from || !to) return null;
-        return { id: arrow.id, g: arrowGeometry(sourcePoint(from), targetPoint(to)) };
+        return { id: arrow.id, g: arrowGeometry(middleOf(from), middleOf(to)) };
       })
       .filter((p): p is { id: string; g: ArrowGeometry } => !!p);
-
-    const draftFrom = arrowDraft ? rects[arrowDraft.fromCardId] : null;
-    const draftG = draftFrom && arrowDraft ? arrowGeometry(sourcePoint(draftFrom), { x: arrowDraft.x, y: arrowDraft.y }) : null;
-    const aimFrom = aim ? rects[aim] : null;
-    // Hidden while the pointer is still on the hunter itself.
-  const off = cursor && aimFrom ? Math.hypot(cursor.x - (aimFrom.left + aimFrom.width / 2), cursor.y - (aimFrom.top + aimFrom.height / 2)) : 0;
-  const aimTo = cursor && aimFrom && off > aimFrom.height * 0.6 ? cursor : null;
-    const aimG = aimFrom && aimTo ? arrowGeometry(facingPoint(aimFrom, new DOMRect(aimTo.x, aimTo.y, 0, 0)), aimTo) : null;
 
     return (
       <>
@@ -270,25 +276,14 @@ function ArrowShape({ g, gradId, draft = false, tone }: { g: ArrowGeometry; grad
             a &&
             b && (
               <g key={id} className={`arrow-fight is-${tone}`}>
-                <ArrowShape g={arrowGeometry(facingPoint(a, b), targetPoint(b))} gradId={`arrow-grad-${id}`} tone={tone} />
+                <ArrowShape g={arrowGeometry(middleOf(a), middleOf(b))} gradId={`arrow-grad-${id}`} tone={tone} />
               </g>
             )
           );
         })}
-        {draftG && (
-          <g className="arrow-draft">
-            <ArrowShape g={draftG} gradId="arrow-grad-draft" draft />
-          </g>
-        )}
       </svg>
-      {/* A hunter being aimed: over the attack bar, which sits between it and its prey. */}
-      {aimG && (
-        <svg className="arrow-layer is-aim">
-          <g className="arrow-fight is-attack arrow-aim">
-            <ArrowShape g={aimG} gradId="arrow-grad-aim" draft tone="attack" />
-          </g>
-        </svg>
-      )}
+      {/* Over the words on the divider, which sit between it and what it's for. */}
+      {aim ? <AimArrow key={aim} from={{ card: aim }} tone={plan!.kind} /> : aimFrom && <AimArrow key={aimFrom.stack ?? aimFrom.card} from={aimFrom} />}
     </>
   );
 }

@@ -52,6 +52,13 @@ export interface CombatPlan {
   now?: string;
 }
 
+/** What an arrow being aimed comes from: something on the stack, else the card itself. */
+export interface AimFrom {
+  /** Its place on the stack (data-stack-id, components/aim.ts). */
+  stack?: string;
+  card?: string;
+}
+
 /** Why something can't be done, or what to do about it, for a moment (Notice.tsx). */
 export interface Notice {
   id: number;
@@ -71,6 +78,9 @@ interface UIState {
   /** Whose hand/perspective is currently face-up on screen and whose seat dispatched actions are stamped with. Always 'p1' for local Goldfish; fixed to the network seat for the duration of an online match (see net/matchHandshake.ts). */
   activeViewer: PlayerId;
   setActiveViewer: (p: PlayerId) => void;
+  /** This screen plays only its own seat, though no one is online at the other: the tutorial, where the script plays it. */
+  soloSeat: boolean;
+  setSoloSeat: (solo: boolean) => void;
 
   expandedZone: { player: PlayerId; zone: 'deck' | 'dustrealm' | 'banished' } | null;
   openZone: (player: PlayerId, zone: 'deck' | 'dustrealm' | 'banished') => void;
@@ -98,22 +108,6 @@ interface UIState {
   setSelectedCardIds: (ids: string[]) => void;
   clearSelectedCards: () => void;
 
-  /** In-flight targeting-arrow — purely local until it resolves into a
-   * CREATE_ARROW dispatch, so it doesn't need to be shared game state
-   * itself. `x`/`y` track the live cursor position for the temp line's
-   * loose end. `following` distinguishes the two ways a player can place
-   * one: false while the mouse button is still held down from the initial
-   * press on the handle (classic click-and-drag); true once they've
-   * released without dragging anywhere, at which point the arrow keeps
-   * tracking the cursor with the button up until a later click resolves it
-   * — a click-to-start/click-to-place alternative for players who find
-   * holding a button down while aiming awkward. */
-  arrowDraft: { fromCardId: string; x: number; y: number; following: boolean } | null;
-  startArrowDraft: (fromCardId: string, x: number, y: number) => void;
-  updateArrowDraft: (x: number, y: number) => void;
-  setArrowFollowing: (following: boolean) => void;
-  cancelArrowDraft: () => void;
-
   /** Whose Nexus Lord's abilities are open (LordMenu.tsx). */
   lordMenu: PlayerId | null;
   toggleLordMenu: (player: PlayerId) => void;
@@ -131,6 +125,14 @@ interface UIState {
   combatPlan: CombatPlan | null;
   setCombatPlan: (plan: CombatPlan | null) => void;
 
+  /** Cards on the board are being chosen for this: an arrow runs from it to the pointer (ArrowLayer.tsx). */
+  aimFrom: AimFrom | null;
+  setAimFrom: (from: AimFrom | null) => void;
+
+  /** Beside the viewer's Nexus Lord, where combat's buttons go (ActionSlot.tsx). */
+  actionSlot: HTMLElement | null;
+  setActionSlot: (el: HTMLElement | null) => void;
+
   notice: Notice | null;
   notify: (text: string, action?: Notice['action']) => void;
   clearNotice: () => void;
@@ -145,6 +147,8 @@ export const useUIStore = create<UIState>((set) => ({
 
   activeViewer: 'p1',
   setActiveViewer: (p) => set({ activeViewer: p }),
+  soloSeat: false,
+  setSoloSeat: (soloSeat) => set({ soloSeat }),
 
   expandedZone: null,
   openZone: (player, zone) => set({ expandedZone: { player, zone } }),
@@ -169,12 +173,6 @@ export const useUIStore = create<UIState>((set) => ({
   setSelectedCardIds: (ids) => set({ selectedCardIds: new Set(ids) }),
   clearSelectedCards: () => set({ selectedCardIds: new Set() }),
 
-  arrowDraft: null,
-  startArrowDraft: (fromCardId, x, y) => set({ arrowDraft: { fromCardId, x, y, following: false } }),
-  updateArrowDraft: (x, y) => set((s) => (s.arrowDraft ? { arrowDraft: { ...s.arrowDraft, x, y } } : s)),
-  setArrowFollowing: (following) => set((s) => (s.arrowDraft ? { arrowDraft: { ...s.arrowDraft, following } } : s)),
-  cancelArrowDraft: () => set({ arrowDraft: null }),
-
   lordMenu: null,
   toggleLordMenu: (player) => set((s) => ({ lordMenu: s.lordMenu === player ? null : player })),
   closeLordMenu: () => set({ lordMenu: null }),
@@ -188,6 +186,12 @@ export const useUIStore = create<UIState>((set) => ({
 
   combatPlan: null,
   setCombatPlan: (combatPlan) => set({ combatPlan }),
+
+  aimFrom: null,
+  setAimFrom: (aimFrom) => set({ aimFrom }),
+
+  actionSlot: null,
+  setActionSlot: (actionSlot) => set({ actionSlot }),
 
   notice: null,
   notify: (text, action) => set((s) => ({ notice: { id: (s.notice?.id ?? 0) + 1, text, ...(action ? { action } : {}) } })),

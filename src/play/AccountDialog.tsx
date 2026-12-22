@@ -3,13 +3,14 @@ import { useAuthStore } from '../net/authStore';
 import { Dialog } from './Dialog';
 
 /** Signing in, or the signed-in account. `forOnline`: opened from "Sign In to Play". */
-export function AccountDialog({ forOnline, onClose }: { forOnline?: boolean; onClose: () => void }) {
+/** `midMatch`: signed out during a match, so signing in carries it on. */
+export function AccountDialog({ forOnline, midMatch, onClose }: { forOnline?: boolean; midMatch?: boolean; onClose: () => void }) {
   const user = useAuthStore((s) => s.user);
   return (
     <Dialog id="pl-dialog" className="pl-notice pl-account" labelledBy="pl-dialogName" onClose={onClose}>
       <div id="pl-content">
         <p className="pl-eyebrow">{forOnline && !user ? 'Online play' : 'Your account'}</p>
-        <h2 id="pl-dialogName">{user ? 'Signed in' : forOnline ? 'Sign in to play' : 'Sign in'}</h2>
+        <h2 id="pl-dialogName">{user ? 'Signed in' : midMatch ? 'Sign in to carry on' : forOnline ? 'Sign in to play' : 'Sign in'}</h2>
         {user ? (
           <>
             <p className="pl-signed-as">{user.email}</p>
@@ -28,7 +29,7 @@ export function AccountDialog({ forOnline, onClose }: { forOnline?: boolean; onC
         ) : (
           <>
             <p className="pl-hint pl-account-why">
-              {forOnline ? 'Host a match or join a friend with a room code. Your setup stays as it is.' : 'Keep your decks in your account and play friends online.'}
+              {midMatch ? 'Your match is saved, and picks up where you left it.' : forOnline ? 'Host a match or join a friend with a room code. Your setup stays as it is.' : 'Keep your decks in your account and play friends online.'}
             </p>
             <SignInPanel onDone={onClose} />
           </>

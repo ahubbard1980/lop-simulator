@@ -162,6 +162,8 @@ create policy "participants can append room actions as their own seat"
 alter publication supabase_realtime add table public.rooms, public.room_actions;
 ```
 
+> **Then run [`supabase/match-reliability.sql`](./supabase/match-reliability.sql)** (after steps 5 and 7). It replaces the `rooms` rules above, which let any signed-in user read every room, with ones that keep a room to its two players; joining goes through its `join_room()` function. It also adds the index that keeps long matches quick, the `user_settings` table from step 6, and `client_errors`, where the game reports crashes (Table Editor → `client_errors`). On a live project, run it only once the version of the game that calls `join_room()` is deployed.
+
 ## 6. Board color preferences (`user_settings`)
 
 Same pattern as `decks` above, but one row per user instead of one per named deck — this is what makes the Settings modal's play-area colors follow a signed-in account across devices instead of just this browser's `localStorage`.
@@ -624,4 +626,4 @@ Emblem images upload to the same `card-editor-assets` bucket (path `emblems/<set
 ## Known limitations
 
 - OAuth sign-in (Google/Discord/Twitch) is a full-page redirect. The app has no deep-link routing, so after an OAuth login you land back on the setup screen rather than back inside the Deck Builder mid-edit — sign back into the Deck Builder and your cloud decks will be there under Open Deck. Not an issue for password or magic-link sign-in, which happen without leaving the page (or in magic link's case, you click a link that opens the app fresh anyway).
-- Multiplayer is a relay, not an authoritative server — no server-side move legality/turn enforcement, no rematch flow, no room cleanup/TTL, no spectators. See the multiplayer section of `BUILD_SPEC.md` for the full list.
+- Multiplayer is a relay, not an authoritative server — no server-side move legality/turn enforcement, no rematch flow, no room cleanup/TTL, no spectators. Both players’ browsers hold the whole game, so a player with the know-how can still see their own opponent’s hand; only moving the rules to a server changes that. See the multiplayer section of `BUILD_SPEC.md` for the full list.

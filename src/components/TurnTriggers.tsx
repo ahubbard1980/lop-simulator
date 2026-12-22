@@ -4,7 +4,6 @@ import { useUIStore } from "../engine/uiStore";
 import { useMultiplayerStore } from "../net/multiplayerStore";
 import type { CardInstance, PlayerId } from "../engine/types";
 import { SFX, playSfx, preloadSfx } from "../audio/sfx";
-import { useTutorialStore } from "../tutorial/tutorialStore";
 import { prefersReducedMotion } from "./landFlight";
 
 // Start-of-turn triggers (engine/turnTriggers.ts), at the middle left of
@@ -25,7 +24,8 @@ import { prefersReducedMotion } from "./landFlight";
 const ARRIVE_AFTER_MS = 1900;
 const FLY_MS = 620;
 const FLY_STAGGER_MS = 110;
-const RESOLVE_MS = 380;
+/** The flare of one that's clicked, before it resolves where it is or goes on the stack (ChantsZone.tsx). */
+const RESOLVE_MS = 200;
 
 function imageOf(card: CardInstance): string | undefined {
   // Turned face down or gone back to hand/deck since it was queued: no peeking.
@@ -43,7 +43,7 @@ export function TurnTriggers() {
   const dispatch = useGameStore((s) => s.dispatch);
   const viewer = useUIStore((s) => s.activeViewer);
   const mySeat = useMultiplayerStore((s) => s.mySeat);
-  const tutorial = useTutorialStore((s) => s.active);
+  const soloSeat = useUIStore((s) => s.soloSeat);
   const turn = useGameStore((s) => s.state?.turn ?? 0);
   useEffect(() => preloadSfx(SFX.cardLand), []);
 
@@ -100,7 +100,7 @@ export function TurnTriggers() {
   // Online, only the resolving player clicks theirs off; at one screen, whoever's
   // there (but in the tutorial Khaz resolves their own).
   const canResolve =
-    (mySeat === null && !tutorial) || viewer === resolver;
+    (mySeat === null && !soloSeat) || viewer === resolver;
   const name = (p: PlayerId) =>
     p === viewer ? "You" : (players?.[p]?.name ?? "Opponent");
   const other = resolver === "p1" ? "p2" : "p1";
@@ -224,7 +224,12 @@ function TriggerStack({
     setHovered(null);
     playSfx(SFX.click);
     window.setTimeout(
-      () => onResolve(id),
+      () => {
+        onResolve(id);
+        // Resolved, it's gone. If it couldn't be yet (one clicked just before
+        // it is asking something), or it comes back (undo), it can be clicked again.
+        setLeaving((l) => l.filter((x) => x !== id));
+      },
       prefersReducedMotion() ? 0 : RESOLVE_MS,
     );
   };
@@ -239,6 +244,7 @@ function TriggerStack({
             else refs.current.delete(card.id);
           }}
           type="button"
+          data-tray-card={card.id}
           className={`turn-trigger${leaving.includes(card.id) ? " is-resolving" : ""}${card.zone === "nexusLord" ? " is-lord" : ""}`}
           disabled={!canResolve}
           title={

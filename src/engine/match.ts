@@ -7,7 +7,8 @@ import type { GameState, LogEntry, MatchState, PlayerId } from './types';
 //  1. Game 1 opens with a d6 each (ties roll again); the winner chooses who
 //     takes the Initiative. Games 2 and 3: the loser of the last game chooses.
 //  2. The mulligan follows the choice.
-//  3. A game ends when a player concedes. Unless that decides the match,
+//  3. A game ends when a player concedes (or, online, when one who has been
+//     gone a while has the match claimed from them: that ends all of it). Unless that decides the match,
 //     both players sideboard and submit their decks; once both have, the next
 //     game is built from those decks (match/nextGame.ts).
 //
@@ -20,10 +21,11 @@ export const otherPlayer = (p: PlayerId): PlayerId => (p === 'p1' ? 'p2' : 'p1')
 
 export const winsOf = (m: MatchState, p: PlayerId): number => m.winners.filter((w) => w === p).length;
 
-/** This game has ended (someone conceded). */
-export const gameDecided = (m: MatchState): boolean => m.winners.length >= m.game;
+/** This game has ended (someone conceded, or left). */
+export const gameDecided = (m: MatchState): boolean => m.winners.length >= m.game || !!m.left;
 
 export function matchWinner(m: MatchState): PlayerId | null {
+  if (m.left) return otherPlayer(m.left);
   if (winsOf(m, 'p1') >= WINS_NEEDED) return 'p1';
   if (winsOf(m, 'p2') >= WINS_NEEDED) return 'p2';
   return null;

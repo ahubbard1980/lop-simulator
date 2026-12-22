@@ -21,7 +21,7 @@ const OPEN_MS = 230;
 const CLOSE_MS = 150;
 
 export function LordZoom({ card, suppressed }: { card: CardInstance; suppressed?: boolean }) {
-  const hovered = useUIStore((s) => s.hoveredCardId === card.id && !s.arrowDraft);
+  const hovered = useUIStore((s) => s.hoveredCardId === card.id);
   const layout = useBoardLayout();
   // Pressing the card (a drag starting, or a click to flip it) puts the zoom
   // away until the press ends — so it never hangs over a drag. So does the
