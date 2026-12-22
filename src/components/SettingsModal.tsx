@@ -4,6 +4,7 @@ import { useGameStore } from '../engine/store';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import { useAuthStore } from '../net/authStore';
 import { restartNetGame } from '../net/matchHandshake';
+import { EffectsControl } from './EffectsControl';
 import { SoundControls } from './SoundControls';
 
 export function SettingsModal() {
@@ -49,6 +50,11 @@ export function SettingsModal() {
         <div className="settings-section">
           <div className="settings-section-title">Sound</div>
           <SoundControls />
+        </div>
+
+        <div className="settings-section">
+          <div className="settings-section-title">Effects</div>
+          <EffectsControl />
         </div>
 
         <div className="settings-section">

@@ -44,6 +44,7 @@ import { useLordMatchVoice } from '../audio/voices';
 import { RevealedHandWindow, RevealStatus } from './RevealedHandWindow';
 import { buildBoardMenuItems } from './cardMenu';
 import { AscendedField } from './AscendedField';
+import { watchEffects } from '../effects';
 import { cardAwareCollisionDetection, parseCardTargetId, parseZoneDropId } from './dnd';
 import { BoardLayoutContext, DEFAULT_BOARD_LAYOUT, boardLayoutCssVars, computeBoardLayout, type BoardLayout } from './boardScale';
 import type { GameState, PlayerId } from '../engine/types';
@@ -163,6 +164,7 @@ export function Board() {
   // VS screen's intro has played out (VsScreen.tsx holds it). It sits at
   // under half the shared game volume, behind the play.
   useMusicPlaylist(GAME_TRACKS, GAME_VOLUME * 0.45);
+  useEffect(() => watchEffects(), []);
   const state = useGameStore((s) => s.state);
   const concentrating = useAfterFx(!!state?.concentrate);
   const dispatch = useGameStore((s) => s.dispatch);

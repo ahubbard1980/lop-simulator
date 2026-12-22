@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 import type { LogEntry, PlayerId } from '../engine/types';
@@ -125,11 +125,65 @@ function withNames(message: string, names: [string, PlayerId][]): ReactNode {
   });
 }
 
+/** One line of the log. Lines never change once written, so adding one leaves the rest alone, however long the game has run. */
+const LogLine = memo(function LogLine({ entry, time, stamp, name, mine, names }: {
+  entry: LogEntry;
+  time: string;
+  /** Whether to show the time on it. */
+  stamp: boolean;
+  /** Who said it, for a chat message. */
+  name: string | undefined;
+  mine: boolean;
+  names: [string, PlayerId][];
+}) {
+  const seat = entry.player ?? 'none';
+  if (entry.kind === 'chat') {
+    return (
+      <div className={`log-chat log-seat-${seat}${mine ? ' log-chat-mine' : ''}`}>
+        <div className="log-chat-head">
+          <b className={`log-name log-seat-${seat}`}>{name ?? 'Spectator'}</b>
+          <time>{time}</time>
+        </div>
+        <div className="log-chat-bubble">{entry.message}</div>
+      </div>
+    );
+  }
+  const turn = /^Turn (\d+) begins — (.*)$/.exec(entry.message);
+  const start = /^New (.+) game started\.?$/.exec(entry.message);
+  if (turn || start) {
+    return (
+      <div className="log-marker">
+        <span className="log-marker-rule" />
+        <span className="log-marker-chip">{turn ? `Turn ${turn[1]}` : 'Game start'}</span>
+        <span className="log-marker-rule" />
+        {turn && <div className="log-marker-sub">{withNames(turn[2], names)}</div>}
+      </div>
+    );
+  }
+  const cat = categorize(entry.message);
+  return (
+    <div className={`log-entry log-cat-${cat}`}>
+      <CategoryIcon cat={cat} />
+      <span className="log-text">{withNames(entry.message, names)}</span>
+      {stamp && <time>{time}</time>}
+    </div>
+  );
+});
+
+/**
+ * Only the latest lines are drawn: about this many, and up to twice that
+ * before the oldest are let go. Every line drawn has to be laid out again
+ * whenever anything on the page moves, and a long game has hundreds. The rest
+ * come back as you scroll up to them.
+ */
+const LINES = 80;
+
 type Filter = 'all' | 'chat';
 
 export function ChatLog() {
   const log = useGameStore((s) => s.state?.log ?? EMPTY_LOG);
-  const players = useGameStore((s) => s.state?.players);
+  // As text, so it's only something new when a name changes, not whenever anything about a player does.
+  const nameText = useGameStore((s) => JSON.stringify(Object.entries(s.state?.players ?? {}).map(([id, p]) => [p.name, id])));
   const dispatch = useGameStore((s) => s.dispatch);
   const activeViewer = useUIStore((s) => s.activeViewer);
   const [draft, setDraft] = useState('');
@@ -141,16 +195,28 @@ export function ChatLog() {
   const [unseen, setUnseen] = useState(0);
   const seenCount = useRef(log.length);
 
-  const names = useMemo<[string, PlayerId][]>(() => {
-    if (!players) return [];
-    return (Object.entries(players) as [PlayerId, { name: string }][])
-      .map(([id, p]): [string, PlayerId] => [p.name, id])
-      .filter(([n]) => n.trim().length > 0)
-      .sort((a, b) => b[0].length - a[0].length);
-  }, [players]);
+  const names = useMemo(
+    () => (JSON.parse(nameText) as [string, PlayerId][]).filter(([n]) => n.trim().length > 0).sort((a, b) => b[0].length - a[0].length),
+    [nameText],
+  );
 
   const shown = useMemo(() => (filter === 'chat' ? log.filter((e) => e.kind === 'chat') : log), [log, filter]);
   const chatCount = useMemo(() => log.filter((e) => e.kind === 'chat').length, [log]);
+
+  // The first line drawn, and how tall the list was before older ones were added above it.
+  const [from, setFrom] = useState(() => Math.max(0, log.length - LINES));
+  const heightBefore = useRef<number | null>(null);
+  const count = shown.length;
+  useLayoutEffect(() => {
+    // Read back through, it stays as it is: taking lines away would shift the page.
+    if (from > count || (atBottom.current && count - from > LINES * 2)) setFrom(Math.max(0, count - LINES));
+  }, [count, from]);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || heightBefore.current === null) return;
+    el.scrollTop += el.scrollHeight - heightBefore.current;
+    heightBefore.current = null;
+  }, [from]);
 
   const toBottom = (smooth = false) => {
     const el = scrollRef.current;
@@ -163,12 +229,20 @@ export function ChatLog() {
   useLayoutEffect(() => {
     const added = log.length - seenCount.current;
     seenCount.current = log.length;
-    if (atBottom.current) toBottom();
-    else if (added > 0) setUnseen((n) => n + added);
+    if (!atBottom.current) {
+      if (added > 0) setUnseen((n) => n + added);
+      return;
+    }
+    // Before it's painted, but once everything else has changed: finding the
+    // bottom makes the browser lay out the page there and then.
+    const frame = requestAnimationFrame(() => toBottom());
+    return () => cancelAnimationFrame(frame);
   }, [log.length]);
 
   useEffect(() => {
+    setFrom(Math.max(0, count - LINES));
     toBottom();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter]);
 
   // The panel resizing (window, sidebar) keeps a view that was following
@@ -188,6 +262,10 @@ export function ChatLog() {
     if (!el) return;
     atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
     if (atBottom.current && unseen) setUnseen(0);
+    if (!atBottom.current && el.scrollTop < 60 && from > 0 && heightBefore.current === null) {
+      heightBefore.current = el.scrollHeight;
+      setFrom(Math.max(0, from - LINES));
+    }
   };
 
   const send = () => {
@@ -216,44 +294,13 @@ export function ChatLog() {
           {shown.length === 0 && (
             <div className="chat-log-empty">{filter === 'chat' ? 'No messages yet — say hello below.' : 'The match log will appear here.'}</div>
           )}
-          {shown.map((entry) => {
+          {shown.slice(from).map((entry) => {
             const time = formatTime(entry.timestamp);
             // A time stamp only where the minute changes — not on every line.
             const stamp = time !== lastTime ? time : '';
             lastTime = time;
-            const seat = entry.player ?? 'none';
-            if (entry.kind === 'chat') {
-              const name = entry.player ? players?.[entry.player]?.name : undefined;
-              return (
-                <div key={entry.id} className={`log-chat log-seat-${seat}${entry.player === activeViewer ? ' log-chat-mine' : ''}`}>
-                  <div className="log-chat-head">
-                    <b className={`log-name log-seat-${seat}`}>{name ?? 'Spectator'}</b>
-                    <time>{time}</time>
-                  </div>
-                  <div className="log-chat-bubble">{entry.message}</div>
-                </div>
-              );
-            }
-            const turn = /^Turn (\d+) begins — (.*)$/.exec(entry.message);
-            const start = /^New (.+) game started\.?$/.exec(entry.message);
-            if (turn || start) {
-              return (
-                <div key={entry.id} className="log-marker">
-                  <span className="log-marker-rule" />
-                  <span className="log-marker-chip">{turn ? `Turn ${turn[1]}` : 'Game start'}</span>
-                  <span className="log-marker-rule" />
-                  {turn && <div className="log-marker-sub">{withNames(turn[2], names)}</div>}
-                </div>
-              );
-            }
-            const cat = categorize(entry.message);
-            return (
-              <div key={entry.id} className={`log-entry log-cat-${cat}`}>
-                <CategoryIcon cat={cat} />
-                <span className="log-text">{withNames(entry.message, names)}</span>
-                {stamp && <time>{stamp}</time>}
-              </div>
-            );
+            const name = entry.kind === 'chat' && entry.player ? names.find(([, id]) => id === entry.player)?.[0] : undefined;
+            return <LogLine key={entry.id} entry={entry} time={time} stamp={!!stamp} name={name} mine={entry.player === activeViewer} names={names} />;
           })}
         </div>
         {unseen > 0 && (

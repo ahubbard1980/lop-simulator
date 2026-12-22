@@ -1,5 +1,6 @@
 import type { OnlineRules, PlayerId } from '../engine/types';
 import { myRules } from '../engine/cardData';
+import { backoff } from './roomFeed';
 import { supabase } from './supabaseClient';
 
 // The match's side channel — a Realtime channel with no table behind it:
@@ -7,13 +8,16 @@ import { supabase } from './supabaseClient';
 //  - Presence: each seated client announces itself (seat, rules),
 //    so each side knows whether the opponent is connected right now and
 //    whether they're running the same rules.
-//  - Checkpoints: each client regularly broadcasts a fingerprint of its
-//    confirmed board (engine/checksum.ts) tagged with where in the log it
-//    is. The other side, at the same point, compares — a mismatch means the
-//    two boards have drifted apart and gets rebuilt from the server
-//    (matchHandshake.ts). A checkpoint from further ahead says "you've
-//    missed something" and prompts an immediate catch-up rather than waiting
-//    for the next poll.
+//  - Checkpoints: a fingerprint of a client's confirmed board
+//    (engine/checksum.ts) tagged with where in the log it is. The other side,
+//    at the same point, compares — a mismatch means the two boards have
+//    drifted apart and gets rebuilt from the server (matchHandshake.ts). A
+//    checkpoint from further ahead says "you've missed something" and prompts
+//    an immediate catch-up rather than waiting for the next check.
+//
+// A checkpoint is sent in the pause after a few moves, never while nothing has
+// happened, and one is enough for both: whoever hears the other's and agrees
+// doesn't send their own. (Every message counts, with thousands of matches.)
 //
 // Everything that keeps the game correct lives in the room_actions log;
 // this channel only speeds things up and makes problems visible. If it can't
@@ -39,21 +43,28 @@ export interface PresenceInfo {
   opponentRules: OnlineRules | null;
 }
 
+/** How a checkpoint of the opponent's compares with this board. */
+export type Verdict = 'same' | 'differs' | 'they are behind' | 'unknown';
+
 export interface MatchSync {
-  /** Send a checkpoint now (debounced) — after the confirmed board changes. */
-  nudge: () => void;
+  /** The confirmed board changed: a checkpoint in a while. `soon`: something's off, so without the wait. */
+  nudge: (soon?: boolean) => void;
   stop: () => void;
 }
 
-const ANNOUNCE_EVERY_MS = 10_000;
-const NUDGE_DEBOUNCE_MS = 1200;
+/** How long a pause in the moves a checkpoint waits for: one player's a little longer, so the other's usually does for both. */
+const PAUSE_MS: Record<PlayerId, number> = { p1: 4000, p2: 7000 };
+/** The longest it waits for one, and the shortest time between two. */
+const AT_MOST_MS = 30_000;
+const GAP_MS = 25_000;
+const SOON_MS = 1500;
 
 export function startMatchSync(opts: {
   roomId: string;
   seat: PlayerId;
   getCheckpoint: () => Omit<Checkpoint, 'seat' | keyof OnlineRules> | null;
   onPresence: (info: PresenceInfo) => void;
-  onCheckpoint: (cp: Checkpoint) => void;
+  onCheckpoint: (cp: Checkpoint) => Verdict;
   /** The opponent (re)appeared — a good moment for both sides to catch up. */
   onOpponentJoined: () => void;
 }): MatchSync {
@@ -66,6 +77,9 @@ export function startMatchSync(opts: {
   let tries = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When this board last changed without either side having checked it since; 0 if it's been checked. */
+  let uncheckedSince = 0;
+  let sentAt = -Infinity;
   let wasOnline = false;
 
   const announce = () => {
@@ -74,6 +88,23 @@ export function startMatchSync(opts: {
     if (!cp) return;
     const payload: Checkpoint = { ...cp, seat: opts.seat, ...myRules() };
     void channel.send({ type: 'broadcast', event: 'checkpoint', payload });
+    sentAt = Date.now();
+    settled();
+  };
+
+  const settled = () => {
+    uncheckedSince = 0;
+    if (nudgeTimer) clearTimeout(nudgeTimer);
+    nudgeTimer = null;
+  };
+
+  const nudge = (soon = false) => {
+    const now = Date.now();
+    uncheckedSince ||= now;
+    const pause = Math.min(PAUSE_MS[opts.seat], Math.max(0, uncheckedSince + AT_MOST_MS - now));
+    const delay = soon ? SOON_MS : Math.max(pause, sentAt + GAP_MS - now);
+    if (nudgeTimer) clearTimeout(nudgeTimer);
+    nudgeTimer = setTimeout(announce, delay);
   };
 
   const readPresence = (ch: NonNullable<typeof channel>) => {
@@ -93,7 +124,13 @@ export function startMatchSync(opts: {
     ch.on('presence', { event: 'sync' }, () => readPresence(ch))
       .on('broadcast', { event: 'checkpoint' }, ({ payload }) => {
         const cp = payload as Checkpoint;
-        if (cp && cp.seat === other) opts.onCheckpoint(cp);
+        if (!cp || cp.seat !== other) return;
+        const verdict = opts.onCheckpoint(cp);
+        if (verdict === 'same') settled();
+        // Boards that differ: they need mine to see it too. Behind: usually just
+        // my latest move on its way to them, but if it isn't, mine tells them.
+        // Not straight back every time, or two that never agree would never stop.
+        else if (verdict !== 'unknown' && Date.now() - sentAt > GAP_MS / 3) nudge(true);
       })
       .subscribe((status) => {
         if (stopped || channel !== ch) return;
@@ -111,7 +148,7 @@ export function startMatchSync(opts: {
           opts.onPresence({ opponentOnline: null, opponentRules: null });
           void db.removeChannel(ch);
           if (reconnectTimer || stopped) return;
-          const delay = Math.min(1000 * 2 ** tries, 15_000);
+          const delay = backoff(tries);
           tries += 1;
           reconnectTimer = setTimeout(() => {
             reconnectTimer = null;
@@ -123,7 +160,6 @@ export function startMatchSync(opts: {
   };
 
   connect();
-  const timer = setInterval(announce, ANNOUNCE_EVERY_MS);
   const onOnline = () => {
     if (channel || stopped) return;
     if (reconnectTimer) clearTimeout(reconnectTimer);
@@ -134,16 +170,9 @@ export function startMatchSync(opts: {
   window.addEventListener('online', onOnline);
 
   return {
-    nudge: () => {
-      if (nudgeTimer) clearTimeout(nudgeTimer);
-      nudgeTimer = setTimeout(() => {
-        nudgeTimer = null;
-        announce();
-      }, NUDGE_DEBOUNCE_MS);
-    },
+    nudge,
     stop: () => {
       stopped = true;
-      clearInterval(timer);
       if (nudgeTimer) clearTimeout(nudgeTimer);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       window.removeEventListener('online', onOnline);

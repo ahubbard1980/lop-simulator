@@ -4,10 +4,12 @@ import './play/play.css'
 import App from './App.tsx'
 import { AuthDialogs } from './components/AuthDialogs'
 import { ErrorBoundary, PageFailed } from './components/ErrorBoundary'
+import { runEffects } from './effects'
 import { startErrorLog } from './net/errorLog'
 import { useTutorialStore } from './tutorial/tutorialStore'
 
 startErrorLog()
+runEffects()
 
 // The website's "Play the Tutorial" links here with ?tutorial. It's taken off
 // the address so that reloading afterwards opens the setup screen.

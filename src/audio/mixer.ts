@@ -1,5 +1,6 @@
 import { sfxScale, useSoundSettings } from './settings';
 import { reportError } from '../report';
+import { versioned } from './versions';
 import { GAME_VOLUME } from './volume';
 
 // The mixing desk every sound goes through, on Web Audio. Sound effects:
@@ -194,7 +195,7 @@ let decoder: OfflineAudioContext | null = null;
 export function loadClip(src: string): Promise<AudioBuffer> {
   let p = loading.get(src);
   if (!p) {
-    p = fetch(src)
+    p = fetch(versioned(src))
       .then((r) => {
         if (!r.ok) throw new Error(`${src}: ${r.status}`);
         return r.arrayBuffer();

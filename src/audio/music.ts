@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { theDesk } from './mixer';
+import { versioned } from './versions';
 import { GAME_VOLUME } from './volume';
 import { musicScale, useSoundSettings } from './settings';
 
@@ -116,7 +117,7 @@ const fades = new Map<HTMLAudioElement, number>();
 function player(src: string): HTMLAudioElement {
   let a = players.get(src);
   if (!a) {
-    a = new Audio(src);
+    a = new Audio(versioned(src));
     a.loop = true;
     a.preload = 'auto';
     // Its level is set on the desk, not the element: a phone ignores an element's volume.

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { PlayerId } from '../engine/types';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import type { CardInstance, PlayerId } from '../engine/types';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 import { Hand } from './Hand';
@@ -11,6 +11,22 @@ import { useCardsInRevealWindow } from './revealState';
 import { ConcentrateFx } from './ConcentrateFx';
 import { ASCEND_COLORS, ascendKind } from './ascendPalette';
 import { useShownHealth } from './shown';
+
+// Every action makes a new game state, but most change a card or two, or none
+// (a chat message). A zone is only redrawn when its own cards have changed, or
+// something it looks at itself has.
+const Zones = { Hand: memo(Hand), Leylines: memo(LeylineRow), Field: memo(FieldZone), Pile: memo(PileZone), Lord: memo(NexusLordPanel) };
+
+/** The same array as last time, for as long as it holds the same cards. */
+function useSameCards(cards: CardInstance[]): CardInstance[] {
+  const last = useRef(cards);
+  return useMemo(() => {
+    const was = last.current;
+    if (was.length === cards.length && was.every((c, i) => c === cards[i])) return was;
+    last.current = cards;
+    return cards;
+  }, [cards]);
+}
 
 interface PlayerAreaProps {
   player: PlayerId;
@@ -26,14 +42,31 @@ export function PlayerArea({ player, isOpponent, pendingPaymentLeylineIds }: Pla
   const inRevealWindow = useCardsInRevealWindow(player);
   const cards = useMemo(() => (state ? Object.values(state.cards).filter((c) => c.owner === player) : []), [state, player]);
 
-  if (!state) return null;
+  const mulliganPending = state?.players[player]?.mulligan === 'pending';
+  const zones = useMemo(() => {
+    const byZone = (zone: string) => cards.filter((c) => c.zone === zone);
+    const hand = byZone('hand');
+    return {
+      deck: byZone('deck'),
+      dustrealm: byZone('dustrealm'),
+      banished: byZone('banished'),
+      field: byZone('field'),
+      leylines: byZone('leylineRow'),
+      lord: byZone('nexusLord')[0] as CardInstance | undefined,
+      // A revealed hand that's up in the revealed-hand window on this screen
+      // (RevealedHandWindow.tsx) is shown there, not here.
+      hand: mulliganPending ? [] : inRevealWindow ? hand.filter((c) => !inRevealWindow.has(c.id)) : hand,
+    };
+  }, [cards, mulliganPending, inRevealWindow]);
+  const deck = useSameCards(zones.deck);
+  const dustrealm = useSameCards(zones.dustrealm);
+  const banished = useSameCards(zones.banished);
+  const field = useSameCards(zones.field);
+  const leylines = useSameCards(zones.leylines);
+  const handCards = useSameCards(zones.hand);
+  const lordCard = zones.lord;
 
-  const byZone = (zone: string) => cards.filter((c) => c.zone === zone);
-  const lordCard = byZone('nexusLord')[0];
-  const mulliganPending = state.players[player]?.mulligan === 'pending';
-  // A revealed hand that's up in the revealed-hand window on this screen
-  // (RevealedHandWindow.tsx) is shown there, not here.
-  const handCards = mulliganPending ? [] : inRevealWindow ? byZone('hand').filter((c) => !inRevealWindow.has(c.id)) : byZone('hand');
+  if (!state) return null;
 
   // mode:'hotseat' means two real players (currently only online matches
   // build this — see engine/initialState.ts buildInitialStateFromCardLists)
@@ -66,22 +99,22 @@ export function PlayerArea({ player, isOpponent, pendingPaymentLeylineIds }: Pla
           in one half's height. */}
       <div className="pile-column">
         <div className="pile-row pile-row-deck">
-          <PileZone player={player} zone="deck" cards={byZone('deck')} viewer={activeViewer} label="Deck" isOpponent={isOpponent} />
+          <Zones.Pile player={player} zone="deck" cards={deck} viewer={activeViewer} label="Deck" isOpponent={isOpponent} />
         </div>
         <div className="pile-row">
-          <PileZone player={player} zone="dustrealm" cards={byZone('dustrealm')} viewer={activeViewer} label="Dustrealm" isOpponent={isOpponent} />
-          <PileZone player={player} zone="banished" cards={byZone('banished')} viewer={activeViewer} label="Banished" isOpponent={isOpponent} />
+          <Zones.Pile player={player} zone="dustrealm" cards={dustrealm} viewer={activeViewer} label="Dustrealm" isOpponent={isOpponent} />
+          <Zones.Pile player={player} zone="banished" cards={banished} viewer={activeViewer} label="Banished" isOpponent={isOpponent} />
         </div>
       </div>
 
       <div className="main-column">
         <div className="field-row">
-          <FieldZone player={player} cards={byZone('field')} viewer={activeViewer} isOpponent={isOpponent} />
+          <Zones.Field player={player} cards={field} viewer={activeViewer} isOpponent={isOpponent} />
         </div>
         <div className="leyline-row-wrap">
-          <LeylineRow
+          <Zones.Leylines
             player={player}
-            cards={byZone('leylineRow')}
+            cards={leylines}
             viewer={activeViewer}
             isOpponent={isOpponent}
             pendingPaymentLeylineIds={pendingPaymentLeylineIds}
@@ -90,12 +123,12 @@ export function PlayerArea({ player, isOpponent, pendingPaymentLeylineIds }: Pla
         <div className="hand-row">
           {/* While this player is choosing their opening hand, those cards are
               in the mulligan window (MulliganWindow.tsx), not on the board. */}
-          <Hand player={player} cards={handCards} faceUp={faceUp} viewer={activeViewer} isOpponent={isOpponent} />
+          <Zones.Hand player={player} cards={handCards} faceUp={faceUp} viewer={activeViewer} isOpponent={isOpponent} />
         </div>
       </div>
 
       <div className="lord-column">
-        <NexusLordPanel player={player} card={lordCard} viewer={activeViewer} />
+        <Zones.Lord player={player} card={lordCard} viewer={activeViewer} />
       </div>
       <HealthPulse player={player} health={state.players[player]?.health} />
     </div>

@@ -12,9 +12,12 @@ import { reportError } from '../report';
 import { onLatestBuild } from './appVersion';
 import { savedMatch, saveMatch } from './matchSave';
 import { useMultiplayerStore } from './multiplayerStore';
-import { subscribeRoom, publishInitialState, restartRoom, fetchRoom, fetchRoomByCode, fetchRoomEpoch, type RoomRow } from './rooms';
-import { subscribeRoomActions, createOutbox, fetchEpochRows, type Inbox, type Outbox, type RoomActionRow } from './roomActions';
-import { startMatchSync, type Checkpoint, type MatchSync } from './matchSync';
+import { publishInitialState, restartRoom, fetchRoom, fetchRoomByCode, type RoomRow } from './rooms';
+import { createInbox, createOutbox, fetchEpochRows, type Inbox, type Outbox, type RoomActionRow } from './roomActions';
+import { openRoomFeed } from './roomFeed';
+import { startMatchSync, type Checkpoint, type MatchSync, type Verdict } from './matchSync';
+import { recordResult } from './matchResult';
+import { useAuthStore } from './authStore';
 import { needSignIn } from './supabaseClient';
 
 // Shared by tryBuild (first-ever build) and restartNetGame (an in-place
@@ -48,8 +51,8 @@ const SETTLE_EVERY_MS = 5000;
 const RELOAD_GAP_MS = 60_000;
 const RELOADED_KEY = 'lop.reloadedAt';
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
-const EPOCH_POLL_MS = 15_000;
 const WAIT_POLL_MS = 6000;
+const WAIT_POLL_LIVE_MS = 20_000;
 const RESYNC_MIN_GAP_MS = 15_000;
 const PERSISTENT_WINDOW_MS = 60_000;
 
@@ -65,10 +68,11 @@ const PERSISTENT_WINDOW_MS = 60_000;
 // room in this session never heard a later in-place restart; only one that
 // had refreshed into the room did.)
 //
-// Once attached it runs four things:
+// It listens to the room from the start (roomFeed.ts): the opponent's moves,
+// and that the room changed (someone joined, a new game_epoch + initial_state).
+// Once attached it runs three more things:
 //  - inbox (roomActions.ts): every confirmed row of the current game, once;
 //  - outbox (roomActions.ts): my moves, in order, retried until written;
-//  - the room row: in-place restarts (a new game_epoch + initial_state);
 //  - matchSync.ts: opponent presence, and board fingerprints compared
 //    between the two clients — a mismatch rebuilds from the server.
 export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boolean): () => void {
@@ -247,7 +251,7 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
       inbox?.markSeen(rows.map((r) => r.id));
       myHashes.clear();
       if (!recent) mp().setSession({ desync: 'none' });
-      sync?.nudge();
+      sync?.nudge(true); // so the other side compares with this one too
     } catch {
       /* the next mismatching checkpoint tries again */
     } finally {
@@ -255,31 +259,31 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
     }
   };
 
-  const onCheckpoint = (cp: Checkpoint) => {
+  const onCheckpoint = (cp: Checkpoint): Verdict => {
     mismatch('opponent', !sameRules(cp));
     // Different rules give different boards: nothing to compare, and nothing a resync would fix.
-    if (!attached || reasons.size) return;
+    if (!attached || reasons.size) return 'unknown';
     if (cp.epoch > currentEpoch) {
       // They're on a newer game: this client missed a restart.
       void refreshRoom();
-      return;
+      return 'unknown';
     }
-    if (cp.epoch < currentEpoch) return; // they'll catch up on their own
+    if (cp.epoch < currentEpoch) return 'they are behind';
     const mine = checkpoint();
-    if (!mine) return;
-    if (cp.count > mine.count || cp.seq > mine.seq) {
+    if (!mine) return 'unknown';
+    if (cp.count > mine.count || cp.seq > mine.seq || (cp.count === mine.count && cp.sum !== mine.sum)) {
       inbox?.reconcile(); // they've seen rows I haven't
-      return;
+      return 'unknown';
     }
     // Compare only if I've been at exactly their point (same rows).
     const myHash = myHashes.get(keyOf(cp));
-    if (!myHash) return;
+    if (!myHash) return 'they are behind';
     if (myHash === cp.hash) {
       if (mp().desync !== 'none') mp().setSession({ desync: 'none' });
-      return;
+      return cp.count === mine.count ? 'same' : 'they are behind';
     }
-    if (Date.now() - lastResyncAt < RESYNC_MIN_GAP_MS) return;
-    void hardResync();
+    if (Date.now() - lastResyncAt >= RESYNC_MIN_GAP_MS) void hardResync();
+    return 'differs';
   };
 
   // --- Game state ----------------------------------------------------------
@@ -317,20 +321,26 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
         mp().setSession({ rejectedMove: message });
         console.warn('A move was refused by the server and taken back:', message);
       },
+      onWritten: (rows, again) => {
+        inbox?.take(rows);
+        if (again) inbox?.reconcile();
+      },
     });
     cleanups.push(() => outbox?.stop());
 
     applyRoomState(room);
 
-    inbox = subscribeRoomActions({
+    inbox = createInbox({
       roomId,
       getEpoch: () => mp().gameEpoch,
+      isLive: feed.isLive,
       onRows: (rows) => {
         game().applyConfirmedRows(toConfirmed(rows));
         sync?.nudge();
         saveSoon();
+        if (!reasons.has('game')) recordResult(roomId, currentEpoch, game().confirmedState);
       },
-      onLink: (link) => mp().setSession({ link }),
+      onNewGame: () => void refreshRoom(),
       onCaughtUp: (epoch) => {
         if (epoch !== currentEpoch || mp().synced) return;
         // A moment later, not in the same breath as the moves it caught up
@@ -344,6 +354,7 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
       },
     });
     cleanups.push(() => inbox?.stop());
+    inbox.reconcile();
 
     sync = startMatchSync({
       roomId,
@@ -373,22 +384,11 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     window.addEventListener('pagehide', save);
-    // Fallback for a missed restart if the room channel and the side channel
-    // were both quiet: one tiny query.
-    const epochPoll = setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      fetchRoomEpoch(roomId)
-        .then((epoch) => {
-          if (epoch !== null && epoch > currentEpoch) void refreshRoom();
-        })
-        .catch(() => {});
-    }, EPOCH_POLL_MS);
     cleanups.push(() => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeunload', onBeforeUnload);
       window.removeEventListener('pagehide', save);
-      clearInterval(epochPoll);
     });
 
     const url = new URL(window.location.href);
@@ -397,10 +397,9 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
   };
 
   // A newer game_epoch on the room row: someone pressed "Start New Game".
-  // Strictly newer only — the room subscription can hand over an older row
-  // after a fresher one (its catch-up snapshot first, then events buffered
-  // while that ran), and treating any *different* epoch as a restart would
-  // roll the board back to the previous game.
+  // Strictly newer only — two fetches of the room can come back out of order,
+  // and treating any *different* epoch as a restart would roll the board back
+  // to the previous game.
   const tryRestart = (room: RoomRow) => {
     if (!attached || stopped || !room.initial_state || room.game_epoch <= currentEpoch) return;
     applyRoomState(room);
@@ -424,6 +423,7 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
       // host's tabs got there first, this matches nothing and the room row
       // brings that board instead.
       await publishInitialState(roomId, buildFreshState(room, index));
+      void refreshRoom();
     } catch {
       // Keep trying rather than leaving both players on "Waiting…" until
       // some unrelated room update happens to come along.
@@ -446,14 +446,52 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
     void tryBuild(room);
   };
 
-  cleanups.push(subscribeRoom(roomId, onRoom));
+  const feed = openRoomFeed({
+    roomId,
+    seat: mySeat,
+    onMoves: (rows) => inbox?.take(rows),
+    onRoom: () => {
+      void refreshRoom();
+      inbox?.reconcile();
+    },
+    onLink: (link) => mp().setSession({ link }),
+    // Whatever happened while not listening. In a match, the check for missed
+    // moves sees a new game too.
+    onReady: () => {
+      if (attached) inbox?.reconcile();
+      else void refreshRoom();
+    },
+  });
+  cleanups.push(() => feed.stop());
+  void refreshRoom(); // no need to wait for the channel to see what's there already
+  // Signed out and in again: the channel was joined as whoever that was.
+  cleanups.push(
+    useAuthStore.subscribe((now, before) => {
+      if (now.user && now.user.id !== before.user?.id) feed.retry();
+    }),
+  );
   // Until the match starts, look now and then too: one message lost would
   // otherwise leave both players waiting for good.
-  const waitPoll = setInterval(() => {
-    if (attached) clearInterval(waitPoll);
-    else if (document.visibilityState === 'visible') void refreshRoom();
-  }, WAIT_POLL_MS);
-  cleanups.push(() => clearInterval(waitPoll));
+  let waitPoll: ReturnType<typeof setTimeout>;
+  const waitSoon = () => {
+    waitPoll = setTimeout(
+      () => {
+        if (attached || stopped) return;
+        if (document.visibilityState === 'visible') void refreshRoom();
+        waitSoon();
+      },
+      (feed.isLive() ? WAIT_POLL_LIVE_MS : WAIT_POLL_MS) * (0.8 + Math.random() * 0.4),
+    );
+  };
+  waitSoon();
+  const onVisible = () => {
+    if (!attached && document.visibilityState === 'visible') void refreshRoom();
+  };
+  document.addEventListener('visibilitychange', onVisible);
+  cleanups.push(() => {
+    clearTimeout(waitPoll);
+    document.removeEventListener('visibilitychange', onVisible);
+  });
 
   const teardown = () => {
     if (stopped) return;
@@ -469,7 +507,7 @@ export function watchRoomHandshake(roomId: string, mySeat: PlayerId, isHost: boo
 // players' boards reset together — instead of the old behavior of leaving
 // the room entirely back to the setup screen. Either seated player can
 // trigger it (matches how Pass Action/Initiative etc. are already
-// unrestricted); both clients pick up the resulting room-row update via
+// unrestricted); both clients hear the room changed via
 // their own running watchRoomHandshake and reset through tryRestart above.
 // If both press it at once, only one restart happens (rooms.ts's
 // compare-and-swap) — the other press finds the epoch already moved on.

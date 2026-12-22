@@ -236,9 +236,16 @@ function AimArrow({ from, tone }: { from: AimFrom; tone?: Tone }) {
           const el = all.find((e) => e.closest('.player-area, .stack-line')) ?? all[0];
           if (el) next[id] = el.getBoundingClientRect();
         });
-        setRects(next);
+        // Only when something has moved: this runs several times after every action.
+        const ids = Object.keys(next);
+        setRects((was) =>
+          ids.length === Object.keys(was).length && ids.every((id) => was[id] && (['x', 'y', 'width', 'height'] as const).every((k) => was[id][k] === next[id][k]))
+            ? was
+            : next,
+        );
       };
       measure();
+      if (!neededIds.size) return;
       // Cards turn and shuffle along for a moment after things change.
       const later = [140, 420, 1000].map((ms) => window.setTimeout(measure, ms));
       window.addEventListener('resize', measure);

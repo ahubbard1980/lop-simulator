@@ -53,4 +53,5 @@ const asPlayer: typeof fetch = (input, init) => {
 // which starves the heartbeat — the server then drops the socket, and an
 // online match quietly stops hearing the opponent while the player is in
 // another tab. Worker timers aren't throttled that way.
-export const supabase = isSupabaseConfigured ? createClient(url!, anonKey!, { realtime: { worker: true }, global: { fetch: asPlayer } }) : null;
+// reconnectAfterMs: not everyone at the same moment after an outage.
+export const supabase = isSupabaseConfigured ? createClient(url!, anonKey!, { realtime: { worker: true, reconnectAfterMs: (tries: number) => Math.min(1000 * 2 ** (tries - 1), 15_000) * (0.5 + Math.random()) }, global: { fetch: asPlayer } }) : null;

@@ -1,3 +1,4 @@
+import { EffectsControl } from '../components/EffectsControl';
 import { SoundControls } from '../components/SoundControls';
 import { Dialog } from './Dialog';
 import { usePlayStore } from './playStore';
@@ -13,6 +14,10 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         <h2 id="pl-dialogName">Settings</h2>
         <div className="pl-prefs">
           <SoundControls />
+          <div>
+            <p className="pl-hint">Effects during a game</p>
+            <EffectsControl />
+          </div>
           <button type="button" className="pl-pref" aria-pressed={motion} onClick={() => setMotion(!motion)}>
             Motion effects {motion ? 'on' : 'off'}
           </button>

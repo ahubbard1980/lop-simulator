@@ -11,7 +11,8 @@ const H = 1080;
 const FPS = 60;
 /** Drawn internally at this multiple, then scaled down — smooth edges and fine lines. */
 const SS = 2;
-const BITRATE = 9_000_000;
+/** Every player downloads this once: at 5 the files are half what they were at 9 and look the same; at 3 the fine lines break up. */
+const BITRATE = 5_000_000;
 const KEY_EVERY = FPS * 2;
 const POSTER_FRAME = 420;
 

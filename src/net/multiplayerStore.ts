@@ -17,15 +17,15 @@ interface MultiplayerState {
   /** Which "game" within this room is current — bumped by an in-place
    * restart (Settings modal's "Start New Game" while online) so a client
    * can tell a fresh room_actions row apart from the previous game's
-   * history. See rooms.ts's restartRoom / roomActions.ts's subscribeRoomActions. */
+   * history. See rooms.ts's restartRoom / roomActions.ts's inbox. */
   gameEpoch: number;
-  /** Unsubscribe functions for the room-row and room_actions channels, set once a match goes active. */
+  /** Unsubscribe functions for the room's channels and everything run with them. */
   unsubscribers: (() => void)[];
 
   // Connection health (see components/NetStatus.tsx) ------------------------
   /** The browser's own online/offline flag. */
   online: boolean;
-  /** The room_actions realtime channel. */
+  /** The room's live channel (roomFeed.ts). */
   link: LinkState;
   /** My moves not yet written to the server. */
   outbox: OutboxStatus;

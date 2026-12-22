@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { prefersReducedMotion } from './landFlight';
-import { fetchVideo, INTRO, LOOP, POSTER } from './leylineVideo';
+import { fetchVideo, INTRO, LOOP, POSTER, showStill } from './leylineVideo';
 
 // The end-of-match backdrop: the five Leylines as wide bands of magic weaving
 // over and under each other. Pre-rendered (src/dev/leylineBands.ts, via
 // outro-render.html) rather than drawn live — two videos: the bands sweeping
 // in, then a 30-second loop that picks up on the intro's last frame and
-// repeats seamlessly. With reduced motion, a still.
+// repeats seamlessly. With reduced motion, or Effects on Low, a still.
 
 export function LeylineBackdrop() {
-  const [reduced] = useState(prefersReducedMotion);
+  const [reduced] = useState(showStill);
   const [intro, setIntro] = useState<string | null>(null);
   const [loop, setLoop] = useState<string | null>(null);
   const [introDone, setIntroDone] = useState(false);

@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -76,9 +77,41 @@ function cuePick(): Plugin {
   }
 }
 
+/**
+ * Lets browsers keep the game's sounds for good, yet play a replaced one
+ * straight away. `virtual:sound-versions` is a short fingerprint of every file
+ * in public/audio; the game asks for each with its own (`…mp3?v=1a2b3c`, see
+ * src/audio/versions.ts), so a changed file has a new address. vercel.json
+ * says anything asked for that way never changes. While developing it's empty:
+ * sounds are fetched afresh.
+ */
+function soundVersions(): Plugin {
+  const NAME = 'virtual:sound-versions'
+  let building = false
+  return {
+    name: 'sound-versions',
+    configResolved(config) {
+      building = config.command === 'build'
+    },
+    resolveId: (id) => (id === NAME ? `\0${NAME}` : undefined),
+    load(id) {
+      if (id !== `\0${NAME}`) return
+      const dir = fileURLToPath(new URL('./public/audio', import.meta.url))
+      const versions: Record<string, string> = {}
+      if (building)
+        for (const f of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+          if (!f.isFile()) continue
+          const path = resolve(f.parentPath, f.name)
+          versions[path.slice(resolve(dir).length + 1).replace(/\\/g, '/')] = createHash('sha256').update(readFileSync(path)).digest('hex').slice(0, 6)
+        }
+      return `export default ${JSON.stringify(versions)}`
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), outroSave(), cuePick()],
+  plugins: [react(), soundVersions(), outroSave(), cuePick()],
   server: {
     watch: {
       // "Web Design Elements" is a scratch folder of raw source assets

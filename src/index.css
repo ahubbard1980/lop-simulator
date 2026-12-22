@@ -3901,7 +3901,7 @@ button {
   border-radius: 6px;
   line-height: 1.38;
   color: #cfced5;
-  animation: log-in 0.28s ease-out both;
+  animation: log-in 0.28s ease-out backwards;
   transition: background 0.12s ease;
 }
 .log-entry:hover {
@@ -3952,7 +3952,7 @@ button {
   align-items: center;
   gap: 8px;
   margin: 8px 2px 4px;
-  animation: log-in 0.32s ease-out both;
+  animation: log-in 0.32s ease-out backwards;
 }
 .log-marker-rule {
   height: 1px;
@@ -3988,7 +3988,7 @@ button {
   align-items: flex-start;
   gap: 2px;
   margin: 4px 2px;
-  animation: log-in 0.28s ease-out both;
+  animation: log-in 0.28s ease-out backwards;
 }
 .log-chat.log-seat-p1 { --seat: var(--seat-p1); }
 .log-chat.log-seat-p2 { --seat: var(--seat-p2); }
@@ -4033,7 +4033,7 @@ button {
   border-radius: 999px;
   cursor: pointer;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-  animation: log-in 0.2s ease-out both;
+  animation: log-in 0.2s ease-out backwards;
 }
 .chat-compose {
   position: relative;
@@ -4599,6 +4599,34 @@ button {
   font-size: 11px;
   color: #8b8a92;
   text-align: center;
+}
+/* The Effects setting (EffectsControl.tsx), in both settings windows. */
+.effects-choices {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.effects-choices button {
+  min-height: 36px;
+  padding: 0 4px;
+  font-size: 13px;
+  color: #c6c5cc;
+  background: #26272c;
+  border: 1px solid var(--sidebar-border, #3a3b42);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.effects-choices button[aria-pressed='true'] {
+  color: #f3d599;
+  border-color: #d9b76f91;
+  background: #5e41184d;
+}
+.effects-says {
+  min-height: 2.8em;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #a09fa8;
 }
 /* Sound settings (SoundControls.tsx): in the Settings window and the
    setup header's Sound window. */
@@ -7438,6 +7466,25 @@ button {
   .vine-stem {
     stroke-dashoffset: 0;
   }
+}
+
+/* Effects on Low (effects.ts): the background holds still. */
+[data-effects='low'] :is(.lord-aura-fx, .lord-aura-fx *, .lord-aura-fx *::before, .lord-aura-fx *::after),
+[data-effects='low'] :is(.initiative-indicator *, .ascended-field-wash, .pass-action-btn, .pass-action-btn::after) {
+  animation: none !important;
+}
+[data-effects='low'] :is(.aura-drifter, .smoke-band, .smoke-rise, .fire-cracks-wrap, .corruption-ember, .corruption-drip, .chaos-spark, .chaos-lightning, .arcane-thread, .arcane-lock, .sigil-flash) {
+  display: none;
+}
+[data-effects='low'] .divinity-ray {
+  opacity: calc(var(--peak) * 0.7);
+  transform: translateY(calc(var(--reach) * 0.5)) scaleY(0.9);
+}
+[data-effects='low'] .vine-stem {
+  stroke-dashoffset: 0;
+}
+[data-effects='low'] .ini-chevron {
+  opacity: 0.5;
 }
 
 /* ---------- Ascended Nexus Lord ---------- */

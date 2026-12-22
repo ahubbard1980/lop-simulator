@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useGameStore } from '../engine/store';
 import type { PlayerId } from '../engine/types';
+import { STEP_MS, useEffects } from '../effects';
 import { useBoardLayout } from './boardScale';
 import { prefersReducedMotion } from './landFlight';
 import { ASCEND_COLORS, ascendKind, type AscendKind } from './ascendPalette';
@@ -55,6 +56,11 @@ function ParticleCanvas({ kind }: { kind: AscendKind }) {
     let raf = 0;
     let last = performance.now();
     const frame = (now: number) => {
+      // Balanced: it moves as often as the rest of the background does.
+      if (useEffects.getState().level === 'balanced' && now - last < STEP_MS - 4) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const t = now / 1000;
@@ -104,6 +110,8 @@ export function AscendedField({ player, half }: { player: PlayerId; half: 'top' 
     return () => window.clearTimeout(t);
   }, [ascended, kind]);
 
+  const still = useEffects((s) => s.level === 'low') || prefersReducedMotion();
+
   if (!shownKind) return null;
   const color = ASCEND_COLORS[shownKind].glow;
   return (
@@ -113,7 +121,7 @@ export function AscendedField({ player, half }: { player: PlayerId; half: 'top' 
       aria-hidden="true"
     >
       <div className="ascended-field-wash" />
-      {!prefersReducedMotion() && <ParticleCanvas kind={shownKind} />}
+      {!still && <ParticleCanvas kind={shownKind} />}
     </div>
   );
 }

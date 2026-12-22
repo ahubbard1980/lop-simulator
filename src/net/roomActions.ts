@@ -1,5 +1,7 @@
 import type { Action } from '../engine/actions';
 import { reportError } from '../report';
+import { fetchRoomEpoch } from './rooms';
+import { backoff } from './roomFeed';
 import { supabase } from './supabaseClient';
 
 export interface RoomActionRow {
@@ -64,6 +66,30 @@ async function fetchEpochIds(roomId: string, epoch: number): Promise<number[]> {
   }
 }
 
+/** Where a game stands on the server: which game the room is on, and how many rows this one has (their ids summed, to tell one set from another). */
+interface GameCheck {
+  epoch: number;
+  count: number;
+  sum: number;
+  /** Which rows, when that had to be fetched to know. */
+  ids?: number[];
+}
+
+/** Without the database's own check (supabase/scale.sql), found the long way. */
+let longWay = false;
+
+async function checkGame(roomId: string, epoch: number): Promise<GameCheck> {
+  if (!longWay) {
+    const { data, error } = await requireSupabase().rpc('match_check', { p_room: roomId, p_epoch: epoch });
+    if (!error && data) return data as GameCheck;
+    if (error && error.code !== 'PGRST202') throw new Error(error.message);
+    if (!error) throw new Error('Not in this room');
+    longWay = true;
+  }
+  const [ids, now] = await Promise.all([fetchEpochIds(roomId, epoch), fetchRoomEpoch(roomId)]);
+  return { epoch: now ?? epoch, count: ids.length, sum: ids.reduce((n, id) => n + id, 0), ids };
+}
+
 // ---------------------------------------------------------------------------
 // Outbox: my moves, on their way to the server.
 //
@@ -83,7 +109,6 @@ async function fetchEpochIds(roomId: string, epoch: number): Promise<number[]> {
 // opponent never sees it.
 // ---------------------------------------------------------------------------
 
-const RETRY_MS = [400, 800, 1600, 3200, 6000]; // caps out, then repeats at 6s
 const REQUEST_TIMEOUT_MS = 10_000;
 const BATCH = 25;
 // Row-level-security refusal, missing room (deleted), malformed row, missing
@@ -111,6 +136,8 @@ export function createOutbox(opts: {
   getEpoch: () => number;
   onStatus: (status: OutboxStatus) => void;
   onRejected: (actionIds: string[], message: string) => void;
+  /** Moves written, as the server's rows. `again`: an earlier try may have written them as well. */
+  onWritten: (rows: RoomActionRow[], again: boolean) => void;
 }): Outbox {
   const db = requireSupabase();
   type Item = { action: Action; epoch: number };
@@ -142,13 +169,19 @@ export function createOutbox(opts: {
     inFlight = mine;
     report();
 
-    const settle = (error: { message: string; code?: string } | null) => {
+    const settle = (error: { message: string; code?: string } | null, written?: { id: number; made: string }[] | null) => {
       if (inFlight !== mine || stopped) return; // timed out already, or torn down
       inFlight = 0;
       if (!error) {
         queue.splice(0, batch.length);
+        const again = attempt > 0;
         attempt = 0;
         lastError = null;
+        const ids = new Map(written?.map((w) => [w.made, w.id]));
+        opts.onWritten(
+          batch.flatMap(({ action, epoch }) => (ids.has(action.id) ? [{ id: ids.get(action.id)!, action, game_epoch: epoch }] : [])),
+          again,
+        );
         pump();
         return;
       }
@@ -165,7 +198,7 @@ export function createOutbox(opts: {
         pump();
         return;
       }
-      const delay = RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)];
+      const delay = backoff(attempt, 400, 6000);
       attempt += 1;
       report();
       timer = setTimeout(() => {
@@ -177,10 +210,11 @@ export function createOutbox(opts: {
     const watchdog = setTimeout(() => settle({ message: 'Timed out sending a move' }), REQUEST_TIMEOUT_MS);
     db.from('room_actions')
       .insert(batch.map((i) => ({ room_id: opts.roomId, action: i.action, game_epoch: i.epoch })))
+      .select('id, made:action->>id')
       .then(
-        ({ error }) => {
+        ({ data, error }) => {
           clearTimeout(watchdog);
-          settle(error ? { message: error.message, code: error.code } : null);
+          settle(error ? { message: error.message, code: error.code } : null, data as { id: number; made: string }[] | null);
         },
         (err: unknown) => {
           clearTimeout(watchdog);
@@ -212,25 +246,31 @@ export function createOutbox(opts: {
 // ---------------------------------------------------------------------------
 // Inbox: every row of the current game, exactly once.
 //
-// Live INSERT events are passed on as they arrive (engine/store.ts puts them
-// in server order, whatever order that is). On their own they're not enough:
-// the realtime channel can drop (Wi-Fi blip, a throttled background tab) and
-// rows can commit out of id order (two players' inserts racing), so "fetch
-// everything after the last id I saw" can step over a row for good. Instead a
-// reconcile compares the server's list of row ids for this game against the
-// ones already seen and fetches whatever's missing — on (re)subscribe, on the
-// tab or the network coming back, on a new game, and every few seconds while
-// the tab is visible. It's one small query when nothing's missing.
+// Rows are passed on as they arrive (engine/store.ts puts them in server
+// order, whatever order that is): the opponent's from the live feed
+// (roomFeed.ts), mine as they're saved. On their own those aren't enough: the
+// feed can drop (Wi-Fi blip, a throttled background tab) and rows can commit
+// out of id order (two players' inserts racing), so "fetch everything after
+// the last id I saw" can step over a row for good. Instead a reconcile asks
+// the server how many rows this game has, and which (their ids summed), and
+// only if that isn't what's here compares the list and fetches what's missing.
 //
-// `getEpoch` is read fresh each time: one subscription spans any number of
-// in-place restarts (rooms.ts's restartRoom). Rows of an older game are
-// ignored; rows of a newer one that beat the room-row update here are held
-// until the epoch catches up, rather than dropped.
+// It's done when the feed (re)connects, when the tab or the network comes
+// back, on a new game, when the opponent turns out to have seen more
+// (matchSync.ts), and now and then regardless: rarely while the feed is up,
+// often while it isn't.
+//
+// `getEpoch` is read fresh each time: one inbox spans any number of in-place
+// restarts (rooms.ts's restartRoom). Rows of an older game are ignored; rows
+// of a newer one that beat the news of it here are held until the epoch
+// catches up, rather than dropped.
 // ---------------------------------------------------------------------------
 
 export type LinkState = 'connecting' | 'live' | 'down';
 
 export interface Inbox {
+  /** Rows that have arrived. */
+  take: (rows: RoomActionRow[]) => void;
   /** Fetch anything missing now (call after an epoch change, a reconnect, a nudge from the opponent). */
   reconcile: () => void;
   /** Note rows delivered some other way (a full resync) so they aren't fetched again. */
@@ -238,26 +278,29 @@ export interface Inbox {
   stop: () => void;
 }
 
-const RECONCILE_EVERY_MS = 8000;
+const CHECK_LIVE_MS = 60_000;
+const CHECK_DOWN_MS = 8000;
 
-export function subscribeRoomActions(opts: {
+export function createInbox(opts: {
   roomId: string;
   getEpoch: () => number;
+  /** Whether the live feed is up. */
+  isLive: () => boolean;
   onRows: (rows: RoomActionRow[]) => void;
-  onLink: (link: LinkState) => void;
   /** After a reconcile of `epoch` finds nothing missing: this client has the whole game so far. */
   onCaughtUp: (epoch: number) => void;
+  /** The room has moved on to a later game than this one. */
+  onNewGame: () => void;
 }): Inbox {
-  const db = requireSupabase();
   const { roomId, getEpoch } = opts;
   let stopped = false;
-  let channel: ReturnType<typeof db.channel> | null = null;
-  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  let reconnectTries = 0;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retries = 0;
   let reconciling = false;
   let again = false;
   let seenEpoch = -1;
+  /** This game's rows have been fetched whole once: from then on it's enough to check. */
+  let loaded = false;
   const seen = new Set<number>();
   const ahead = new Map<number, RoomActionRow>(); // rows of a game this client hasn't switched to yet
 
@@ -266,15 +309,17 @@ export function subscribeRoomActions(opts: {
     const epoch = getEpoch();
     if (epoch === seenEpoch) return;
     seenEpoch = epoch;
+    loaded = false;
     seen.clear();
     const due = [...ahead.values()].filter((r) => r.game_epoch === epoch);
     [...ahead.keys()].forEach((id) => {
       if ((ahead.get(id)?.game_epoch ?? 0) <= epoch) ahead.delete(id);
     });
-    if (due.length) accept(due);
+    if (due.length) take(due);
   };
 
-  const accept = (rows: RoomActionRow[]) => {
+  const take = (rows: RoomActionRow[]) => {
+    if (stopped) return;
     syncEpoch();
     const fresh = rows.filter((r) => {
       if (r.game_epoch > seenEpoch) {
@@ -294,6 +339,17 @@ export function subscribeRoomActions(opts: {
     fresh.forEach((r) => seen.add(r.id));
   };
 
+  const missingRows = async (epoch: number): Promise<RoomActionRow[]> => {
+    if (!loaded) return fetchEpochRows(roomId, epoch);
+    const now = await checkGame(roomId, epoch);
+    if (now.epoch > epoch && !stopped) opts.onNewGame();
+    let sum = 0;
+    seen.forEach((id) => (sum += id));
+    if (now.count === seen.size && now.sum === sum) return [];
+    const missing = (now.ids ?? (await fetchEpochIds(roomId, epoch))).filter((id) => !seen.has(id));
+    return missing.length ? fetchEpochRows(roomId, epoch, missing) : [];
+  };
+
   const reconcile = () => {
     if (stopped) return;
     if (reconciling) {
@@ -303,18 +359,16 @@ export function subscribeRoomActions(opts: {
     reconciling = true;
     syncEpoch();
     const epoch = seenEpoch;
-    const work = async () => {
-      if (seen.size === 0) return fetchEpochRows(roomId, epoch);
-      const ids = await fetchEpochIds(roomId, epoch);
-      const missing = ids.filter((id) => !seen.has(id));
-      return missing.length ? fetchEpochRows(roomId, epoch, missing) : [];
-    };
-    work().then(
+    missingRows(epoch).then(
       (rows) => {
         reconciling = false;
+        retries = 0;
         if (stopped) return;
-        accept(rows);
-        if (getEpoch() === epoch) opts.onCaughtUp(epoch);
+        take(rows);
+        if (getEpoch() === epoch) {
+          loaded = true;
+          opts.onCaughtUp(epoch);
+        }
         if (again) {
           again = false;
           reconcile();
@@ -328,71 +382,41 @@ export function subscribeRoomActions(opts: {
         retryTimer = setTimeout(() => {
           retryTimer = null;
           reconcile();
-        }, 2000);
+        }, backoff(retries++, 2000));
       },
     );
   };
 
-  const connect = () => {
-    opts.onLink(reconnectTries === 0 ? 'connecting' : 'down');
-    const ch = db
-      .channel(`room_actions:${roomId}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'room_actions', filter: `room_id=eq.${roomId}` }, (payload) =>
-        // Realtime filters on one column only — accept() sorts out the epoch.
-        accept([payload.new as RoomActionRow]),
-      )
-      .subscribe((status) => {
-        if (stopped || channel !== ch) return;
-        if (status === 'SUBSCRIBED') {
-          reconnectTries = 0;
-          opts.onLink('live');
-          reconcile(); // whatever happened while not listening
-          return;
-        }
-        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-          opts.onLink('down');
-          channel = null;
-          void db.removeChannel(ch);
-          scheduleReconnect();
-        }
-      });
-    channel = ch;
-  };
-
-  const scheduleReconnect = () => {
-    if (reconnectTimer || stopped) return;
-    const delay = Math.min(1000 * 2 ** reconnectTries, 10_000);
-    reconnectTries += 1;
-    reconnectTimer = setTimeout(() => {
-      reconnectTimer = null;
-      if (!stopped) connect();
-    }, delay);
-  };
-
-  connect();
-
-  // Some browsers suspend a background tab's sockets without the channel
-  // ever reporting an error — it comes back "SUBSCRIBED" having missed
-  // things. Check on return, and regularly while visible.
+  // Some browsers suspend a background tab's sockets without the channel ever
+  // reporting an error — it comes back "SUBSCRIBED" having missed things.
   const onVisible = () => {
     if (document.visibilityState === 'visible') reconcile();
   };
-  const onOnline = () => {
-    if (!channel) {
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-      reconnectTries = 0;
-      connect();
-    }
-    reconcile();
-  };
   document.addEventListener('visibilitychange', onVisible);
-  window.addEventListener('online', onOnline);
-  const poll = setInterval(() => {
-    if (document.visibilityState === 'visible') reconcile();
-  }, RECONCILE_EVERY_MS);
+  window.addEventListener('online', reconcile);
+  let poll: ReturnType<typeof setTimeout>;
+  let wasLive = false;
+  const pollSoon = () => {
+    wasLive = opts.isLive();
+    // Not all at the same moment.
+    poll = setTimeout(
+      () => {
+        if (document.visibilityState === 'visible') reconcile();
+        pollSoon();
+      },
+      (wasLive ? CHECK_LIVE_MS : CHECK_DOWN_MS) * (0.8 + Math.random() * 0.4),
+    );
+  };
+  pollSoon();
+  // The feed going down shouldn't wait out the longer gap.
+  const watchLink = setInterval(() => {
+    if (opts.isLive() === wasLive) return;
+    clearTimeout(poll);
+    pollSoon();
+  }, 5000);
 
   return {
+    take,
     reconcile,
     markSeen: (ids) => {
       syncEpoch();
@@ -400,13 +424,11 @@ export function subscribeRoomActions(opts: {
     },
     stop: () => {
       stopped = true;
-      clearInterval(poll);
-      if (reconnectTimer) clearTimeout(reconnectTimer);
+      clearTimeout(poll);
+      clearInterval(watchLink);
       if (retryTimer) clearTimeout(retryTimer);
       document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('online', onOnline);
-      if (channel) void db.removeChannel(channel);
-      channel = null;
+      window.removeEventListener('online', reconcile);
     },
   };
 }
