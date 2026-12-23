@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useRef, useState } from 'react';
+import { forwardRef, memo, useEffect, useRef, useState } from 'react';
 import { ErrorBoundary } from './ErrorBoundary';
 import type { CSSProperties } from 'react';
 import type { CardInstance } from '../engine/types';
@@ -148,9 +148,11 @@ function useRetryingSrc(url: string | undefined): { src: string | undefined; onE
 }
 
 /** Change the number with the picture: browsers keep the old one for a while otherwise (vercel.json). */
-export const CARD_BACK = '/cards/card-back.webp?v=6';
+export const CARD_BACK = '/cards/card-back.webp?v=7';
 
-export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardView(
+// Drawn again only when something about it changes: there can be sixty on the
+// board, and picking one up tells every one of them a drag has begun.
+export const CardView = memo(forwardRef<HTMLDivElement, CardViewProps>(function CardView(
   { card, size = 'md', scale = 1, faceDown, style, className, onClick, onContextMenu, showCounters = true, dimmed, flipped180, forceUpright, mark, fight, ...rest },
   ref,
 ) {
@@ -287,4 +289,4 @@ export const CardView = forwardRef<HTMLDivElement, CardViewProps>(function CardV
       )}
     </div>
   );
-});
+}));

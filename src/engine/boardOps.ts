@@ -17,7 +17,6 @@ export function setApplying(action: Action | null) {
   applying = action;
   made = 0;
   banishedTokens.clear();
-  movedCounters.clear();
 }
 
 // A token made inside a bigger action takes its id from that action, so it's
@@ -30,9 +29,6 @@ export function newTokenId(): string {
 
 /** Tokens the action being applied has banished: gone from the board like ones that died, but they didn't die. */
 export const banishedTokens = new Set<string>();
-
-/** Counters the action being applied has moved from card to card, by `${cardId}|${counter}`. */
-export const movedCounters = new Map<string, number>();
 
 /** This turn's tally for a player (GameState.turnUse), ready to write to. */
 export function tallyOf(draft: GameState, player: PlayerId): TurnUse {

@@ -1,5 +1,6 @@
 import { pointerWithin, rectIntersection } from '@dnd-kit/core';
 import type { Collision, CollisionDetection } from '@dnd-kit/core';
+import { held } from './heldCard';
 
 /**
  * How far a hand's drop area reaches toward the middle of the board, beyond
@@ -10,6 +11,16 @@ import type { Collision, CollisionDetection } from '@dnd-kit/core';
  * put it back in the hand, not play it.
  */
 const HAND_REACH = 0.6;
+
+/**
+ * A card in the hand is picked up while it's popped out, standing tall over
+ * the Leyline row: hold it by its art and the cursor is already well outside
+ * the hand. So a card picked up there is still in the hand, however far it's
+ * slid sideways, until it has been lifted this far (a fraction of the band's
+ * height) from where it was grabbed. Without this, rearranging your hand could
+ * play a card.
+ */
+const HAND_LIFT = 0.4;
 
 /** The hand whose (extended) drop area the pointer is in, if any. */
 function handUnderPointer(args: Parameters<CollisionDetection>[0]): Collision | null {
@@ -24,7 +35,13 @@ function handUnderPointer(args: Parameters<CollisionDetection>[0]): Collision | 
     const reach = r.height * HAND_REACH;
     // Each hand sits on its own edge of the screen: reach up from the bottom one, down from the top one.
     const atBottom = r.top + r.height / 2 > window.innerHeight / 2;
-    const top = atBottom ? r.top - reach : r.top;
+    let top = atBottom ? r.top - reach : r.top;
+    const mine = held.now && id === zoneDropId(held.now.owner, 'hand') ? held.now : null;
+    if (mine && !mine.lifted && atBottom) {
+      const liftedAt = Math.min(top, mine.startY - r.height * HAND_LIFT);
+      if (p.y < liftedAt) mine.lifted = true;
+      else top = liftedAt;
+    }
     const bottom = atBottom ? r.bottom : r.bottom + reach;
     if (p.y >= top && p.y <= bottom) return { id: container.id, data: { droppableContainer: container, value: 0 } };
   }

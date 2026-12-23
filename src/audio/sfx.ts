@@ -78,9 +78,16 @@ export const SFX = {
   // screen's Start Game / Deck Builder: a quick swoosh. It builds for ~0.45s; starting at 0.25s puts its peak just after
   // the hover.
   hover: { src: '/audio/sfx/hover-swoosh.mp3', start: 0.25, gain: 0.42, vary: 0.8 },
-  // The mouse moving onto a card on the board, and grabbing a card and
+  // The mouse moving onto a card on the board, and grabbing one there and
   // letting it go (Board.tsx): a quick card flick. Silent for ~0.12s, the flick at ~0.22s.
   cardHover: { src: '/audio/sfx/card-hover.mp3', start: 0.12, gain: 1.1, vary: 1, space: 0.08 },
+  // The cards in a hand: the mouse moving onto one (Board.tsx), and, fuller, each
+  // card a held one is dragged past (Hand.tsx). Picking up and putting back are
+  // silent, or shuffling gets too busy. The snap of the card draw sound
+  // (handDrop's clip), cut short and its edge taken off: it peaks 47ms in and is
+  // gone by 0.13s. Varied well over a semitone, as there can be many in a row.
+  handHover: { src: '/audio/sfx/hand-card.wav', gain: 0.47, rate: 1.03, voices: 8, vary: 1.5, space: 0.07 },
+  handPass: { src: '/audio/sfx/hand-card.wav', gain: 0.79, voices: 8, vary: 1.5, space: 0.07 },
   // Clicking Pass Action (NexusLordPanel.tsx): a high sparkle that rises
   // from ~0.08s, peaks around 0.2-0.35s and trails off over ~2s.
   passAction: { src: '/audio/sfx/pass-action.mp3', start: 0.08, gain: 1.9, vary: 0.3, space: 0.15 },

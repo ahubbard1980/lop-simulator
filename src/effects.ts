@@ -9,8 +9,9 @@ import { create } from 'zustand';
 //
 //   Full      everything, as fast as the screen goes
 //   Balanced  everything, but what drifts in the background moves 20 times a
-//             second. Cards, combat and anything that answers the player
-//             still run at full rate.
+//             second, and waits while a card is being dragged. Cards,
+//             combat and anything that answers the player still run at
+//             full rate.
 //   Low       the background holds still, without its smoke and sparks
 //   Auto      Full, stepping down if the game can't keep up
 //
@@ -112,7 +113,8 @@ function stepBackground(root: HTMLElement): () => void {
     // Back from another tab: carry on from where it was, not from where it would be.
     const passed = Math.min(now - last, STEP_MS * 3);
     last = now;
-    if (document.hidden) return;
+    // A card in hand comes first: the background waits till it's put down.
+    if (document.hidden || document.querySelector('.dragging-active')) return;
     if (step++ % LOOK_EVERY === 0) look();
     // Setting the time of one that has ended would start it again.
     held = held.filter((a) => a.playState === 'paused');

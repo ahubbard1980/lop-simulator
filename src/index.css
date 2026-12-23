@@ -759,10 +759,37 @@ button {
     animation: none;
   }
 }
-/* While a card is being dragged, nothing pops out — the pointer sweeping
-   across the hand mustn't fight the drag. */
-.dragging-active .hand-card-slot.is-hovered {
-  transform: none !important;
+/* A card of yours is being moved about in the hand (Hand.tsx): the others
+   make way briskly and without a bounce. The one you're holding is on the
+   cursor (heldCard.tsx), so its place is empty; put down, it glides there by
+   itself, and its place mustn't move under it. */
+.hand-fan.is-sorting .hand-card-slot {
+  transition:
+    transform 0.2s cubic-bezier(0.2, 0.75, 0.25, 1),
+    filter 0.8s ease;
+}
+.hand-fan.is-sorting .hand-card-slot.is-held,
+.hand-fan.is-sorting .hand-card-slot.is-landing {
+  transition: none;
+}
+.hand-card-slot.is-held {
+  opacity: 0;
+}
+.hand-card-slot .card-view.is-dragging {
+  filter: none;
+}
+/* Its own hand needs no "drop here" outline: the gap says so. */
+.hand-zone.is-over:has(> .is-sorting) {
+  background: none;
+  outline: none;
+}
+.hand-zone.hand-over.is-over:has(> .is-sorting) {
+  background: rgba(232, 201, 119, 0.12);
+  outline: 2px dashed var(--gold-bright);
+}
+.held-card,
+.held-card > div {
+  will-change: transform;
 }
 /* A freshly drawn card rises into the hand instead of blinking in. */
 .hand-card-draw {
@@ -900,6 +927,8 @@ button {
    positioned relative to it without disturbing the card's own transform. */
 .drag-overlay-wrap {
   position: relative;
+  /* The card's own size, not the bigger one it was picked up at: it's centred on the cursor by this. */
+  width: fit-content;
 }
 /* "N cards are moving together" badge — only rendered when a group drag
    (a multi-select dragged as one) is in flight, see Board.tsx's activeDrag. */

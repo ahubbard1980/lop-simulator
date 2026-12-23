@@ -38,8 +38,10 @@
 // 19: a move that isn't one, or that the rules trip over, is skipped by both
 // clients (valid.ts, reducer.ts reduceLog); CLAIM_WIN; a player's Lord ability
 // changes since 18. The published cards count as rules too (cardData.ts).
+// 20: moving a counter onto a creature counts as putting it there: Fraela's
+// Ascension, and Ixil when a Mutate counter moves.
 //
 // A match carries on across an update (net/matchHandshake.ts carryOver): the
 // board as the last version left it becomes the start of a new epoch. So a
 // change to the shape of GameState has to cope with a board without it.
-export const ENGINE_PROTOCOL = 19;
+export const ENGINE_PROTOCOL = 20;

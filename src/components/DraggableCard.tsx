@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import type { CardInstance, PlayerId } from '../engine/types';
 import { CardView, type CardSize } from './CardView';
@@ -27,7 +27,7 @@ interface DraggableCardProps {
   viewer?: PlayerId;
 }
 
-export function DraggableCard({ card, size, scale, faceDown, style, className, onClick, onContextMenu, dropTarget, disabled, flipped180, showCounters, viewer }: DraggableCardProps) {
+export const DraggableCard = memo(function DraggableCard({ card, size, scale, faceDown, style, className, onClick, onContextMenu, dropTarget, disabled, flipped180, showCounters, viewer }: DraggableCardProps) {
   // Memoized so useDraggable/useDroppable get a referentially stable `data`
   // object across renders that don't actually change it — a fresh object
   // literal every render is what dnd-kit docs warn against, and with dozens
@@ -65,10 +65,15 @@ export function DraggableCard({ card, size, scale, faceDown, style, className, o
   });
   const fightTag = mark?.tone && mark.role === 'picked' ? mark.tone : fights === ' is-attacking' ? 'attack' : fights === ' is-blocking' ? 'block' : undefined;
 
-  const setRefs = (node: HTMLDivElement | null) => {
-    setDragRef(node);
-    if (dropTarget) setDropRef(node);
-  };
+  // What CardView is given stays the same object from one render to the next,
+  // so it can tell nothing has changed.
+  const setRefs = useCallback(
+    (node: HTMLDivElement | null) => {
+      setDragRef(node);
+      if (dropTarget) setDropRef(node);
+    },
+    [setDragRef, setDropRef, dropTarget],
+  );
 
   // The actual dragged visual is a portaled clone in <DragOverlay/> (see
   // Board.tsx) — it renders outside every zone's `overflow: hidden` clip and
@@ -77,16 +82,17 @@ export function DraggableCard({ card, size, scale, faceDown, style, className, o
   // just dims in place instead of chasing the pointer with a live transform,
   // which also removes the jitter that came from parent hover transitions
   // (e.g. the hand card's hover pop-out) fighting the per-frame drag offset.
-  const dragStyle: React.CSSProperties = isDragging ? { opacity: 0.3 } : {};
+  const cardStyle = useMemo<React.CSSProperties | undefined>(() => (isDragging ? { ...style, opacity: 0.3 } : style), [isDragging, style]);
 
-  const handleContextMenu = onContextMenu
-    ? onContextMenu
-    : viewer
-      ? (e: React.MouseEvent) => {
-          e.preventDefault();
-          openContextMenu(e.clientX, e.clientY, buildCardMenuItems(card, viewer, dispatch));
-        }
-      : undefined;
+  const openMenu = useCallback(
+    (e: React.MouseEvent) => {
+      if (!viewer) return;
+      e.preventDefault();
+      openContextMenu(e.clientX, e.clientY, buildCardMenuItems(card, viewer, dispatch));
+    },
+    [card, viewer, dispatch, openContextMenu],
+  );
+  const handleContextMenu = onContextMenu ?? (viewer ? openMenu : undefined);
 
   return (
     <CardView
@@ -102,9 +108,9 @@ export function DraggableCard({ card, size, scale, faceDown, style, className, o
       className={`${className ?? ''}${card.exhausted && card.zone === 'field' ? ' is-sideways' : ''}${isDragging ? ' is-dragging' : ''}${isOver ? ' is-drop-target' : ''}${isSelected ? ' card-selected' : ''}${mark ? ` is-mark-${mark.role}${mark.tone ? ` is-tone-${mark.tone}` : ''}` : fights}`}
       mark={mark}
       fight={fightTag}
-      style={{ ...style, ...dragStyle }}
+      style={cardStyle}
       {...attributes}
       {...listeners}
     />
   );
-}
+});

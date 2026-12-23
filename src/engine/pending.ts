@@ -1,6 +1,6 @@
 import { produce } from 'immer';
 import type { Action } from './actions';
-import { banishedTokens, canPayResonance, goHome, movedCounters, payResonance, playerName, pushLog, tallyOf, cardsInZone } from './boardOps';
+import { banishedTokens, canPayResonance, goHome, payResonance, playerName, pushLog, tallyOf, cardsInZone } from './boardOps';
 import { isCreature, isType } from './creatureTypes';
 import { Fx, counters, lordOf, other, siphonFocus, type Ctx, type Pick, type Source } from './effects';
 import { COMMON, LORDS, type Ability, type Carried, type Ev, type LordDef, type Option, type Step } from './lordAbilities';
@@ -687,7 +687,7 @@ export function clearTurn(draft: GameState, _id: string) {
 
 const NOTHING: TurnUse = {};
 
-function evFor(prev: GameState, next: GameState, me: PlayerId, by: PlayerId, action: Action | null, moved: Map<string, number>): Ev {
+function evFor(prev: GameState, next: GameState, me: PlayerId, by: PlayerId, action: Action | null): Ev {
   const enemy = other(me);
   const sameTurn = prev.turn === next.turn;
   const died: CardInstance[] = [];
@@ -703,7 +703,7 @@ function evFor(prev: GameState, next: GameState, me: PlayerId, by: PlayerId, act
   const was = (p: PlayerId) => (sameTurn ? prev.turnUse?.[p] : undefined) ?? NOTHING;
   const tally = (p: PlayerId) => next.turnUse?.[p] ?? NOTHING;
   const fresh = (p: PlayerId) => (tally(p).attacked ?? []).filter((id) => !was(p).attacked?.includes(id)).map((id) => next.cards[id]).filter((c): c is CardInstance => !!c);
-  return { prev, next, action, me, enemy, by, died, entered, moved, was: was(me), use: tally(me), attacks: fresh(me), enemyAttacks: fresh(enemy) };
+  return { prev, next, action, me, enemy, by, died, entered, was: was(me), use: tally(me), attacks: fresh(me), enemyAttacks: fresh(enemy) };
 }
 
 /** One player's Lord takes in what just happened. */
@@ -782,8 +782,6 @@ export function settle(prev: GameState, after: GameState, by: PlayerId, action: 
   const next = keepHouse(prev, after);
   const resolving = !!prev.pending?.length;
   const events = whatHappened(prev, next, by, action, resolving);
-  const moved = new Map(movedCounters);
-  movedCounters.clear();
   const triggers = triggersFor(prev, next, events, `${id}.${depth}`);
   const gained = events.filter((e) => e.e === 'focus').map((e) => e.player);
   let state = next;
@@ -796,7 +794,7 @@ export function settle(prev: GameState, after: GameState, by: PlayerId, action: 
   }
   for (const p of [next.initiative, other(next.initiative)]) {
     if (!lordDef(lordOf(next, p))) continue;
-    const ev = evFor(prev, next, p, by, action, moved);
+    const ev = evFor(prev, next, p, by, action);
     const before = state;
     state = produce(before, (draft) => react(draft, ev, `${id}.${depth}${p}`));
     state = settle(before, state, p, null, id, depth + 1);

@@ -115,17 +115,15 @@ export interface Ev {
   /** This player's creatures that have just attacked, and the enemy's. */
   attacks: CardInstance[];
   enemyAttacks: CardInstance[];
-  /** Counters moved onto cards rather than put there, by `${cardId}|${counter}`. */
-  moved: Map<string, number>;
 }
 
-/** How many of this counter were just put on cards like `pick`. */
+/** How many of this counter were just put on cards like `pick`. Moving one there counts (the designer's ruling). */
 function countersAdded(e: Ev, name: string, pick: (c: CardInstance) => boolean): number {
   let total = 0;
   for (const c of Object.values(e.next.cards)) {
     if (!pick(c)) continue;
     const before = e.prev.cards[c.id];
-    total += Math.max(0, counters(c, name) - (before && before.zone === c.zone ? counters(before, name) : 0) - (e.moved.get(`${c.id}|${name}`) ?? 0));
+    total += Math.max(0, counters(c, name) - (before && before.zone === c.zone ? counters(before, name) : 0));
   }
   return total;
 }
@@ -404,7 +402,6 @@ const moveCounters = (many: boolean): Ability => {
     const [from] = x.chosen(0);
     const [to] = x.chosen(1);
     if (!from || !to || from.id === to.id || !x.uncounter(from, PLUS)) return;
-    // Moved, not put there: nothing that watches for counters being put on sees it.
     x.moved(to, PLUS);
     x.log(`A +1/+1 counter moves from ${from.name} to ${to.name}`);
     if (many && creatures(x.state, x.me).some((c) => counters(c, PLUS) > 0)) x.ask('more');

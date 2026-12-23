@@ -1,4 +1,4 @@
-import { banishedTokens, movedCounters, tallyOf } from '../boardOps';
+import { banishedTokens, tallyOf } from '../boardOps';
 import type { Action } from '../actions';
 import { isCreature } from '../creatureTypes';
 import { isAscended } from '../keywords';
@@ -50,7 +50,7 @@ export function whatHappened(prev: GameState, next: GameState, by: PlayerId, act
         if (now.type === 'Leyline' && next.leylinePlayed?.[now.owner] === now.id) out.push({ e: 'leyline', player: now.owner, card: was?.marks ? { ...now, marks: was.marks } : now });
       } else if (now.exhausted && !was.exhausted) later.push({ e: 'exhaust', card: now, ...(resolving ? { by } : {}) });
       for (const [name, n] of Object.entries(now.counters)) {
-        const more = n - (there ? (was.counters[name] ?? 0) : 0) - (movedCounters.get(`${now.id}|${name}`) ?? 0);
+        const more = n - (there ? (was.counters[name] ?? 0) : 0);
         if (more > 0) later.push({ e: 'counter', card: now, name, n: more, by });
       }
     }

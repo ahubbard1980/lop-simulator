@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorBoundary } from './ErrorBoundary';
 import { DndContext, DragOverlay, PointerSensor, getClientRect, useSensor, useSensors } from '@dnd-kit/core';
-import type { MeasuringConfiguration, DragEndEvent, DragStartEvent, Modifier } from '@dnd-kit/core';
+import type { MeasuringConfiguration, DragEndEvent, DragOverEvent, DragStartEvent, Modifier } from '@dnd-kit/core';
 import { useGameStore } from '../engine/store';
 import { useUIStore } from '../engine/uiStore';
 import { PlayerArea } from './PlayerArea';
@@ -45,9 +45,10 @@ import { RevealedHandWindow, RevealStatus } from './RevealedHandWindow';
 import { buildBoardMenuItems } from './cardMenu';
 import { AscendedField } from './AscendedField';
 import { watchEffects } from '../effects';
-import { cardAwareCollisionDetection, parseCardTargetId, parseZoneDropId } from './dnd';
+import { cardAwareCollisionDetection, parseCardTargetId, parseZoneDropId, zoneDropId } from './dnd';
 import { BoardLayoutContext, DEFAULT_BOARD_LAYOUT, boardLayoutCssVars, computeBoardLayout, type BoardLayout } from './boardScale';
-import type { GameState, PlayerId } from '../engine/types';
+import type { CardInstance, GameState, PlayerId } from '../engine/types';
+import { HeldCard, held, pickUp } from './heldCard';
 import { isAttachment } from '../engine/keywords';
 import type { ActionInput } from '../engine/actions';
 
@@ -126,6 +127,7 @@ const EMPTY_LEYLINE_ID_SET = new Set<string>();
 // not DndContext's) — collision/drop-target detection still uses the raw
 // pointer position via cardAwareCollisionDetection, so this is purely
 // visual and doesn't change what a drag actually targets.
+const startRects = new WeakMap<Event, { left: number; top: number }>();
 const centerOverlayOnCursor: Modifier = ({ transform, activatorEvent, activeNodeRect, overlayNodeRect }) => {
   // PointerEvent extends MouseEvent, so this covers both. Note: this uses
   // activeNodeRect (the static rect measured once at drag start), not
@@ -135,8 +137,14 @@ const centerOverlayOnCursor: Modifier = ({ transform, activatorEvent, activeNode
   if (!activeNodeRect || !overlayNodeRect || !(activatorEvent instanceof MouseEvent)) {
     return transform;
   }
-  const grabOffsetX = activatorEvent.clientX - activeNodeRect.left;
-  const grabOffsetY = activatorEvent.clientY - activeNodeRect.top;
+  // The rect the drag began with, which is where dnd-kit puts the overlay. It
+  // measures the card's own node again whenever something is added to the page
+  // (a card being drawn flies in on one), and a hand card's place moves about
+  // while it's held: using the new rect made the held card jump.
+  const start = startRects.get(activatorEvent) ?? activeNodeRect;
+  startRects.set(activatorEvent, start);
+  const grabOffsetX = activatorEvent.clientX - start.left;
+  const grabOffsetY = activatorEvent.clientY - start.top;
   return {
     ...transform,
     x: transform.x + grabOffsetX - overlayNodeRect.width / 2,
@@ -184,6 +192,9 @@ export function Board() {
   // reads differently from a normal single-card one.
   const [activeDrag, setActiveDrag] = useState<{ cardId: string; size?: CardSize; scale?: number; flipped180?: boolean; groupCount?: number } | null>(null);
 
+  // Still over the hand it came from: being rearranged, not played.
+  const [inHand, setInHand] = useState(false);
+
   // Board-wide scale (see boardScale.ts): measured from the play surface,
   // which is everything left of the Chants/sidebar columns, split into two
   // halves by the 3px divider. Re-measured on resize so the whole board
@@ -208,28 +219,44 @@ export function Board() {
   }, []);
 
   // The card-hover flick when a card is grabbed, and again when it's let
-  // go (dropped anywhere, or the drag cancelled).
+  // go (dropped anywhere, or the drag cancelled). Not for a card taken from a
+  // hand, nor when it's put back: shuffling them, only the cards passed sound
+  // (Hand.tsx), or it's too busy. Holds the grabbed card's id.
   // A drop that puts a card into play swooshes instead, and one onto the
   // Chants stack sparkles (see handleDragEnd).
-  const holdingCard = useRef(false);
+  const holdingCard = useRef<string | null>(null);
+  const fromHand = useRef(false);
+  /** The card just put back in the hand: the mouse is already on it, so it makes no hover sound until it's been left. */
+  const justPut = useRef<string | null>(null);
   useEffect(() => {
     preloadSfx(SFX.enterPlay);
   }, []);
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
-    const data = event.active.data.current as { cardId?: string; size?: CardSize; scale?: number; flipped180?: boolean } | undefined;
+    const data = event.active.data.current as { cardId?: string; fromZone?: string; fromOwner?: string; size?: CardSize; scale?: number; flipped180?: boolean } | undefined;
     if (!data?.cardId) return;
-    holdingCard.current = true;
-    playSfx(SFX.cardHover);
+    const e = event.activatorEvent;
+    held.now = null;
+    setInHand(data.fromZone === 'hand');
+    if (data.fromZone === 'hand' && data.fromOwner && !data.flipped180 && e instanceof MouseEvent) pickUp(data.cardId, data.fromOwner, { x: e.clientX, y: e.clientY });
+    holdingCard.current = data.cardId;
+    fromHand.current = data.fromZone === 'hand';
+    if (!fromHand.current) playSfx(SFX.cardHover);
     const selected = useUIStore.getState().selectedCardIds;
     const groupCount = selected.has(data.cardId) && selected.size > 1 ? selected.size : undefined;
     setActiveDrag({ cardId: data.cardId, size: data.size, scale: data.scale, flipped180: data.flipped180, groupCount });
   }, []);
+  const handleDragOver = useCallback(({ active, over }: DragOverEvent) => {
+    const data = active.data.current as { fromZone?: string; fromOwner?: string } | undefined;
+    setInHand(data?.fromZone === 'hand' && !!data.fromOwner && over?.id === zoneDropId(data.fromOwner, 'hand'));
+  }, []);
   const clearActiveDrag = useCallback(() => {
     setActiveDrag(null);
     if (holdingCard.current) {
-      holdingCard.current = false;
-      playSfx(SFX.cardHover);
+      const zone = useGameStore.getState().state?.cards[holdingCard.current]?.zone;
+      justPut.current = zone === 'hand' ? holdingCard.current : null;
+      holdingCard.current = null;
+      if (!fromHand.current || zone !== 'hand') playSfx(SFX.cardHover);
     }
   }, []);
 
@@ -242,11 +269,13 @@ export function Board() {
   // track of which card is under the pointer even when an enlarged
   // neighbor is covering part of it.
   //
-  // Moving onto a card also plays a soft card flick: mouse only, not while
+  // Moving onto a card also plays a soft card flick (a hand's cards have
+  // their own): mouse only, not while
   // a button is held (dragging), and at most one every CARD_HOVER_GAP_MS
   // so sweeping across a fanned hand doesn't rattle.
   useEffect(() => {
     preloadSfx(SFX.cardHover);
+    preloadSfx(SFX.handHover);
     let lastId: string | null = null;
     let lastSound = 0;
     const onMove = (e: PointerEvent) => {
@@ -257,9 +286,11 @@ export function Board() {
         lastId = id;
         useUIStore.getState().setHoveredCard(id);
         const now = performance.now();
-        if (id && e.pointerType === 'mouse' && e.buttons === 0 && now - lastSound >= CARD_HOVER_GAP_MS) {
+        const resting = !!id && id === justPut.current;
+        if (id && e.buttons === 0) justPut.current = null;
+        if (id && !resting && e.pointerType === 'mouse' && e.buttons === 0 && now - lastSound >= CARD_HOVER_GAP_MS) {
           lastSound = now;
-          playSfx(SFX.cardHover, e.clientX);
+          playSfx(cardEl?.closest('[data-hand-slot]') ? SFX.handHover : SFX.cardHover, e.clientX);
         }
       }
     };
@@ -370,9 +401,9 @@ export function Board() {
     const swooshIfEnteredPlay = () => {
       const after = useGameStore.getState().state?.cards;
       // A Chant played has its own sound (ChantsZone.tsx), also in its place.
-      if (moving.some((id) => state.cards[id]?.zone !== 'chants' && after?.[id]?.zone === 'chants')) holdingCard.current = false;
+      if (moving.some((id) => state.cards[id]?.zone !== 'chants' && after?.[id]?.zone === 'chants')) holdingCard.current = null;
       if (!after || !moving.some((id) => !wasInPlay.get(id) && IN_PLAY.has(after[id]?.zone))) return;
-      holdingCard.current = false;
+      holdingCard.current = null;
       playSfx(SFX.enterPlay);
     };
     if (selected.has(cardId) && selected.size > 1) {
@@ -406,16 +437,27 @@ export function Board() {
   // an immer draft. Must run unconditionally (before the `!state` early
   // return below) since it's a hook.
   const pendingPaymentLeylineIds = useMemo(() => {
-    if (!state || !activeCard || activeCard.zone !== 'hand' || typeof activeCard.cost !== 'number' || activeCard.cost <= 0) {
+    if (!state || !activeCard || inHand || activeCard.zone !== 'hand' || typeof activeCard.cost !== 'number' || activeCard.cost <= 0) {
       return EMPTY_LEYLINE_ID_SET;
     }
     // What it really costs, cast now (engine/rules/costs.ts), and the Leylines
     // the reducer would take it from: the highlight never lies about either.
     const cost = state.scripted ? activeCard.cost : (castProblem(state, activeCard.owner, activeCard).way?.resonance ?? activeCard.cost);
     return new Set(leylinesFor(state, activeCard.owner, cost).leylines.map((c) => c.id));
-  }, [state, activeCard]);
+  }, [state, activeCard, inHand]);
 
   if (!state) return null;
+
+  const overlayCard = (card: CardInstance) => (
+    <CardView
+      card={card}
+      size={activeDrag?.size ?? 'md'}
+      scale={activeDrag?.scale}
+      flipped180={activeDrag?.flipped180}
+      faceDown={draggingSeenDeckCard ? false : undefined}
+      className="drag-overlay-card"
+    />
+  );
 
   const bottomPlayer: PlayerId = activeViewer;
   const topPlayer: PlayerId = activeViewer === 'p1' ? 'p2' : 'p1';
@@ -439,6 +481,7 @@ export function Board() {
       measuring={MEASURING}
       collisionDetection={cardAwareCollisionDetection}
       onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
       onDragEnd={(e) => {
         handleDragEnd(e);
         clearActiveDrag();
@@ -485,14 +528,7 @@ export function Board() {
       <DragOverlay dropAnimation={null} modifiers={DRAG_OVERLAY_MODIFIERS}>
         {activeCard ? (
           <div className="drag-overlay-wrap">
-            <CardView
-              card={activeCard}
-              size={activeDrag?.size ?? 'md'}
-              scale={activeDrag?.scale}
-              flipped180={activeDrag?.flipped180}
-              faceDown={draggingSeenDeckCard ? false : undefined}
-              className="drag-overlay-card"
-            />
+            {held.now?.cardId === activeCard.id ? <HeldCard>{overlayCard(activeCard)}</HeldCard> : overlayCard(activeCard)}
             {activeDrag?.groupCount && activeDrag.groupCount > 1 && (
               <span className="drag-overlay-count">{activeDrag.groupCount}</span>
             )}

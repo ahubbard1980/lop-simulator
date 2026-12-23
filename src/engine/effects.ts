@@ -1,5 +1,5 @@
 import { tokenOptionsFor } from './cardEffects';
-import { banishedTokens, canPayResonance, cardsInZone, drawCards, movedCounters, newTokenId, nextZoneIndex, payResonance, playerName, pushLog, sendToDustrealm, topZoneIndex, tallyOf } from './boardOps';
+import { banishedTokens, canPayResonance, cardsInZone, drawCards, newTokenId, nextZoneIndex, payResonance, playerName, pushLog, sendToDustrealm, topZoneIndex, tallyOf } from './boardOps';
 import { affinityOf, isCreature, isType } from './creatureTypes';
 import { arrivesReady, isAscended } from './keywords';
 import { rollDie } from './rng';
@@ -157,11 +157,9 @@ export class Fx implements Ctx {
     return gone;
   }
 
-  /** Counters moved onto a card, which isn't putting them there. */
+  /** Counters moved onto a card. To anything watching, that's putting them there (the designer's ruling). */
   moved(target: CardInstance, name: string, n = 1) {
     target.counters[name] = (target.counters[name] ?? 0) + n;
-    const key = `${target.id}|${name}`;
-    movedCounters.set(key, (movedCounters.get(key) ?? 0) + n);
   }
 
   // Players

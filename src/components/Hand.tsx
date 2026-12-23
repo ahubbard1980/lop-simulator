@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDndMonitor } from '@dnd-kit/core';
 import type { CardInstance, PlayerId } from '../engine/types';
 import { DraggableCard } from './DraggableCard';
@@ -9,6 +9,9 @@ import { useGameStore } from '../engine/store';
 import { canPlayLeyline, isLeylineCard } from '../engine/leylineStep';
 import { BOARD_CARD_W, CARD_RATIO, boardCardScale, handHoverHeight, useBoardLayout } from './boardScale';
 import { ARRIVE_STAGGER_MS, drawSounds, handArrivals, openingHandover } from './handArrivals';
+import { arrange, useHandOrder } from './handOrder';
+import { HELD_SCALE, held } from './heldCard';
+import { prefersReducedMotion } from './landFlight';
 import { SFX, cardDrawSound, playSfx, preloadSfx } from '../audio/sfx';
 
 /** Kept opening-hand cards (handArrivals) gliding from the mulligan window into their slots. */
@@ -70,6 +73,15 @@ function flyFromRect(inner: HTMLElement, slot: HTMLElement, from: DOMRect, delay
   }, delay);
 }
 
+/** The same cards, with one of them moved to a place in the row. */
+function putAt(cards: CardInstance[], id: string, index: number): CardInstance[] {
+  const card = cards.find((c) => c.id === id);
+  if (!card) return cards;
+  const rest = cards.filter((c) => c.id !== id);
+  rest.splice(index, 0, card);
+  return rest;
+}
+
 interface HandProps {
   player: PlayerId;
   cards: CardInstance[];
@@ -93,6 +105,15 @@ const ARC_DROP = 0.016;
 const REST_TOP = 8;
 /** Neighbors slide away from the hovered card by this much of a card width, fading with distance. */
 const NEIGHBOR_PUSH = [0, 0.42, 0.22, 0.1];
+/**
+ * A card let go in the hand, or that comes back to it: how long it takes to
+ * settle into its place, and how far the mouse has to move after that before
+ * cards pop out again (so the one just put down doesn't leap straight up).
+ */
+const LAND_MS = 230;
+const HOVER_AGAIN_PX = 6;
+/** The shortest gap between two sounds as cards are passed: swept across fast, they'd run together. */
+const PASS_GAP_MS = 80;
 /** Deck → hand flight: duration, and the stagger between cards drawn together. */
 const DRAW_MS = 680;
 const DRAW_STAGGER_MS = 110;
@@ -207,6 +228,12 @@ function flyShowcase(o: {
 // the band (nearest card center), not from whichever tilted card happens to
 // be painted on top — rotated, overlapping hit boxes are what made the old
 // fan unreliable to hover and click.
+//
+// Your own hand can be rearranged by dragging cards about in it. The cards
+// part where the held one would go and close up when it leaves; let go, it
+// glides in from the cursor and they close over it. The order is only how you
+// hold your cards (handOrder.ts). The slots stay in the same order in the page
+// throughout: moving an element there cuts its transition short.
 export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
   const layout = useBoardLayout();
   const over = cards.length > MAX_HAND;
@@ -233,8 +260,54 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
   const castable = useGameStore((st) => (interactive && st.state ? listed(usableNow(st.state, player).cast) : ''));
   const leylineTime = useGameStore((st) => !!st.state && canPlayLeyline(st.state, player));
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const order = useHandOrder((o) => (interactive ? o.orders[player] : undefined));
+  const setOrder = useHandOrder((o) => o.setOrder);
+  /** The cards as they're held, left to right. */
+  const shown = useMemo(() => arrange(cards, order), [cards, order]);
+  // Forget cards that have left, so one that comes back later joins at the end.
+  useEffect(() => {
+    if (!order || cards.length === 0) return;
+    const here = order.filter((id) => cards.some((c) => c.id === id));
+    if (here.length !== order.length) setOrder(player, here);
+  }, [cards, order, player, setOrder]);
+
+  /** One of these cards is being dragged: where it would go, and whether it's over the hand. */
+  const [hold, setHold] = useState<{ id: string; index: number; over: boolean } | null>(null);
+  /** One was just let go and is gliding to its place. */
+  const [landing, setLanding] = useState<{ id: string; x: number; y: number; lean: number } | null>(null);
+  /** Where a card was last put down: nothing pops out until the mouse moves off. */
+  const quiet = useRef<{ x: number; y: number } | null>(null);
+  const holdRef = useRef(hold);
+  useEffect(() => {
+    holdRef.current = hold;
+  }, [hold]);
+
+  const letGo = (keep: boolean) => {
+    const h = holdRef.current;
+    if (!h) return;
+    setHold(null);
+    if (keep && h.over) setOrder(player, putAt(shown, h.id, h.index).map((c) => c.id));
+    // Played, it has gone. Otherwise (put down here, or it couldn't be played) back it comes.
+    const now = held.now;
+    if (now?.cardId !== h.id || useGameStore.getState().state?.cards[h.id]?.zone !== 'hand') return;
+    quiet.current = { x: now.x, y: now.y };
+    setLanding({ id: h.id, x: now.x, y: now.y, lean: now.lean });
+  };
   useDndMonitor({
-    onDragStart: () => setHoveredId(null),
+    onDragStart: ({ active }) => {
+      setHoveredId(null);
+      const id = active.data.current?.cardId as string | undefined;
+      const index = interactive ? shown.findIndex((c) => c.id === id) : -1;
+      if (!id || index < 0) return;
+      // Caught again while still settling.
+      setLanding((l) => (l?.id === id ? null : l));
+      const next = { id, index, over: true };
+      holdRef.current = next;
+      setHold(next);
+    },
+    onDragOver: ({ over }) => setHold((h) => (h ? { ...h, over: over?.id === zoneDropId(player, 'hand') } : h)),
+    onDragEnd: () => letGo(true),
+    onDragCancel: () => letGo(false),
   });
 
   // Draw animation: a card that was in this player's deck on the previous
@@ -256,10 +329,47 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
   const bandH = layout.handVisibleH;
 
   const count = cards.length;
-  const mid = (count - 1) / 2;
   const width = containerWidth || cardW * 6;
-  const spacing = count > 1 ? Math.min(cardW * MAX_SPACING, Math.max(cardW * 0.18, (width - cardW * 1.3) / (count - 1))) : 0;
-  const angleStep = count > 1 ? Math.min(MAX_ANGLE_STEP, MAX_TOTAL_ANGLE / (count - 1)) : 0;
+  const spacingFor = (n: number) => (n > 1 ? Math.min(cardW * MAX_SPACING, Math.max(cardW * 0.18, (width - cardW * 1.3) / (n - 1))) : 0);
+
+  // The row being laid out: with the held card where it would go, or without it while it's away.
+  const away = !!hold && !hold.over;
+  const row = useMemo(() => (!hold ? shown : hold.over ? putAt(shown, hold.id, hold.index) : shown.filter((c) => c.id !== hold.id)), [shown, hold]);
+  const mid = (row.length - 1) / 2;
+  const spacing = spacingFor(row.length);
+  const angleStep = row.length > 1 ? Math.min(MAX_ANGLE_STEP, MAX_TOTAL_ANGLE / (row.length - 1)) : 0;
+  // The gap for it. Wide enough that the cards to its right are clear of it,
+  // so it can go from on top of them all to its place among them unseen.
+  const gapId = hold?.over ? hold.id : !hold ? landing?.id : undefined;
+  const gapAt = gapId ? row.findIndex((c) => c.id === gapId) : -1;
+  const parting = gapAt >= 0 && gapAt < row.length - 1 ? Math.max(0, cardW - spacing) / 2 : 0;
+
+  // While one is held: which place is the cursor nearest? Measured against the
+  // places with no gap, so opening it can't change the answer.
+  const heldId = hold?.id;
+  const evenSpacing = spacingFor(count);
+  useEffect(() => {
+    if (!heldId) return;
+    let sounded = 0;
+    const onMove = (e: PointerEvent) => {
+      const fan = fanRef.current;
+      if (!fan || evenSpacing === 0) return;
+      const at = (e.clientX - fan.getBoundingClientRect().left - width / 2) / evenSpacing + (count - 1) / 2;
+      const h = holdRef.current;
+      // Just past half way before it changes, or a hand held on the line would flicker between two.
+      if (!h || Math.abs(at - h.index) < 0.58) return;
+      const index = Math.max(0, Math.min(count - 1, Math.round(at)));
+      if (index === h.index) return;
+      holdRef.current = { ...h, index };
+      setHold((cur) => (cur ? { ...cur, index } : cur));
+      const now = performance.now();
+      if (!h.over || now - sounded < PASS_GAP_MS) return;
+      sounded = now;
+      playSfx(SFX.handPass, e.clientX);
+    };
+    window.addEventListener('pointermove', onMove);
+    return () => window.removeEventListener('pointermove', onMove);
+  }, [heldId, evenSpacing, count, width]);
 
   // The popped-out card fills most of the half's height (capped so it never
   // dwarfs the board on a very tall window), anchored to the band's bottom.
@@ -267,7 +377,35 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
   const hoverScale = Math.max(1, hoverH / cardH);
   const hoverW = cardW * hoverScale;
 
-  const hoveredIndex = hoveredId ? cards.findIndex((c) => c.id === hoveredId) : -1;
+  const hoveredIndex = hoveredId && !hold && !landing ? row.findIndex((c) => c.id === hoveredId) : -1;
+
+  // From the cursor into its place. The slot is already there and doesn't
+  // animate itself (.is-landing), so what's measured is where it will rest.
+  useLayoutEffect(() => {
+    if (!landing) return;
+    const slot = fanRef.current?.querySelector<HTMLElement>(`[data-hand-slot="${CSS.escape(landing.id)}"]`);
+    const inner = slot?.querySelector<HTMLElement>('.hand-card-draw');
+    let anim: Animation | undefined;
+    if (slot && inner && !prefersReducedMotion()) {
+      const r = slot.getBoundingClientRect();
+      const tilt = Number(slot.dataset.rot ?? 0);
+      const a = (-tilt * Math.PI) / 180;
+      const dx = landing.x - (r.left + r.width / 2);
+      const dy = landing.y - (r.top + r.height / 2);
+      anim = inner.animate(
+        [
+          { transform: `translate(${dx * Math.cos(a) - dy * Math.sin(a)}px, ${dx * Math.sin(a) + dy * Math.cos(a)}px) rotate(${landing.lean - tilt}deg) scale(${HELD_SCALE})` },
+          { transform: 'translate(0px, 0px) rotate(0deg) scale(1)' },
+        ],
+        { duration: LAND_MS, easing: 'cubic-bezier(0.2, 0.75, 0.25, 1)' },
+      );
+    }
+    const timer = window.setTimeout(() => setLanding(null), anim ? LAND_MS : 0);
+    return () => {
+      window.clearTimeout(timer);
+      anim?.cancel();
+    };
+  }, [landing]);
 
   useLayoutEffect(() => {
     const prev = prevZonesRef.current;
@@ -423,20 +561,34 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
 
   const centerX = (i: number) => width / 2 + (i - mid) * spacing;
 
+  const popOut = (clientX: number) => {
+    const fan = fanRef.current;
+    if (!fan || row.length === 0) return;
+    const x = clientX - fan.getBoundingClientRect().left;
+    let best = 0;
+    for (let i = 1; i < row.length; i += 1) {
+      if (Math.abs(centerX(i) - x) < Math.abs(centerX(best) - x)) best = i;
+    }
+    const { id } = row[best];
+    if (id !== hoveredId) setHoveredId(id);
+  };
+
+  /** Is the mouse still where a card was just put down? Once it has moved off, no longer. */
+  const stillThere = (e: React.PointerEvent) => {
+    if (quiet.current && Math.hypot(e.clientX - quiet.current.x, e.clientY - quiet.current.y) >= HOVER_AGAIN_PX) quiet.current = null;
+    return !!quiet.current;
+  };
+
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!interactive || count === 0) return;
     if ((e.currentTarget as Element).closest('.dragging-active')) return;
+    if (hold || landing) return;
+    if (stillThere(e)) return;
     const rect = e.currentTarget.getBoundingClientRect();
     // Above the band the pointer is over the lifted card itself — keep it,
     // rather than re-picking by x and flicking to a neighbor.
     if (e.clientY < rect.top && hoveredId) return;
-    const x = e.clientX - rect.left;
-    let best = 0;
-    for (let i = 1; i < count; i += 1) {
-      if (Math.abs(centerX(i) - x) < Math.abs(centerX(best) - x)) best = i;
-    }
-    const id = cards[best].id;
-    if (id !== hoveredId) setHoveredId(id);
+    popOut(e.clientX);
   };
 
   return (
@@ -446,18 +598,27 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
     >
       <div
         ref={fanRef}
-        className="hand-fan"
+        className={`hand-fan${hold || landing ? ' is-sorting' : ''}`}
         style={{ height: bandH }}
         onPointerMove={onPointerMove}
-        onPointerLeave={() => setHoveredId(null)}
+        onPointerLeave={(e) => {
+          // Off the hand and straight back to the same spot counts as moving off.
+          stillThere(e);
+          setHoveredId(null);
+        }}
       >
-        {cards.map((card, i) => {
+        {cards.map((card) => {
+          // The held card's own place, unseen, while it's away.
+          const i = away && card.id === hold.id ? Math.min(hold.index, row.length) : row.findIndex((c) => c.id === card.id);
+          const isHeld = card.id === hold?.id;
+          const isLanding = !isHeld && card.id === landing?.id;
           const off = i - mid;
           const isHovered = i === hoveredIndex;
           let x = centerX(i) - cardW / 2;
           let y = REST_TOP * s + off * off * ARC_DROP * cardH;
           let rot = off * angleStep;
           let scale = 1;
+          if (parting) x += i > gapAt ? parting : -parting;
           if (hoveredIndex >= 0 && !isHovered) {
             const dist = Math.abs(i - hoveredIndex);
             const push = NEIGHBOR_PUSH[Math.min(dist, NEIGHBOR_PUSH.length - 1)] ?? 0;
@@ -483,11 +644,11 @@ export function Hand({ player, cards, faceUp, viewer, isOpponent }: HandProps) {
               key={card.id}
               data-hand-slot={card.id}
               data-rot={rot}
-              className={`hand-card-slot${isHovered ? ' is-hovered' : ''}${isShown ? ' is-revealed' : ''}${interactive && leylineTime && isLeylineCard(card) ? ' ls-playable' : ''}${inList(castable, card.id) ? ' is-castable' : ''}`}
+              className={`hand-card-slot${isHovered ? ' is-hovered' : ''}${isHeld ? ' is-held' : ''}${isLanding ? ' is-landing' : ''}${isShown ? ' is-revealed' : ''}${interactive && leylineTime && isLeylineCard(card) ? ' ls-playable' : ''}${inList(castable, card.id) ? ' is-castable' : ''}`}
               style={{
                 width: cardW,
                 height: cardH,
-                zIndex: isHovered ? 1000 : i + 1,
+                zIndex: isHovered || isLanding ? 1000 : i + 1,
                 transform: `translate(${x}px, ${y}px) rotate(${rot}deg) scale(${scale})`,
               }}
             >
